@@ -526,8 +526,51 @@ async function gwCityMovieAggregatesLegacy(
       agg.mids.add(mid);
       agg.showCount += 1;
       if (!agg.theatres.includes(cinema.name)) agg.theatres.push(cinema.name);
-      // per-show time + seat-class prices (cap 8 shows, earliest first per source order)
-      if (agg.shows.length < 8) {
+      // THEATRE TABLE on the legacy path too (owner 30 Nov 2026). The movie-level endpoint is
+      // the fast path, but when the city listing declines this per-cinema walk is what prices
+      // the city — and it used to publish `theatreRows: []`, so the hall table and its
+      // deeplinks silently vanished exactly when the fallback ran. Same rule as the fast path:
+      // one row per cinema, its own cheapest/dearest class, and the ids of its cheapest priced
+      // show so the row itself can open that hall's seat map.
+      {
+        let row = agg.theatreRows.find((r) => r.theatre === cinema.name);
+        if (!row) {
+          const cid = Number(cinema.id);
+          row = {
+            theatre: cinema.name,
+            cinemaId: Number.isInteger(cid) ? cid : undefined,
+            from: Infinity,
+            to: 0,
+            shows: 0,
+            areas: [],
+            times: [],
+            avail: 0,
+          };
+          agg.theatreRows.push(row);
+        }
+        row.shows += 1;
+        for (const a of areas) {
+          row.from = Math.min(row.from, a.price);
+          row.to = Math.max(row.to, a.price);
+          if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+        }
+        if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
+        const clock = istClock(String(ss?.showTime || ss?.showtime || '')) || String(ss?.showTime || '').trim();
+        if (clock && row.times.length < 8 && !row.times.includes(clock)) row.times.push(clock);
+        const rowMin = Math.min(...areas.map((a) => a.price));
+        if (rowMin < (row.link?.price ?? Infinity)) {
+          row.link = {
+            sid: ss?.sid != null ? String(ss.sid) : undefined,
+            mid: mid ? String(mid) : undefined,
+            fid: ss?.fid ? String(ss.fid).toLowerCase() : undefined,
+            contentId: contentByTitle.get(key) ?? undefined,
+            time: clock || undefined,
+            price: rowMin,
+          };
+        }
+      }
+      // per-show time + seat-class prices (cap 24 shows, earliest first per source order)
+      if (agg.shows.length < 24) {
         const t = String(ss?.showTime || ss?.showtime || '').trim();
         // The gateway stamps sessions in UTC (`2026-10-29T17:15` = District's own 10:45 PM),
         // so the card must show the IST clock time, never the raw stamp (owner sees 5:30-early
@@ -566,6 +609,12 @@ async function gwCityMovieAggregatesLegacy(
         agg.maxPrice = Math.max(agg.maxPrice, a.price);
       }
     }
+  }
+  // Cheapest hall first, and never a row without a real fare.
+  for (const agg of byTitle.values()) {
+    agg.theatreRows = agg.theatreRows
+      .filter((r) => Number.isFinite(r.from) && r.to >= r.from)
+      .sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
   }
   return byTitle;
 }

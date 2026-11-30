@@ -28810,7 +28810,44 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
       agg.mids.add(mid);
       agg.showCount += 1;
       if (!agg.theatres.includes(cinema.name)) agg.theatres.push(cinema.name);
-      if (agg.shows.length < 8) {
+      {
+        let row = agg.theatreRows.find((r) => r.theatre === cinema.name);
+        if (!row) {
+          const cid = Number(cinema.id);
+          row = {
+            theatre: cinema.name,
+            cinemaId: Number.isInteger(cid) ? cid : void 0,
+            from: Infinity,
+            to: 0,
+            shows: 0,
+            areas: [],
+            times: [],
+            avail: 0
+          };
+          agg.theatreRows.push(row);
+        }
+        row.shows += 1;
+        for (const a of areas) {
+          row.from = Math.min(row.from, a.price);
+          row.to = Math.max(row.to, a.price);
+          if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+        }
+        if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
+        const clock3 = istClock(String(ss?.showTime || ss?.showtime || "")) || String(ss?.showTime || "").trim();
+        if (clock3 && row.times.length < 8 && !row.times.includes(clock3)) row.times.push(clock3);
+        const rowMin = Math.min(...areas.map((a) => a.price));
+        if (rowMin < (row.link?.price ?? Infinity)) {
+          row.link = {
+            sid: ss?.sid != null ? String(ss.sid) : void 0,
+            mid: mid ? String(mid) : void 0,
+            fid: ss?.fid ? String(ss.fid).toLowerCase() : void 0,
+            contentId: contentByTitle.get(key) ?? void 0,
+            time: clock3 || void 0,
+            price: rowMin
+          };
+        }
+      }
+      if (agg.shows.length < 24) {
         const t = String(ss?.showTime || ss?.showtime || "").trim();
         const tDisplay = istClock(t) || t;
         if (t) {
@@ -28844,6 +28881,9 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
         agg.maxPrice = Math.max(agg.maxPrice, a.price);
       }
     }
+  }
+  for (const agg of byTitle.values()) {
+    agg.theatreRows = agg.theatreRows.filter((r) => Number.isFinite(r.from) && r.to >= r.from).sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
   }
   return byTitle;
 }
