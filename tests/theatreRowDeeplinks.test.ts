@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gwAggFromFeed } from '../server/workers/parsers/districtGw';
+import { gwAggFromFeed, theatreRowsFromShows } from '../server/workers/parsers/districtGw';
 import { movieSeatLink } from '../server/affiliate/movieSeatLink';
 
 // OWNER 30 Nov 2026: "make sure everything is deeplink."
@@ -63,4 +63,29 @@ test('a hall whose shows carry no fare is dropped, so no row links to nothing', 
   ]));
   // No price anywhere means no aggregate at all: the worker then shows no theatre table.
   assert.equal(agg, null);
+});
+
+test('a table is derived from shows when the aggregate predates it', () => {
+  // Live case 30 Nov: a card arrived with real showtimes but no theatreRows (a cached/fallback
+  // aggregate), so the hall table and its deeplinks vanished. The table is now derived from the
+  // shows we already hold — same rows, same links, no extra network call.
+  const rows = theatreRowsFromShows([
+    { time: '10:15 PM', theatre: 'Miraj Cinemas', cinemaId: 7709, areas: [{ label: 'PLATINUM', price: 170 }], sid: 's1', mid: 'm1', fid: 'f1' },
+    { time: '07:00 PM', theatre: 'Miraj Cinemas', cinemaId: 7709, areas: [{ label: 'PLATINUM', price: 130 }], sid: 's2', mid: 'm1', fid: 'f1' },
+    { time: '09:00 PM', theatre: 'Manmandir Miniplex', cinemaId: 88, areas: [{ label: 'CLASSIC', price: 100 }], sid: 's3', mid: 'm1', fid: 'f1' },
+  ] as any);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].theatre, 'Manmandir Miniplex');
+  assert.equal(rows[0].from, 100);
+  const miraj = rows[1];
+  assert.equal(miraj.from, 130);
+  assert.equal(miraj.to, 170);
+  assert.equal(miraj.shows, 2);
+  assert.equal(miraj.link?.sid, 's2', 'the cheapest show owns the row deeplink');
+});
+
+test('deriving from shows never invents a hall or a fare', () => {
+  assert.deepEqual(theatreRowsFromShows([] as any), []);
+  assert.deepEqual(theatreRowsFromShows([{ time: '7:00 PM', theatre: 'PVR', areas: [] }] as any), []);
+  assert.deepEqual(theatreRowsFromShows([{ time: '7:00 PM', theatre: '', areas: [{ label: 'A', price: 100 }] }] as any), []);
 });
