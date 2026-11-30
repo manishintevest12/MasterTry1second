@@ -63,6 +63,16 @@ export async function resolveBmsRegion(city: string | undefined, fetchJson: (url
   if (want) {
     const hit = regionsCache.aliases.get(want) || regionsCache.regions.find((r) => normCity(r.regionName).startsWith(want));
     if (hit) return hit;
+    // OWNER 30 Nov ("city mai bookmyshow pr sirf banglore city aa raha hai"): an unresolved city fell through to
+    // DEFAULT_REGION, so a shopper in Indore or Bhopal was shown Bengaluru cinemas and Bengaluru prices - the city
+    // he asked for was silently replaced by ours. A REQUESTED city now stays the target: BMS resolves by slug, and
+    // an empty RegionCode only means we could not look the code up, never that the answer is Bengaluru. Bengaluru
+    // remains the default for the one case it was written for: no city at all.
+    return {
+      regionCode: '',
+      regionSlug: want.replace(/\s+/g, '-'),
+      regionName: String(city || '').trim() || DEFAULT_REGION.regionName,
+    };
   }
   return { regionCode: DEFAULT_REGION.regionCode, regionSlug: DEFAULT_REGION.regionSlug, regionName: DEFAULT_REGION.regionName };
 }
