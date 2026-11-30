@@ -1977,7 +1977,12 @@ class _MovieShowtimes extends StatelessWidget {
                   ),
                 ),
               ),
-          _MovieTheatreTable(raw: theatreRowsRaw, onOpenSeats: onOpenSeats),
+          _MovieTheatreTable(
+            raw: theatreRowsRaw,
+            shows: shows,
+            linkFor: (sh) => _linkFor(sh, cheapest),
+            onOpenSeats: onOpenSeats,
+          ),
         ],
       ),
     );
@@ -1995,7 +2000,11 @@ class _MovieTheatreTable extends StatefulWidget {
   /// OWNER 30 Nov 2026 ("make sure everything is deeplink"): a hall row opens THAT cinema's
   /// seat map through the tracked redirect, so the price just read is the price landed on.
   final void Function(String url)? onOpenSeats;
-  const _MovieTheatreTable({required this.raw, this.onOpenSeats});
+  /// FALLBACK source (owner 30 Nov 2026: "make sure everything is deeplink"): when the server has
+  /// not published the table, build it from the showtimes the card already carries.
+  final List? shows;
+  final String Function(Map show)? linkFor;
+  const _MovieTheatreTable({required this.raw, this.onOpenSeats, this.shows, this.linkFor});
   @override
   State<_MovieTheatreTable> createState() => _MovieTheatreTableState();
 }
@@ -2004,16 +2013,52 @@ class _MovieTheatreTableState extends State<_MovieTheatreTable> {
   bool _open = false;
 
   List<Map> _rows() {
+    final out = <Map>[];
     try {
       final v = jsonDecode(widget.raw.isEmpty ? '[]' : widget.raw);
-      if (v is! List) return const [];
-      return v.whereType<Map>().where((r) {
-        final from = double.tryParse('${r['from'] ?? ''}') ?? 0;
-        return '${r['theatre'] ?? ''}'.isNotEmpty && from > 0;
-      }).toList();
+      if (v is List) {
+        for (final r in v.whereType<Map>()) {
+          final from = double.tryParse('${r['from'] ?? ''}') ?? 0;
+          if ('${r['theatre'] ?? ''}'.isNotEmpty && from > 0) out.add(r);
+        }
+      }
     } catch (_) {
-      return const [];
+      out.clear();
     }
+    if (out.length >= 2) return out;
+    // Derive from the showtimes already on the card: one row per hall, its cheapest priced class,
+    // and that hall's own seat link.
+    final shows = widget.shows;
+    if (shows == null || shows.isEmpty) return out;
+    final byHall = <String, Map>{};
+    for (final sh in shows) {
+      if (sh is! Map) continue;
+      final theatre = '${sh['theatre'] ?? ''}'.trim();
+      final areas = ((sh['areas'] as List?) ?? const [])
+          .whereType<Map>()
+          .where((a) => (double.tryParse('${a['price'] ?? ''}') ?? 0) > 0)
+          .toList();
+      if (theatre.isEmpty || areas.isEmpty) continue;
+      var row = byHall[theatre];
+      if (row == null) {
+        row = {'theatre': theatre, 'from': 0.0, 'to': 0.0, 'shows': 0, 'url': ''};
+        byHall[theatre] = row;
+      }
+      row['shows'] = (row['shows'] as int) + 1;
+      for (final a in areas) {
+        final price = double.tryParse('${a['price'] ?? ''}') ?? 0;
+        final from = row['from'] as double;
+        if (from == 0 || price < from) {
+          row['from'] = price;
+          final link = widget.linkFor?.call(sh) ?? '';
+          if (link.isNotEmpty) row['url'] = link;
+        }
+        if (price > (row['to'] as double)) row['to'] = price;
+      }
+    }
+    final derived = byHall.values.where((r) => (r['from'] as double) > 0).toList()
+      ..sort((a, b) => (a['from'] as double).compareTo(b['from'] as double));
+    return derived;
   }
 
   static String _inr(Object? v) {

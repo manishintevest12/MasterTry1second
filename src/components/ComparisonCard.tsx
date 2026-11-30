@@ -178,7 +178,7 @@ function MovieShowtimes({ raw, linksRaw, cheapestRaw, theatreRowsRaw, groupBestP
         </Row>
         );
       })}
-      <MovieTheatreTable raw={theatreRowsRaw} />
+      <MovieTheatreTable raw={theatreRowsRaw} shows={shows} links={links} />
     </div>
   );
 }
@@ -192,11 +192,39 @@ function MovieShowtimes({ raw, linksRaw, cheapestRaw, theatreRowsRaw, groupBestP
  *  dearest seat class for this film today, and how many shows it runs.
  *
  *  Renders only real rows: a hall with no published fare is dropped rather than shown as 0. */
-function MovieTheatreTable({ raw }: { raw: unknown }) {
+function MovieTheatreTable({ raw, shows, links }: { raw: unknown; shows?: any[]; links?: Array<{ theatre?: string; time?: string; url?: string }> }) {
   const [open, setOpen] = useState(false);
   let rows: any[] = [];
-  try { const v = JSON.parse(String(raw || '[]')); if (Array.isArray(v)) rows = v; } catch { return null; }
+  try { const v = JSON.parse(String(raw || '[]')); if (Array.isArray(v)) rows = v; } catch { rows = []; }
   rows = rows.filter((r) => r && r.theatre && Number(r.from) > 0);
+  // FALLBACK (owner 30 Nov 2026: "make sure everything is deeplink"): when the server has not
+  // published the table, build it from the showtimes the card already carries — same real data,
+  // one row per hall, each hall's cheapest priced class, and that hall's own seat link.
+  if (rows.length < 2 && Array.isArray(shows) && shows.length) {
+    const byHall = new Map<string, any>();
+    for (const sh of shows) {
+      const theatre = String(sh?.theatre || '').trim();
+      const areas = (Array.isArray(sh?.areas) ? sh.areas : []).filter((a: any) => Number(a?.price) > 0);
+      if (!theatre || !areas.length) continue;
+      let row = byHall.get(theatre);
+      if (!row) {
+        row = { theatre, from: Infinity, to: 0, shows: 0, times: [] as string[], url: '' };
+        byHall.set(theatre, row);
+      }
+      row.shows += 1;
+      if (sh?.time && row.times.length < 8 && !row.times.includes(String(sh.time))) row.times.push(String(sh.time));
+      for (const a of areas) {
+        row.from = Math.min(row.from, Number(a.price));
+        row.to = Math.max(row.to, Number(a.price));
+        if (Number(a.price) === row.from) {
+          row.url = String(links?.find((l) => String(l.theatre || '') === theatre && String(l.time || '') === String(sh?.time || ''))?.url || row.url || '');
+        }
+      }
+    }
+    rows = [...byHall.values()]
+      .filter((r) => Number.isFinite(r.from))
+      .sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
+  }
   if (rows.length < 2) return null;
   const shown = open ? rows.slice(0, 40) : rows.slice(0, 4);
   const inr = (n: any) => Number(n || 0).toLocaleString('en-IN');
