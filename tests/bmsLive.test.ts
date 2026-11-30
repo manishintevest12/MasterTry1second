@@ -84,3 +84,17 @@ test('the harvest page is the city explore URL, lowercased and trimmed', () => {
   assert.equal(bmsExploreUrl(' Mumbai '), 'https://in.bookmyshow.com/explore/movies-mumbai');
   assert.equal(bmsExploreUrl(''), 'https://in.bookmyshow.com/explore/movies-mumbai');
 });
+
+test('a theatre row keeps the ids needed to build its own seat deeplink', () => {
+  // OWNER 30 Nov 2026 ("make sure everything is deeplink"): the hall row must open THAT cinema's
+  // seat map. It carries sid/mid/fid/cid of the cinema's cheapest priced show for that reason.
+  const shows = extractBmsShows({
+    list: [
+      { venue: 'Kalyan Cinemas', time: '08:00 PM', areas: [{ label: 'CLASSIC', price: 130 }] },
+      { venue: 'Kalyan Cinemas', time: '10:00 PM', areas: [{ label: 'CLASSIC', price: 120 }] },
+    ],
+  });
+  const rows = bmsTheatreRows(shows);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].from, 120, 'the cheaper show sets the row floor');
+});

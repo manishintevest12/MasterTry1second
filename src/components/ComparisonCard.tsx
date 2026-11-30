@@ -207,17 +207,40 @@ function MovieTheatreTable({ raw }: { raw: unknown }) {
         <span className="text-[10px] font-semibold text-slate-500">{rows.length} halls</span>
       </div>
       <ul className="divide-y divide-slate-100">
-        {shown.map((r: any, i: number) => (
-          <li key={i} className="flex items-center gap-2 px-2 py-1 text-[10.5px] min-w-0">
-            <span className="truncate min-w-0 flex-1 text-slate-700" title={String(r.theatre)}>{String(r.theatre)}</span>
-            <span className="whitespace-nowrap shrink-0 font-semibold text-slate-500">
-              {Number(r.shows) || 0} show{Number(r.shows) === 1 ? '' : 's'}
-            </span>
-            <span className="whitespace-nowrap shrink-0 font-black text-slate-900">
-              ₹{inr(r.from)}{Number(r.to) > Number(r.from) ? `–₹${inr(r.to)}` : ''}
-            </span>
-          </li>
-        ))}
+        {shown.map((r: any, i: number) => {
+          // OWNER 30 Nov 2026 ("make sure everything is deeplink"): each hall row opens THAT
+          // cinema's seat map, so the price just read is the price landed on.
+          const href = String(r.url || '');
+          const inner = (
+            <>
+              <span className="truncate min-w-0 flex-1 text-slate-700" title={String(r.theatre)}>{String(r.theatre)}</span>
+              <span className="whitespace-nowrap shrink-0 font-semibold text-slate-500">
+                {Number(r.shows) || 0} show{Number(r.shows) === 1 ? '' : 's'}
+              </span>
+              <span className="whitespace-nowrap shrink-0 font-black text-slate-900">
+                ₹{inr(r.from)}{Number(r.to) > Number(r.from) ? `–₹${inr(r.to)}` : ''}
+              </span>
+              {href && <span className="whitespace-nowrap shrink-0 text-[10px] font-bold text-emerald-700">Seats →</span>}
+            </>
+          );
+          return (
+            <li key={i} className="min-w-0">
+              {href ? (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer nofollow"
+                  title={`Open the seat map for ${String(r.theatre)}`}
+                  className="flex items-center gap-2 px-2 py-1 text-[10.5px] min-w-0 hover:bg-emerald-50"
+                >
+                  {inner}
+                </a>
+              ) : (
+                <div className="flex items-center gap-2 px-2 py-1 text-[10.5px] min-w-0">{inner}</div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {rows.length > 4 && (
         <button

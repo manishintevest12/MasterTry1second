@@ -1977,7 +1977,7 @@ class _MovieShowtimes extends StatelessWidget {
                   ),
                 ),
               ),
-          _MovieTheatreTable(raw: theatreRowsRaw),
+          _MovieTheatreTable(raw: theatreRowsRaw, onOpenSeats: onOpenSeats),
         ],
       ),
     );
@@ -1992,7 +1992,10 @@ class _MovieShowtimes extends StatelessWidget {
 /// A hall with no published fare is dropped, never printed as zero.
 class _MovieTheatreTable extends StatefulWidget {
   final String raw;
-  const _MovieTheatreTable({required this.raw});
+  /// OWNER 30 Nov 2026 ("make sure everything is deeplink"): a hall row opens THAT cinema's
+  /// seat map through the tracked redirect, so the price just read is the price landed on.
+  final void Function(String url)? onOpenSeats;
+  const _MovieTheatreTable({required this.raw, this.onOpenSeats});
   @override
   State<_MovieTheatreTable> createState() => _MovieTheatreTableState();
 }
@@ -2043,7 +2046,9 @@ class _MovieTheatreTableState extends State<_MovieTheatreTable> {
               ]),
             ),
             for (final r in shown)
-              Padding(
+              Builder(builder: (context) {
+                final url = '${r['url'] ?? ''}';
+                final row = Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 child: Row(children: [
                   Expanded(
@@ -2066,8 +2071,19 @@ class _MovieTheatreTableState extends State<_MovieTheatreTable> {
                         : '₹${_inr(r['from'])}',
                     style: tx(context, 9, w: FontWeight.w900, color: ink(context)),
                   ),
+                  if (url.isNotEmpty) ...[
+                    const SizedBox(width: 4),
+                    Text('Seats ›', style: tx(context, 8, w: FontWeight.w900, color: T1SColors.green)),
+                  ],
                 ]),
-              ),
+                );
+                if (url.isEmpty || widget.onOpenSeats == null) return row;
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => widget.onOpenSeats!(url),
+                  child: row,
+                );
+              }),
             if (rows.length > 4)
               InkWell(
                 onTap: () => setState(() => _open = !_open),

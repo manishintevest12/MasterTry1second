@@ -28652,6 +28652,17 @@ function gwAggFromFeed(citySlug2, movie, feed) {
       if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
       const clock3 = istClock(String(ss?.showTime || ss?.showtime || "")) || String(ss?.showTime || "").trim();
       if (clock3 && row.times.length < 8 && !row.times.includes(clock3)) row.times.push(clock3);
+      const rowMin = areas.length ? Math.min(...areas.map((a) => a.price)) : Infinity;
+      if (Number.isFinite(rowMin) && rowMin < (row.link?.price ?? Infinity)) {
+        row.link = {
+          sid: ss?.sid != null ? String(ss.sid) : void 0,
+          mid: mid || void 0,
+          fid: ss?.fid ? String(ss.fid).toLowerCase() : void 0,
+          contentId: movie.contentId ?? void 0,
+          time: clock3 || void 0,
+          price: rowMin
+        };
+      }
     }
     if (agg.shows.length < 24) {
       const t = String(ss?.showTime || ss?.showtime || "").trim();
@@ -29490,13 +29501,35 @@ async function enrichWithGw(o, aggs, gwHost, forSite) {
     o.attributes["shows_today"] = agg.showCount;
     o.attributes["showtimes"] = JSON.stringify(agg.shows.slice(0, 24));
     if (agg.theatreRows.length) {
-      o.attributes["theatre_rows"] = JSON.stringify(agg.theatreRows.slice(0, 40));
+      const rows = agg.theatreRows.slice(0, 40).map((r) => {
+        const url = r.link ? movieSeatLink({
+          host: gwHost,
+          city: cityName2,
+          cinemaId: r.cinemaId,
+          cinemaName: r.theatre,
+          sid: r.link.sid,
+          mid: r.link.mid,
+          cid: r.cinemaId,
+          fid: r.link.fid,
+          contentId: r.link.contentId ?? agg.contentId ?? void 0,
+          dateISO: showDate
+        }) : "";
+        return {
+          theatre: r.theatre,
+          from: r.from,
+          to: r.to,
+          shows: r.shows,
+          times: r.times,
+          ...url ? { url } : {}
+        };
+      });
+      o.attributes["theatre_rows"] = JSON.stringify(rows);
       o.evidence.extractedFields = [...o.evidence.extractedFields || [], "theatre_rows"];
     }
     const cityName2 = String(o.location?.city || "");
     const showDate = istTodayISO();
     {
-      const links = agg.shows.slice(0, 8).map((sh) => ({
+      const links = agg.shows.slice(0, 24).map((sh) => ({
         theatre: sh.theatre,
         time: sh.time,
         url: movieSeatLink({
@@ -29679,7 +29712,8 @@ var init_movies = __esm({
                   for (const o of cards) {
                     if (String(o.title || "") !== title) continue;
                     o.attributes = o.attributes || {};
-                    o.attributes["theatre_rows"] = JSON.stringify(rows.slice(0, 40));
+                    const bmsRows = rows.slice(0, 40).map((r) => ({ ...r, ...pageUrl ? { url: pageUrl } : {} }));
+                    o.attributes["theatre_rows"] = JSON.stringify(bmsRows);
                     o.attributes["theatre_count"] = rows.length;
                     o.attributes["shows_today"] = live.shows.length;
                     if (cheapest2?.from != null) {

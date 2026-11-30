@@ -162,6 +162,13 @@ export interface GwTheatreRow {
   times: string[];
   /** seats still free across its priced classes today */
   avail?: number;
+  /**
+   * This cinema's cheapest PRICED show, kept so the row itself can be a deeplink
+   * (owner 30 Nov 2026: "make sure everything is deeplink"). sid/mid/fid/cid is exactly what
+   * movieSeatLink() needs to open that cinema's own seat map, so tapping a theatre row lands on
+   * the hall the user just read a price for — not on a generic listing.
+   */
+  link?: { sid?: string; mid?: string; fid?: string; contentId?: string | number; time?: string; price?: number };
 }
 
 export interface GwMovieAgg {
@@ -320,6 +327,18 @@ export function gwAggFromFeed(citySlug: string, movie: GwMovieLite, feed: GwMovi
       if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
       const clock = istClock(String(ss?.showTime || ss?.showtime || '')) || String(ss?.showTime || '').trim();
       if (clock && row.times.length < 8 && !row.times.includes(clock)) row.times.push(clock);
+      // Remember the hall's cheapest priced show so the row can carry a real seat deeplink.
+      const rowMin = areas.length ? Math.min(...areas.map((a) => a.price)) : Infinity;
+      if (Number.isFinite(rowMin) && rowMin < (row.link?.price ?? Infinity)) {
+        row.link = {
+          sid: ss?.sid != null ? String(ss.sid) : undefined,
+          mid: mid || undefined,
+          fid: ss?.fid ? String(ss.fid).toLowerCase() : undefined,
+          contentId: movie.contentId ?? undefined,
+          time: clock || undefined,
+          price: rowMin,
+        };
+      }
     }
     // per-show time + seat-class prices (cap 24 shows: a city's full day, not a sample)
     if (agg.shows.length < 24) {

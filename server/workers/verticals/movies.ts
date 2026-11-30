@@ -164,7 +164,35 @@ async function enrichWithGw(
     // seat class for this film today. This is the comparison that actually moves price —
     // inside a city, hall to hall, not platform to platform.
     if (agg.theatreRows.length) {
-      o.attributes['theatre_rows'] = JSON.stringify(agg.theatreRows.slice(0, 40));
+      // EVERY ROW IS A DEEPLINK (owner 30 Nov 2026). A theatre row carries the sid/mid/fid/cid
+      // of that hall's cheapest priced show, so tapping it opens THAT cinema's seat map — the
+      // price the user read is the price they land on. A row with no buildable link is still
+      // shown, just not tappable: a dead link is worse than none.
+      const rows = agg.theatreRows.slice(0, 40).map((r) => {
+        const url = r.link
+          ? movieSeatLink({
+              host: gwHost,
+              city: cityName,
+              cinemaId: r.cinemaId,
+              cinemaName: r.theatre,
+              sid: r.link.sid,
+              mid: r.link.mid,
+              cid: r.cinemaId,
+              fid: r.link.fid,
+              contentId: (r.link.contentId as any) ?? agg.contentId ?? undefined,
+              dateISO: showDate,
+            })
+          : '';
+        return {
+          theatre: r.theatre,
+          from: r.from,
+          to: r.to,
+          shows: r.shows,
+          times: r.times,
+          ...(url ? { url } : {}),
+        };
+      });
+      o.attributes['theatre_rows'] = JSON.stringify(rows);
       (o.evidence as any).extractedFields = [...((o.evidence as any).extractedFields || []), 'theatre_rows'];
     }
     // Owner 27 Oct: every theatre row needs its OWN working booking link, so the
@@ -175,7 +203,9 @@ async function enrichWithGw(
     const cityName = String((o.location as any)?.city || '');
     const showDate = istTodayISO();
     {
-      const links = agg.shows.slice(0, 8)
+      // Every printed show carries its own seat link, so the cap matches the 24 shows we publish
+      // (owner 30 Nov 2026: "make sure everything is deeplink").
+      const links = agg.shows.slice(0, 24)
         .map((sh) => ({
           theatre: sh.theatre,
           time: sh.time,
@@ -374,7 +404,10 @@ export const moviesWorker: VerticalWorker = {
               for (const o of cards) {
                 if (String(o.title || '') !== title) continue;
                 o.attributes = o.attributes || {};
-                o.attributes['theatre_rows'] = JSON.stringify(rows.slice(0, 40));
+                // Same rule on the BMS leg: every hall row opens BMS's own showtime list for
+                // this film and date (we hold no per-show ids there, so that page IS the link).
+                const bmsRows = rows.slice(0, 40).map((r) => ({ ...r, ...(pageUrl ? { url: pageUrl } : {}) }));
+                o.attributes['theatre_rows'] = JSON.stringify(bmsRows);
                 o.attributes['theatre_count'] = rows.length as any;
                 o.attributes['shows_today'] = live.shows.length as any;
                 if (cheapest?.from != null) {
