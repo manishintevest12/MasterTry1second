@@ -423,6 +423,359 @@ var init_verticalAlias = __esm({
   }
 });
 
+// server/common/cityAlias.ts
+function cityVariants(city) {
+  const n = norm2(city);
+  const out = [n];
+  for (const g of ALIAS_GROUPS) if (g.includes(n)) {
+    for (const a of g) if (!out.includes(a)) out.push(a);
+  }
+  return out;
+}
+function knownCityInText(text) {
+  const tokens3 = norm2(text || "").split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
+  for (let len = Math.min(3, tokens3.length); len >= 1; len--) {
+    for (let i = 0; i + len <= tokens3.length; i++) {
+      const phrase = tokens3.slice(i, i + len).join(" ");
+      if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
+    }
+  }
+  return "";
+}
+function titleCity(v) {
+  return v.split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+function canonicalCity(raw) {
+  const n = norm2(raw || "");
+  if (!n) return "";
+  if (KNOWN_CITIES.has(n)) return titleCity(n);
+  const tokens3 = n.split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
+  if (tokens3.length === 0) return "";
+  for (let len = Math.min(3, tokens3.length); len >= 1; len--) {
+    for (let i = 0; i + len <= tokens3.length; i++) {
+      const phrase = tokens3.slice(i, i + len).join(" ");
+      if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
+    }
+  }
+  return titleCity(tokens3[tokens3.length - 1]);
+}
+var ALIAS_GROUPS, norm2, slugOf, NOISE_TOKENS, KNOWN_CITIES;
+var init_cityAlias = __esm({
+  "server/common/cityAlias.ts"() {
+    ALIAS_GROUPS = [
+      ["bengaluru", "bangalore"],
+      ["delhi", "new delhi"],
+      ["gurugram", "gurgaon"],
+      ["mysuru", "mysore"],
+      ["puducherry", "pondicherry"],
+      ["prayagraj", "allahabad"],
+      ["kochi", "cochin"],
+      ["thiruvananthapuram", "trivandrum"],
+      ["mumbai", "bombay"],
+      ["kolkata", "calcutta"],
+      ["chennai", "madras"],
+      ["vadodara", "baroda"],
+      ["varanasi", "banaras", "benares"],
+      ["pune", "poona"],
+      ["mangaluru", "mangalore"],
+      ["visakhapatnam", "vizag"],
+      ["shimla", "simla"],
+      ["kozhikode", "calicut"],
+      ["panaji", "panjim", "goa"],
+      ["ayodhya", "faizabad"]
+    ];
+    norm2 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    slugOf = (s) => norm2(s).replace(/\s+/g, "-");
+    NOISE_TOKENS = /* @__PURE__ */ new Set([
+      "tahsil",
+      "tehsil",
+      "taluka",
+      "taluk",
+      "district",
+      "dist",
+      "distt",
+      "subdistrict",
+      "sub",
+      "division",
+      "block",
+      "city",
+      "urban",
+      "rural",
+      "village",
+      "vill",
+      "gram",
+      "gaon",
+      "town",
+      "municipality",
+      "nagar",
+      "palika",
+      "nigam",
+      "panchayat",
+      "near",
+      "india",
+      "state",
+      "zone",
+      "area",
+      "region",
+      "hobli",
+      "firka",
+      "mandal",
+      "circle",
+      "ward",
+      "post",
+      "po",
+      "ps",
+      "thana",
+      "road"
+    ]);
+    KNOWN_CITIES = /* @__PURE__ */ new Set([
+      "agra",
+      "ahmedabad",
+      "aizawl",
+      "ajmer",
+      "akola",
+      "aligarh",
+      "allahabad",
+      "alwar",
+      "ambala",
+      "amravati",
+      "amritsar",
+      "anand",
+      "asansol",
+      "aurangabad",
+      "ayodhya",
+      "bareilly",
+      "belagavi",
+      "bengaluru",
+      "bhagalpur",
+      "bharuch",
+      "bhatinda",
+      "bhavnagar",
+      "bhilai",
+      "bhiwandi",
+      "bhopal",
+      "bhubaneswar",
+      "bhuj",
+      "bikaner",
+      "bilaspur",
+      "bokaro",
+      "chandigarh",
+      "chandrapur",
+      "chennai",
+      "chhatarpur",
+      "coimbatore",
+      "cuttack",
+      "daman",
+      "davangere",
+      "dehradun",
+      "delhi",
+      "dhanbad",
+      "dharamshala",
+      "durgapur",
+      "erode",
+      "faridabad",
+      "gandhinagar",
+      "gangtok",
+      "gaya",
+      "ghaziabad",
+      "goa",
+      "gondia",
+      "gorakhpur",
+      "guntur",
+      "gurugram",
+      "guwahati",
+      "gwalior",
+      "haldia",
+      "hamirpur",
+      "hisar",
+      "hubli",
+      "hyderabad",
+      "imphal",
+      "indore",
+      "itanagar",
+      "jabalpur",
+      "jaipur",
+      "jaisalmer",
+      "jalandhar",
+      "jalgaon",
+      "jammu",
+      "jamnagar",
+      "jamshedpur",
+      "jhansi",
+      "jodhpur",
+      "junagadh",
+      "kanpur",
+      "kanyakumari",
+      "kargil",
+      "karimnagar",
+      "karnal",
+      "kasaragod",
+      "kavaratti",
+      "kohima",
+      "kolhapur",
+      "kolkata",
+      "kollam",
+      "kochi",
+      "kottayam",
+      "kozhikode",
+      "kurnool",
+      "leh",
+      "lucknow",
+      "ludhiana",
+      "madurai",
+      "mangaluru",
+      "manali",
+      "mandi",
+      "mathura",
+      "meerut",
+      "mohali",
+      "moradabad",
+      "mumbai",
+      "mussoorie",
+      "mysuru",
+      "nagpur",
+      "nainital",
+      "nanded",
+      "nashik",
+      "navi mumbai",
+      "nellore",
+      "new delhi",
+      "noida",
+      "palanpur",
+      "palakkad",
+      "panaji",
+      "panipat",
+      "pathankot",
+      "patiala",
+      "patna",
+      "pimpri",
+      "pondicherry",
+      "port blair",
+      "prayagraj",
+      "puducherry",
+      "pune",
+      "raipur",
+      "rajahmundry",
+      "rajkot",
+      "ranchi",
+      "ratlam",
+      "rourkela",
+      "rourkee",
+      "roorkee",
+      "salem",
+      "satna",
+      "secunderabad",
+      "shillong",
+      "shimla",
+      "sikar",
+      "silchar",
+      "siliguri",
+      "solapur",
+      "srinagar",
+      "surat",
+      "thane",
+      "thanjavur",
+      "thiruvananthapuram",
+      "thrissur",
+      "tiruchirappalli",
+      "tirunelveli",
+      "tirupati",
+      "tirupur",
+      "udaipur",
+      "udupi",
+      "ujjain",
+      "vadodara",
+      "varanasi",
+      "vellore",
+      "vijayawada",
+      "visakhapatnam",
+      "warangal",
+      "wayanad",
+      "gandhidham",
+      "hospet",
+      "hampi",
+      "gokarna",
+      "varkala",
+      "alleppey",
+      "alappuzha",
+      "munnar",
+      "thekkady",
+      "coorg",
+      "madikeri",
+      "chikmagalur",
+      "lonavala",
+      "mahabaleshwar",
+      "panchgani",
+      "pushkar",
+      "mount abu",
+      "ranikhet",
+      "kasauli",
+      "dalhousie",
+      "khajjiar",
+      "palampur",
+      "kufri",
+      "chail",
+      "kanatal",
+      "auli",
+      "rudraprayag",
+      "haridwar",
+      "rishikesh",
+      "deoghar",
+      "puri",
+      "konark",
+      "gopalpur",
+      "digha",
+      "mandarmani",
+      "shirdi",
+      "nashik road",
+      "tirumala",
+      "gurgaon",
+      "bangalore",
+      "mysore",
+      "trivandrum",
+      "cochin",
+      "calicut",
+      "mangalore",
+      "belgaum",
+      "vizag",
+      "simla",
+      "bombay",
+      "calcutta",
+      "madras",
+      "baroda",
+      "poona",
+      "benares",
+      "banaras",
+      "pondy",
+      "ooty",
+      "udhagamandalam",
+      "kodaikanal",
+      "yercaud",
+      "tirupathi",
+      "bhubaneshwar",
+      "jajpur",
+      "sambalpur",
+      "berhampur",
+      "balasore",
+      "dhanbad",
+      "giridih",
+      "hazaribagh",
+      "deogarh",
+      "kota",
+      "bundi",
+      "chittorgarh",
+      "banswara",
+      "dungarpur",
+      "bhilwara",
+      "pali",
+      "bharatpur",
+      "alwar",
+      "sikar",
+      "jhunjhunu"
+    ]);
+  }
+});
+
 // server/common/lastPrice.ts
 function load() {
   if (cache) return cache;
@@ -6955,7 +7308,7 @@ async function loadAirports() {
     const country = (f[3] || "").trim();
     if (!city || !country) continue;
     const ap = { iata, city, country, name: (f[1] || "").trim() };
-    const key = norm2(city);
+    const key = norm3(city);
     const bucket = byCity.get(key);
     if (bucket) bucket.push(ap);
     else byCity.set(key, [ap]);
@@ -6964,7 +7317,7 @@ async function loadAirports() {
   return byCity;
 }
 async function cityToAirport(city) {
-  const key = norm2(city);
+  const key = norm3(city);
   if (!key) return { code: null, city, country: "" };
   const missAt = missCache.get(key);
   if (missAt && Date.now() - missAt < TTL_MISS) return { code: null, city, country: "" };
@@ -6973,7 +7326,7 @@ async function cityToAirport(city) {
     let bucket = byCity.get(key);
     if (!bucket) {
       for (const [ck, aps] of byCity) {
-        if (aps.some((a) => norm2(a.name).includes(key))) {
+        if (aps.some((a) => norm3(a.name).includes(key))) {
           bucket = aps;
           break;
         }
@@ -6991,7 +7344,7 @@ async function cityToAirport(city) {
     return { code: null, city, country: "" };
   }
 }
-var URL_DAT, PREFERRED, PREF_RANK, IATA, TTL_OK, TTL_MISS, cache3, missCache, norm2;
+var URL_DAT, PREFERRED, PREF_RANK, IATA, TTL_OK, TTL_MISS, cache3, missCache, norm3;
 var init_airportLookup = __esm({
   "server/common/airportLookup.ts"() {
     init_logger();
@@ -7143,7 +7496,7 @@ var init_airportLookup = __esm({
     TTL_MISS = 10 * 6e4;
     cache3 = null;
     missCache = /* @__PURE__ */ new Map();
-    norm2 = (s) => s.toLowerCase().replace(/[’'’.]/g, "").replace(/\s+/g, " ").trim();
+    norm3 = (s) => s.toLowerCase().replace(/[’'’.]/g, "").replace(/\s+/g, " ").trim();
   }
 });
 
@@ -8213,349 +8566,6 @@ async function runActorSync(actorId, input, timeoutMs = 12e4) {
 }
 var init_apifySource = __esm({
   "server/workers/parsers/apifySource.ts"() {
-  }
-});
-
-// server/common/cityAlias.ts
-function cityVariants(city) {
-  const n = norm3(city);
-  const out = [n];
-  for (const g of ALIAS_GROUPS) if (g.includes(n)) {
-    for (const a of g) if (!out.includes(a)) out.push(a);
-  }
-  return out;
-}
-function titleCity(v) {
-  return v.split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
-function canonicalCity(raw) {
-  const n = norm3(raw || "");
-  if (!n) return "";
-  if (KNOWN_CITIES.has(n)) return titleCity(n);
-  const tokens3 = n.split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
-  if (tokens3.length === 0) return "";
-  for (let len = Math.min(3, tokens3.length); len >= 1; len--) {
-    for (let i = 0; i + len <= tokens3.length; i++) {
-      const phrase = tokens3.slice(i, i + len).join(" ");
-      if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
-    }
-  }
-  return titleCity(tokens3[tokens3.length - 1]);
-}
-var ALIAS_GROUPS, norm3, slugOf, NOISE_TOKENS, KNOWN_CITIES;
-var init_cityAlias = __esm({
-  "server/common/cityAlias.ts"() {
-    ALIAS_GROUPS = [
-      ["bengaluru", "bangalore"],
-      ["delhi", "new delhi"],
-      ["gurugram", "gurgaon"],
-      ["mysuru", "mysore"],
-      ["puducherry", "pondicherry"],
-      ["prayagraj", "allahabad"],
-      ["kochi", "cochin"],
-      ["thiruvananthapuram", "trivandrum"],
-      ["mumbai", "bombay"],
-      ["kolkata", "calcutta"],
-      ["chennai", "madras"],
-      ["vadodara", "baroda"],
-      ["varanasi", "banaras", "benares"],
-      ["pune", "poona"],
-      ["mangaluru", "mangalore"],
-      ["visakhapatnam", "vizag"],
-      ["shimla", "simla"],
-      ["kozhikode", "calicut"],
-      ["panaji", "panjim", "goa"],
-      ["ayodhya", "faizabad"]
-    ];
-    norm3 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-    slugOf = (s) => norm3(s).replace(/\s+/g, "-");
-    NOISE_TOKENS = /* @__PURE__ */ new Set([
-      "tahsil",
-      "tehsil",
-      "taluka",
-      "taluk",
-      "district",
-      "dist",
-      "distt",
-      "subdistrict",
-      "sub",
-      "division",
-      "block",
-      "city",
-      "urban",
-      "rural",
-      "village",
-      "vill",
-      "gram",
-      "gaon",
-      "town",
-      "municipality",
-      "nagar",
-      "palika",
-      "nigam",
-      "panchayat",
-      "near",
-      "india",
-      "state",
-      "zone",
-      "area",
-      "region",
-      "hobli",
-      "firka",
-      "mandal",
-      "circle",
-      "ward",
-      "post",
-      "po",
-      "ps",
-      "thana",
-      "road"
-    ]);
-    KNOWN_CITIES = /* @__PURE__ */ new Set([
-      "agra",
-      "ahmedabad",
-      "aizawl",
-      "ajmer",
-      "akola",
-      "aligarh",
-      "allahabad",
-      "alwar",
-      "ambala",
-      "amravati",
-      "amritsar",
-      "anand",
-      "asansol",
-      "aurangabad",
-      "ayodhya",
-      "bareilly",
-      "belagavi",
-      "bengaluru",
-      "bhagalpur",
-      "bharuch",
-      "bhatinda",
-      "bhavnagar",
-      "bhilai",
-      "bhiwandi",
-      "bhopal",
-      "bhubaneswar",
-      "bhuj",
-      "bikaner",
-      "bilaspur",
-      "bokaro",
-      "chandigarh",
-      "chandrapur",
-      "chennai",
-      "chhatarpur",
-      "coimbatore",
-      "cuttack",
-      "daman",
-      "davangere",
-      "dehradun",
-      "delhi",
-      "dhanbad",
-      "dharamshala",
-      "durgapur",
-      "erode",
-      "faridabad",
-      "gandhinagar",
-      "gangtok",
-      "gaya",
-      "ghaziabad",
-      "goa",
-      "gondia",
-      "gorakhpur",
-      "guntur",
-      "gurugram",
-      "guwahati",
-      "gwalior",
-      "haldia",
-      "hamirpur",
-      "hisar",
-      "hubli",
-      "hyderabad",
-      "imphal",
-      "indore",
-      "itanagar",
-      "jabalpur",
-      "jaipur",
-      "jaisalmer",
-      "jalandhar",
-      "jalgaon",
-      "jammu",
-      "jamnagar",
-      "jamshedpur",
-      "jhansi",
-      "jodhpur",
-      "junagadh",
-      "kanpur",
-      "kanyakumari",
-      "kargil",
-      "karimnagar",
-      "karnal",
-      "kasaragod",
-      "kavaratti",
-      "kohima",
-      "kolhapur",
-      "kolkata",
-      "kollam",
-      "kochi",
-      "kottayam",
-      "kozhikode",
-      "kurnool",
-      "leh",
-      "lucknow",
-      "ludhiana",
-      "madurai",
-      "mangaluru",
-      "manali",
-      "mandi",
-      "mathura",
-      "meerut",
-      "mohali",
-      "moradabad",
-      "mumbai",
-      "mussoorie",
-      "mysuru",
-      "nagpur",
-      "nainital",
-      "nanded",
-      "nashik",
-      "navi mumbai",
-      "nellore",
-      "new delhi",
-      "noida",
-      "palanpur",
-      "palakkad",
-      "panaji",
-      "panipat",
-      "pathankot",
-      "patiala",
-      "patna",
-      "pimpri",
-      "pondicherry",
-      "port blair",
-      "prayagraj",
-      "puducherry",
-      "pune",
-      "raipur",
-      "rajahmundry",
-      "rajkot",
-      "ranchi",
-      "ratlam",
-      "rourkela",
-      "rourkee",
-      "roorkee",
-      "salem",
-      "satna",
-      "secunderabad",
-      "shillong",
-      "shimla",
-      "sikar",
-      "silchar",
-      "siliguri",
-      "solapur",
-      "srinagar",
-      "surat",
-      "thane",
-      "thanjavur",
-      "thiruvananthapuram",
-      "thrissur",
-      "tiruchirappalli",
-      "tirunelveli",
-      "tirupati",
-      "tirupur",
-      "udaipur",
-      "udupi",
-      "ujjain",
-      "vadodara",
-      "varanasi",
-      "vellore",
-      "vijayawada",
-      "visakhapatnam",
-      "warangal",
-      "wayanad",
-      "gandhidham",
-      "hospet",
-      "hampi",
-      "gokarna",
-      "varkala",
-      "alleppey",
-      "alappuzha",
-      "munnar",
-      "thekkady",
-      "coorg",
-      "madikeri",
-      "chikmagalur",
-      "lonavala",
-      "mahabaleshwar",
-      "panchgani",
-      "pushkar",
-      "mount abu",
-      "ranikhet",
-      "kasauli",
-      "dalhousie",
-      "khajjiar",
-      "palampur",
-      "kufri",
-      "chail",
-      "kanatal",
-      "auli",
-      "rudraprayag",
-      "haridwar",
-      "rishikesh",
-      "deoghar",
-      "puri",
-      "konark",
-      "gopalpur",
-      "digha",
-      "mandarmani",
-      "shirdi",
-      "nashik road",
-      "tirumala",
-      "gurgaon",
-      "bangalore",
-      "mysore",
-      "trivandrum",
-      "cochin",
-      "calicut",
-      "mangalore",
-      "belgaum",
-      "vizag",
-      "simla",
-      "bombay",
-      "calcutta",
-      "madras",
-      "baroda",
-      "poona",
-      "benares",
-      "banaras",
-      "pondy",
-      "ooty",
-      "udhagamandalam",
-      "kodaikanal",
-      "yercaud",
-      "tirupathi",
-      "bhubaneshwar",
-      "jajpur",
-      "sambalpur",
-      "berhampur",
-      "balasore",
-      "dhanbad",
-      "giridih",
-      "hazaribagh",
-      "deogarh",
-      "kota",
-      "bundi",
-      "chittorgarh",
-      "banswara",
-      "dungarpur",
-      "bhilwara",
-      "pali",
-      "bharatpur",
-      "alwar",
-      "sikar",
-      "jhunjhunu"
-    ]);
   }
 });
 
@@ -29859,7 +29869,14 @@ var init_movies = __esm({
             if (movies.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "District page carried no parseable JSON-LD movies");
             const offers = parseDistrictOffers(movies, ctx.source, queryTerm);
             const gwCity = gwCitySlug(city);
-            const aggs = gwCity ? await gwCityMovieAggregates("district", gwCity, 10).catch(() => null) : null;
+            const aggs = gwCity ? await gwCityMovieAggregates("district", gwCity, 40, 12e3, queryTerm).catch(() => null) : null;
+            if (!aggs || aggs.size === 0) {
+              const note = !gwCity ? "City could not be resolved from this query, so no live seat prices were fetched" : `Live gateway returned no sessions for "${queryTerm || "this film"}" in ${gwCity} right now`;
+              for (const o of offers.slice(0, 5)) {
+                o.attributes = o.attributes || {};
+                o.attributes["gw_note"] = note;
+              }
+            }
             for (const o of offers.slice(0, 5)) {
               await enrichWithGw(o, aggs, "district");
               const url = String(o.sellerUrl || "");
@@ -40883,11 +40900,15 @@ async function rescueLateSellers(opts) {
   }
 }
 function queryCityOf(input) {
+  const explicit = String(input?.city || "").trim();
+  const named = knownCityInText(String(input?.query || ""));
+  if (named) return named;
+  if (explicit) return explicit;
   const raw = String(input?.query || "");
   const cleaned = raw.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?\b/g, " ").replace(/\b(hotels?|stays?|rooms?|resorts?|hostels?|villas?|in|near|at|for|book|booking|cheap|best|budget|luxury|tonight|night|nights|today|tomorrow|this|next|weekend|under|price|from|to|compare|search|find|show|get|see|and|with|the)\b/gi, " ").replace(/[^a-zA-Z\s]/g, " ").replace(/\s+/g, " ").trim();
   const city = cleaned.split(" ").filter((t) => t.length >= 3).slice(0, 3).join(" ").trim();
   if (city.length >= 3 && city.length <= 40) return city;
-  return input?.city ? String(input.city) : void 0;
+  return void 0;
 }
 async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist5 = true) {
   const { state, vertical, enabledSources, catalogueOffers, hasEligibleFresh } = ctx;
@@ -41211,6 +41232,7 @@ async function recordSearchMetrics(input, parsed, response) {
 var BUS_PRIMARY_LIVE_SELLERS, inflightPipelines, pipelineByQuestion, inflightPartials, RELEVANCE_GATED_CATALOGUE, MAJOR_CITIES2, gatePassMemo, recentEmptyAnswers, REPEAT_COOLDOWN_MS, REPEAT_MAP_LIMIT;
 var init_searchOrchestrator = __esm({
   "server/search/searchOrchestrator.ts"() {
+    init_cityAlias();
     init_lastPrice();
     init_cache();
     init_logger();

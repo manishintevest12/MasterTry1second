@@ -14,6 +14,7 @@
  *  - Slow sources never block verified results (progressive, bounded parallel acquisition).
  */
 import type { AdapterResult, NormalizedOffer, ParsedQuery, SearchResponse, SearchStateFlags, SourceConfig } from '../types';
+import { knownCityInText } from '../common/cityAlias';
 import { recordSourcePrices, enrichFailedWithLastPrice } from '../common/lastPrice';
 import { buildCacheKey, cacheGet, cachePut, cacheDel, revalidateInBackground } from '../common/cache';
 import { log } from '../common/logger';
@@ -1570,6 +1571,15 @@ export async function rescueLateSellers(opts: {
  * workers already do (cityFromQuery), so both halves of the answer agree on the destination.
  */
 function queryCityOf(input: any): string | undefined {
+  const explicit = String(input?.city || '').trim();
+  // OWNER 30 Nov 2026: a movie search for "Gunmaaster G9" in Indore came back with
+  // location.city = "Gunmaaster" — the query's own first word was promoted to the city and the
+  // caller's real city was thrown away. Every gateway call then looked for a city called
+  // "Gunmaaster", found no sessions, and the card shipped unpriced. A place the query NAMES
+  // ("hotels in goa") still wins; otherwise the city the caller supplied is the truth.
+  const named = knownCityInText(String(input?.query || ''));
+  if (named) return named;
+  if (explicit) return explicit;
   const raw = String(input?.query || '');
   const cleaned = raw
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
@@ -1580,7 +1590,7 @@ function queryCityOf(input: any): string | undefined {
     .trim();
   const city = cleaned.split(' ').filter((t) => t.length >= 3).slice(0, 3).join(' ').trim();
   if (city.length >= 3 && city.length <= 40) return city;
-  return input?.city ? String(input.city) : undefined;
+  return undefined;
 }
 
 async function finalizeLive(

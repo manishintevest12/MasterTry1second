@@ -68,6 +68,26 @@ const KNOWN_CITIES = new Set<string>([
   'kota','bundi','chittorgarh','banswara','dungarpur','bhilwara','pali','bharatpur','alwar','sikar','jhunjhunu',
 ]);
 
+/**
+ * Is this exact string a city we actually know? Used to decide whether a query is naming its
+ * own place ("hotels in goa") or just carrying product words.
+ */
+export function isKnownCity(raw: string | null | undefined): boolean {
+  return KNOWN_CITIES.has(norm(raw || ''));
+}
+
+/** The first known city mentioned inside a free-text query, or '' ("cheap hotels in goa" -> "Goa"). */
+export function knownCityInText(text: string | null | undefined): string {
+  const tokens = norm(text || '').split(' ').filter((t) => t && !NOISE_TOKENS.has(t));
+  for (let len = Math.min(3, tokens.length); len >= 1; len--) {
+    for (let i = 0; i + len <= tokens.length; i++) {
+      const phrase = tokens.slice(i, i + len).join(' ');
+      if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
+    }
+  }
+  return '';
+}
+
 /** Title-case a slug-ish city name ("navi mumbai" -> "Navi Mumbai"). */
 function titleCity(v: string): string {
   return v.split(' ').filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');

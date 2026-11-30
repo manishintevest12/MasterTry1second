@@ -561,7 +561,23 @@ export const moviesWorker: VerticalWorker = {
         // area-level prices (the same prices the seat-selection flow charges). Aggregate the
         // city's cinema sessions with a guest token, then deep-dive movie pages for trailers.
         const gwCity = gwCitySlug(city);
-        const aggs = gwCity ? await gwCityMovieAggregates('district', gwCity, 10).catch(() => null) : null;
+        // Owner 30 Nov 2026 ("data pura real time"): fetch ONLY the film that was asked for.
+        // A 10-movie city walk is ~5s in Mumbai and can outlive the answer window, which is
+        // exactly how a card ends up published with no fare; one listing + one sessions call
+        // is ~600-1000ms and still covers every cinema in the city.
+        const aggs = gwCity
+          ? await gwCityMovieAggregates('district', gwCity, 40, 12_000, queryTerm).catch(() => null)
+          : null;
+        if (!aggs || aggs.size === 0) {
+          // Say WHY instead of shipping a silently unpriced card.
+          const note = !gwCity
+            ? 'City could not be resolved from this query, so no live seat prices were fetched'
+            : `Live gateway returned no sessions for "${queryTerm || 'this film'}" in ${gwCity} right now`;
+          for (const o of offers.slice(0, 5)) {
+            o.attributes = o.attributes || {};
+            o.attributes['gw_note'] = note;
+          }
+        }
         for (const o of offers.slice(0, 5)) {
           await enrichWithGw(o, aggs, 'district');
           // CTA swap happens AFTER the trailer/imdb steps, which need the source's own page.
