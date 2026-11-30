@@ -369,6 +369,64 @@ export function gwAggFromFeed(citySlug: string, movie: GwMovieLite, feed: GwMovi
 }
 
 /**
+ * Build the theatre table from a movie's SHOW list.
+ *
+ * Belt and braces for the case seen live on 30 Nov: a card arrived with 24 real showtimes
+ * (theatre + cinemaId + seat-class prices) but no `theatreRows`, because the aggregate had been
+ * produced by a path that predates the table. Whenever shows exist, the hall table and its
+ * deeplinks can be derived from them, so the UI never silently loses the comparison.
+ *
+ * Rows without a priced class are dropped; the row keeps the cheapest priced show's ids so it
+ * can open that hall's seat map.
+ */
+export function theatreRowsFromShows(shows: GwShowtime[]): GwTheatreRow[] {
+  const rows = new Map<string, GwTheatreRow>();
+  for (const sh of shows || []) {
+    const theatre = String(sh?.theatre || '').trim();
+    if (!theatre) continue;
+    const areas = (sh.areas || []).filter((a) => Number.isFinite(a?.price) && a.price > 0);
+    if (!areas.length) continue;
+    let row = rows.get(theatre);
+    if (!row) {
+      row = {
+        theatre,
+        cinemaId: Number.isInteger(Number(sh.cinemaId)) ? Number(sh.cinemaId) : undefined,
+        from: Infinity,
+        to: 0,
+        shows: 0,
+        areas: [],
+        times: [],
+        avail: 0,
+      };
+      rows.set(theatre, row);
+    }
+    row.shows += 1;
+    for (const a of areas) {
+      row.from = Math.min(row.from, a.price);
+      row.to = Math.max(row.to, a.price);
+      if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+    }
+    if (row.avail != null && Number.isFinite(Number(sh.avail))) row.avail += Number(sh.avail);
+    const clock = String(sh.time || '').trim();
+    if (clock && row.times.length < 8 && !row.times.includes(clock)) row.times.push(clock);
+    const rowMin = Math.min(...areas.map((a) => a.price));
+    if (rowMin < (row.link?.price ?? Infinity)) {
+      row.link = {
+        sid: sh.sid,
+        mid: sh.mid,
+        fid: sh.fid,
+        contentId: sh.contentId ?? undefined,
+        time: clock || undefined,
+        price: rowMin,
+      };
+    }
+  }
+  return [...rows.values()]
+    .filter((r) => Number.isFinite(r.from) && r.to >= r.from)
+    .sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
+}
+
+/**
  * Titles in a city's listing that really ARE the queried film: every query token present, or
  * every title token present (so "Namit Malhotra's Ramayana" finds the plain "Ramayana" card),
  * and sequel numbers must agree exactly ("Drishyam" never borrows "Drishyam 2").

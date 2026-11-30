@@ -28698,6 +28698,50 @@ function gwAggFromFeed(citySlug2, movie, feed) {
   agg.theatreRows = [...rows.values()].filter((r) => Number.isFinite(r.from) && r.to >= r.from).sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
   return agg;
 }
+function theatreRowsFromShows(shows) {
+  const rows = /* @__PURE__ */ new Map();
+  for (const sh of shows || []) {
+    const theatre = String(sh?.theatre || "").trim();
+    if (!theatre) continue;
+    const areas = (sh.areas || []).filter((a) => Number.isFinite(a?.price) && a.price > 0);
+    if (!areas.length) continue;
+    let row = rows.get(theatre);
+    if (!row) {
+      row = {
+        theatre,
+        cinemaId: Number.isInteger(Number(sh.cinemaId)) ? Number(sh.cinemaId) : void 0,
+        from: Infinity,
+        to: 0,
+        shows: 0,
+        areas: [],
+        times: [],
+        avail: 0
+      };
+      rows.set(theatre, row);
+    }
+    row.shows += 1;
+    for (const a of areas) {
+      row.from = Math.min(row.from, a.price);
+      row.to = Math.max(row.to, a.price);
+      if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+    }
+    if (row.avail != null && Number.isFinite(Number(sh.avail))) row.avail += Number(sh.avail);
+    const clock3 = String(sh.time || "").trim();
+    if (clock3 && row.times.length < 8 && !row.times.includes(clock3)) row.times.push(clock3);
+    const rowMin = Math.min(...areas.map((a) => a.price));
+    if (rowMin < (row.link?.price ?? Infinity)) {
+      row.link = {
+        sid: sh.sid,
+        mid: sh.mid,
+        fid: sh.fid,
+        contentId: sh.contentId ?? void 0,
+        time: clock3 || void 0,
+        price: rowMin
+      };
+    }
+  }
+  return [...rows.values()].filter((r) => Number.isFinite(r.from) && r.to >= r.from).sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
+}
 function movieTitleMatches(movies, query) {
   const toks2 = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((x) => x.length > 1 || /^\d+$/.test(x));
   const nums = (t) => t.filter((x) => /^\d+$/.test(x)).join(",");
@@ -29550,8 +29594,9 @@ async function enrichWithGw(o, aggs, gwHost, forSite) {
     o.attributes["theatre_count"] = agg.theatres.length;
     o.attributes["shows_today"] = agg.showCount;
     o.attributes["showtimes"] = JSON.stringify(agg.shows.slice(0, 24));
-    if (agg.theatreRows.length) {
-      const rows = agg.theatreRows.slice(0, 40).map((r) => {
+    const theatreRows = agg.theatreRows.length ? agg.theatreRows : theatreRowsFromShows(agg.shows);
+    if (theatreRows.length) {
+      const rows = theatreRows.slice(0, 40).map((r) => {
         const url = r.link ? movieSeatLink({
           host: gwHost,
           city: cityName2,

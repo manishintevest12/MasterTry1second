@@ -17,7 +17,7 @@ import {
 import { parseDistrictMovies, parseDistrictOffers, districtPriceBands, DISTRICT_MOVIES_URL } from '../parsers/district';
 import { movieTheatreLink } from '../../affiliate/merchantLinks';
 import { cheapestShow, movieSeatLink } from '../../affiliate/movieSeatLink';
-import { gwCitySlug, gwCityMovieAggregates, gwCritique, gwMatch, extractTrailerUrl, type GwMovieAgg } from '../parsers/districtGw';
+import { gwCitySlug, gwCityMovieAggregates, gwCritique, gwMatch, extractTrailerUrl, type GwMovieAgg, theatreRowsFromShows } from '../parsers/districtGw';
 import { imdbRatingFor } from '../parsers/imdbRatings';
 import { bmsLiveTheatres } from '../parsers/bmsLive';
 import { createHash } from 'node:crypto';
@@ -163,12 +163,15 @@ async function enrichWithGw(
     // THEATRE TABLE (owner 30 Nov): one row per cinema with its own real cheapest/dearest
     // seat class for this film today. This is the comparison that actually moves price —
     // inside a city, hall to hall, not platform to platform.
-    if (agg.theatreRows.length) {
+    // Prefer the aggregate's own table; if this aggregate predates it (a cached or fallback
+    // walk), derive the identical table from the shows we already have.
+    const theatreRows = agg.theatreRows.length ? agg.theatreRows : theatreRowsFromShows(agg.shows);
+    if (theatreRows.length) {
       // EVERY ROW IS A DEEPLINK (owner 30 Nov 2026). A theatre row carries the sid/mid/fid/cid
       // of that hall's cheapest priced show, so tapping it opens THAT cinema's seat map — the
       // price the user read is the price they land on. A row with no buildable link is still
       // shown, just not tappable: a dead link is worse than none.
-      const rows = agg.theatreRows.slice(0, 40).map((r) => {
+      const rows = theatreRows.slice(0, 40).map((r) => {
         const url = r.link
           ? movieSeatLink({
               host: gwHost,
