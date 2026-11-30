@@ -27755,6 +27755,11 @@ async function resolveBmsRegion(city, fetchJson) {
   if (want) {
     const hit = regionsCache.aliases.get(want) || regionsCache.regions.find((r) => normCity(r.regionName).startsWith(want));
     if (hit) return hit;
+    return {
+      regionCode: "",
+      regionSlug: want.replace(/\s+/g, "-"),
+      regionName: String(city || "").trim() || DEFAULT_REGION.regionName
+    };
   }
   return { regionCode: DEFAULT_REGION.regionCode, regionSlug: DEFAULT_REGION.regionSlug, regionName: DEFAULT_REGION.regionName };
 }
