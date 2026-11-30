@@ -27755,9 +27755,10 @@ async function resolveBmsRegion(city, fetchJson) {
   if (want) {
     const hit = regionsCache.aliases.get(want) || regionsCache.regions.find((r) => normCity(r.regionName).startsWith(want));
     if (hit) return hit;
+    const code = REGION_CODE_FALLBACK[want];
     return {
-      regionCode: "",
-      regionSlug: want.replace(/\s+/g, "-"),
+      regionCode: code || "",
+      regionSlug: code ? want.replace(/\s+/g, "-") : want.replace(/\s+/g, "-"),
       regionName: String(city || "").trim() || DEFAULT_REGION.regionName
     };
   }
@@ -27962,13 +27963,52 @@ function parseUpcomingCards(payload, region) {
   }
   return out.slice(0, 20);
 }
-var REGIONS_URL, DISCOVER_BASE, DEFAULT_REGION, regionsCache, MOVIE_QUERY_NOISE, EXPERIENCE_TOKENS;
+var REGIONS_URL, DISCOVER_BASE, DEFAULT_REGION, REGION_CODE_FALLBACK, regionsCache, MOVIE_QUERY_NOISE, EXPERIENCE_TOKENS;
 var init_bookmyshow = __esm({
   "server/workers/parsers/bookmyshow.ts"() {
     init_contract();
     REGIONS_URL = "https://in.bmscdn.com/discovery-catalog/response-cache/regions.json";
     DISCOVER_BASE = "https://in.bookmyshow.com/api/explore/v1/discover";
     DEFAULT_REGION = { regionCode: "BANG", regionSlug: "bengaluru", regionName: "Bengaluru" };
+    REGION_CODE_FALLBACK = {
+      indore: "IND",
+      bhopal: "BHOP",
+      ujjain: "UJJN",
+      jaipur: "JAIP",
+      mumbai: "MUMB",
+      delhi: "NCR",
+      "new delhi": "NCR",
+      noida: "NCR",
+      gurugram: "NCR",
+      gurgaon: "NCR",
+      bengaluru: "BANG",
+      bangalore: "BANG",
+      hyderabad: "HYD",
+      pune: "PUNE",
+      chennai: "CHEN",
+      kolkata: "KOLK",
+      ahmedabad: "AHME",
+      surat: "SURA",
+      lucknow: "LUCK",
+      nagpur: "NAGP",
+      patna: "PATN",
+      chandigarh: "CHDR",
+      coimbatore: "COIM",
+      kochi: "KOCH",
+      visakhapatnam: "VISA",
+      vadodara: "VADO",
+      raipur: "RAIP",
+      ranchi: "RANC",
+      agra: "AGRA",
+      varanasi: "VARA",
+      kanpur: "KANP",
+      ludhiana: "LUDH",
+      nashik: "NASI",
+      madurai: "MADU",
+      guwahati: "GUWA",
+      mysuru: "MYSO",
+      dehradun: "DEHR"
+    };
     regionsCache = null;
     MOVIE_QUERY_NOISE = /\b(movie|movies|ticket|tickets|show|shows|showing|showtime|showtimes|today|tonight|now|near|me|latest|current|cinema|cinemas|this|weekend|book|buy|watch|bms|near\s+me)\b/gi;
     EXPERIENCE_TOKENS = /* @__PURE__ */ new Set([
