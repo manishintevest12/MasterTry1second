@@ -145,6 +145,25 @@ export interface GwShowtime {
   avail?: number;
 }
 
+/**
+ * Theatre-level row for the movie card's theatre table (owner 30 Nov 2026: "data pura real
+ * time chahiye"). One row per cinema, with the REAL cheapest and dearest seat class that
+ * cinema charges for this film today — the numbers a user compares halls by.
+ */
+export interface GwTheatreRow {
+  theatre: string;
+  cinemaId?: number;
+  from: number;
+  to: number;
+  shows: number;
+  /** seat classes this cinema sells for this film (label + live price) */
+  areas: GwAreaPrice[];
+  /** the cinema's next few showtimes, exactly as the platform states them */
+  times: string[];
+  /** seats still free across its priced classes today */
+  avail?: number;
+}
+
 export interface GwMovieAgg {
   /** movie ids (mids) that carry this title in the fetched cinema sessions */
   mids: Set<string>;
@@ -155,6 +174,8 @@ export interface GwMovieAgg {
   theatres: string[];
   /** per-show time + seat-class prices (owner 22 Oct: time and seat-wise pricing on movie cards) */
   shows: GwShowtime[];
+  /** one row per cinema, cheapest-first — what the theatre table renders */
+  theatreRows: GwTheatreRow[];
   contentId: number | null;
   posterUrl: string | null;
   censor: string | null;
@@ -248,6 +269,7 @@ export async function gwMovieSessions(
 
 /** One GwMovieAgg from a movie-level feed: all cinemas, all shows, real seat prices. */
 export function gwAggFromFeed(citySlug: string, movie: GwMovieLite, feed: GwMovieSessionFeed): GwMovieAgg | null {
+  const rows = new Map<string, GwTheatreRow>();
   const agg: GwMovieAgg = {
     mids: new Set(),
     title: movie.name,
@@ -256,6 +278,7 @@ export function gwAggFromFeed(citySlug: string, movie: GwMovieLite, feed: GwMovi
     showCount: 0,
     theatres: [],
     shows: [],
+    theatreRows: [],
     contentId: movie.contentId,
     posterUrl: movie.posterUrl,
     censor: movie.censor,
@@ -281,8 +304,25 @@ export function gwAggFromFeed(citySlug: string, movie: GwMovieLite, feed: GwMovi
       agg.minPrice = Math.min(agg.minPrice, a.price);
       agg.maxPrice = Math.max(agg.maxPrice, a.price);
     }
-    // per-show time + seat-class prices (cap 8 shows, same contract as the cinema walk)
-    if (agg.shows.length < 8) {
+    // Theatre-level row: this cinema's own cheapest/dearest class for this film today.
+    {
+      let row = rows.get(theatre);
+      if (!row) {
+        row = { theatre, cinemaId: Number.isInteger(cinemaId) ? cinemaId : undefined, from: Infinity, to: 0, shows: 0, areas: [], times: [], avail: 0 };
+        rows.set(theatre, row);
+      }
+      row.shows += 1;
+      for (const a of areas) {
+        row.from = Math.min(row.from, a.price);
+        row.to = Math.max(row.to, a.price);
+        if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+      }
+      if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
+      const clock = istClock(String(ss?.showTime || ss?.showtime || '')) || String(ss?.showTime || '').trim();
+      if (clock && row.times.length < 8 && !row.times.includes(clock)) row.times.push(clock);
+    }
+    // per-show time + seat-class prices (cap 24 shows: a city's full day, not a sample)
+    if (agg.shows.length < 24) {
       const t = String(ss?.showTime || ss?.showtime || '').trim();
       if (t) {
         rememberSeatCity(citySlug, ss?.fid ? String(ss.fid) : null, cinemaId);
@@ -303,7 +343,33 @@ export function gwAggFromFeed(citySlug: string, movie: GwMovieLite, feed: GwMovi
     }
   }
   if (!agg.showCount || !Number.isFinite(agg.minPrice)) return null;
+  agg.theatreRows = [...rows.values()]
+    .filter((r) => Number.isFinite(r.from) && r.to >= r.from)
+    .sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
   return agg;
+}
+
+/**
+ * Titles in a city's listing that really ARE the queried film: every query token present, or
+ * every title token present (so "Namit Malhotra's Ramayana" finds the plain "Ramayana" card),
+ * and sequel numbers must agree exactly ("Drishyam" never borrows "Drishyam 2").
+ */
+export function movieTitleMatches(movies: GwMovieLite[], query: string): GwMovieLite[] {
+  const toks = (t: string) =>
+    t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((x) => x.length > 1 || /^\d+$/.test(x));
+  const nums = (t: string[]) => t.filter((x) => /^\d+$/.test(x)).join(',');
+  const want = toks(query || '');
+  if (!want.length) return [];
+  const out: GwMovieLite[] = [];
+  for (const m of movies) {
+    const have = toks(m.name);
+    if (!have.length) continue;
+    if (nums(want) !== nums(have)) continue;
+    const wantInHave = want.every((x) => have.includes(x));
+    const haveInWant = have.every((x) => want.includes(x));
+    if (wantInHave || haveInWant) out.push(m);
+  }
+  return out.sort((a, b) => b.sessionCount - a.sessionCount);
 }
 
 /**
@@ -320,13 +386,27 @@ export async function gwCityMovieAggregates(
   citySlug: string,
   maxCinemas = 10,
   timeoutMs = 12_000,
+  /**
+   * Optional title filter (owner 30 Nov 2026: "data pura real time chahiye").
+   *
+   * Walking EVERY movie in a city costs one sessions round-trip per title — Mumbai has 28
+   * and that measured 5.4s, which cannot fit a 2-second answer. A search only ever needs the
+   * film it asked for, so when a title is supplied only the matching titles are fetched:
+   * one listing call plus one sessions call, ~600ms, still every cinema in the city.
+   */
+  query?: string,
 ): Promise<Map<string, GwMovieAgg>> {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const byTitle = new Map<string, GwMovieAgg>();
   const movies = await gwCityMovies(host, citySlug, timeoutMs).catch(() => [] as GwMovieLite[]);
   if (movies.length) {
-    const budget = Math.max(16, maxCinemas);
-    const queue = [...movies].sort((a, b) => b.sessionCount - a.sessionCount).slice(0, budget);
+    const wanted = query ? movieTitleMatches(movies, query) : [];
+    // A title that is not playing in this city has no fare here. Say so at once instead of
+    // walking all 28 other films for nothing (that walk measured 5.4s in Mumbai).
+    if (query && !wanted.length) return new Map<string, GwMovieAgg>();
+    const budget = wanted.length ? wanted.length : Math.max(16, maxCinemas);
+    const queue = (wanted.length ? wanted : [...movies].sort((a, b) => b.sessionCount - a.sessionCount))
+      .slice(0, budget);
     const CONCURRENCY = 8;
     const feeds: Array<{ movie: GwMovieLite; feed: GwMovieSessionFeed }> = [];
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
@@ -415,6 +495,7 @@ async function gwCityMovieAggregatesLegacy(
           showCount: 0,
           theatres: [],
           shows: [],
+          theatreRows: [], // legacy per-cinema walk: no theatre table, prices still real
           contentId: null,
           posterUrl: null,
           censor: null,

@@ -19,6 +19,7 @@ import { movieTheatreLink } from '../../affiliate/merchantLinks';
 import { cheapestShow, movieSeatLink } from '../../affiliate/movieSeatLink';
 import { gwCitySlug, gwCityMovieAggregates, gwCritique, gwMatch, extractTrailerUrl, type GwMovieAgg } from '../parsers/districtGw';
 import { imdbRatingFor } from '../parsers/imdbRatings';
+import { bmsLiveTheatres } from '../parsers/bmsLive';
 import { createHash } from 'node:crypto';
 
 
@@ -62,27 +63,34 @@ export function matchAgg(aggs: Map<string, GwMovieAgg> | null, title: string): G
   return best;
 }
 
-/** City seat-price aggregates are movie-independent, so ONE gateway walk serves every
- * search for that city for 10 minutes. A stale entry is served instantly while the walk
- * refreshes in the background; a cold city waits only briefly because the walk keeps
- * running after the response, so the next search (or the 8-poll follow-up) has prices. */
-const GW_TTL_MS = 10 * 60_000;
-const GW_COLD_WAIT_MS = 1_500;
+/**
+ * City seat-price aggregates. Owner 30 Nov 2026: "data pura real time chahiye" — so the window
+ * is 90 SECONDS, not ten minutes. The movie-level endpoint answers in ~300ms and returns every
+ * cinema in the city in ONE round-trip, so a genuinely fresh walk fits inside the 2s answer;
+ * the old 10-minute cache existed only because the per-cinema walk could not.
+ *
+ * Between walks the cached copy is served instantly and refreshed in the background, so a
+ * busy city never makes a shopper wait for the network.
+ */
+const GW_TTL_MS = 90_000;
+const GW_COLD_WAIT_MS = 2_200;
 const gwAggCache = new Map<string, { at: number; host: 'district' | 'ticketnew'; aggs: Map<string, GwMovieAgg> }>();
 const gwAggInflight = new Map<string, Promise<{ host: 'district' | 'ticketnew'; aggs: Map<string, GwMovieAgg> } | null>>();
 
 type GwBundle = { host: 'district' | 'ticketnew'; aggs: Map<string, GwMovieAgg> };
 
-function walkGwCity(city: string, maxCinemas = 6): Promise<GwBundle | null> {
-  const key = `gw|${city}`;
+const normQuery = (q: string | undefined) => (q || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+function walkGwCity(city: string, maxCinemas = 40, query?: string): Promise<GwBundle | null> {
+  const key = `gw|${city}|${normQuery(query)}`;
   const running = gwAggInflight.get(key);
   if (running) return running;
   const p = (async (): Promise<GwBundle | null> => {
     let host: 'district' | 'ticketnew' = 'district';
-    let aggs = await gwCityMovieAggregates('district', city, maxCinemas).catch(() => null);
+    let aggs = await gwCityMovieAggregates('district', city, maxCinemas, 12_000, query).catch(() => null);
     if (!aggs || aggs.size === 0) {
       host = 'ticketnew';
-      aggs = await gwCityMovieAggregates('ticketnew', city, Math.min(4, maxCinemas)).catch(() => null);
+      aggs = await gwCityMovieAggregates('ticketnew', city, Math.min(4, maxCinemas), 12_000, query).catch(() => null);
     }
     if (!aggs || aggs.size === 0) return null;
     gwAggCache.set(key, { at: Date.now(), host, aggs });
@@ -94,24 +102,24 @@ function walkGwCity(city: string, maxCinemas = 6): Promise<GwBundle | null> {
 }
 
 /** Widens an already-cached city to the full cinema list without ever blocking a search. */
-async function walkGwCityDeep(city: string): Promise<void> {
-  const key = `gw|${city}`;
+async function walkGwCityDeep(city: string, query?: string): Promise<void> {
+  const key = `gw|${city}|${normQuery(query)}`;
   const hit = gwAggCache.get(key);
   if (!hit || Date.now() - hit.at < 60_000) return; // just walked — nothing to add
-  const aggs = await gwCityMovieAggregates(hit.host, city, 12).catch(() => null);
+  const aggs = await gwCityMovieAggregates(hit.host, city, 40, 12_000, query).catch(() => null);
   if (aggs && aggs.size >= hit.aggs.size) gwAggCache.set(key, { at: Date.now(), host: hit.host, aggs });
 }
 
-async function cachedGwAggregates(city: string, waitMs = GW_COLD_WAIT_MS): Promise<GwBundle | null> {
-  const hit = gwAggCache.get(`gw|${city}`);
+async function cachedGwAggregates(city: string, waitMs = GW_COLD_WAIT_MS, query?: string): Promise<GwBundle | null> {
+  const hit = gwAggCache.get(`gw|${city}|${normQuery(query)}`);
   const fresh = hit && Date.now() - hit.at < GW_TTL_MS;
   if (fresh) return { host: hit!.host, aggs: hit!.aggs };
   // First pass covers the biggest 6 cinemas in one parallel round-trip (fast enough for the
   // 3s answer); the remaining cinemas are folded in by a background second pass that only
   // widens coverage, never delays a response.
-  const load = walkGwCity(city, 6);
+  const load = walkGwCity(city, 40, query);
   if (!hit) {
-    void load.then((b) => { if (b) void walkGwCityDeep(city); }).catch(() => {});
+    void load.then((b) => { if (b) void walkGwCityDeep(city, query); }).catch(() => {});
   }
   if (hit) return { host: hit.host, aggs: hit.aggs }; // stale-while-revalidate: never block a warm city
   if (waitMs <= 0) return null;
@@ -148,10 +156,17 @@ async function enrichWithGw(
     o.price = agg.minPrice; // REAL area-level seat price observed in live sessions
     o.attributes = o.attributes || {};
     o.attributes['price_band'] = agg.minPrice < agg.maxPrice ? `₹${agg.minPrice}–₹${agg.maxPrice}` : `₹${agg.minPrice}`;
-    o.attributes['theatres'] = agg.theatres.slice(0, 6).join(' | ');
+    o.attributes['theatres'] = agg.theatres.slice(0, 12).join(' | ');
     o.attributes['theatre_count'] = agg.theatres.length;
     o.attributes['shows_today'] = agg.showCount;
-    o.attributes['showtimes'] = JSON.stringify(agg.shows.slice(0, 5)); // [{time,theatre,areas:[{label,price}]}]
+    o.attributes['showtimes'] = JSON.stringify(agg.shows.slice(0, 24)); // [{time,theatre,areas:[{label,price}]}]
+    // THEATRE TABLE (owner 30 Nov): one row per cinema with its own real cheapest/dearest
+    // seat class for this film today. This is the comparison that actually moves price —
+    // inside a city, hall to hall, not platform to platform.
+    if (agg.theatreRows.length) {
+      o.attributes['theatre_rows'] = JSON.stringify(agg.theatreRows.slice(0, 40));
+      (o.evidence as any).extractedFields = [...((o.evidence as any).extractedFields || []), 'theatre_rows'];
+    }
     // Owner 27 Oct: every theatre row needs its OWN working booking link, so the
     // user lands on that cinema instead of searching it again. Owner 28 Oct: it must go one
     // step further — straight to the SEAT MAP of the show whose price we print, because the
@@ -280,7 +295,7 @@ export const moviesWorker: VerticalWorker = {
         // 3s budget is never spent on it, and a 24h last-known price covers a cold cache.
         // Honest skip when neither exists.
         const gwCity = gwCitySlug(typedCity || region.regionName || '');
-        const gwBundle = gwCity ? await cachedGwAggregates(gwCity) : null;
+        const gwBundle = gwCity ? await cachedGwAggregates(gwCity, GW_COLD_WAIT_MS, queryTerm) : null;
         const aggs: Map<string, GwMovieAgg> | null = gwBundle?.aggs || null;
         const host: 'district' | 'ticketnew' = gwBundle?.host || 'district';
         const keyOf = (o: any) => `${normCity(region.regionName)}|${String(o.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
@@ -331,6 +346,59 @@ export const moviesWorker: VerticalWorker = {
             }
           } catch { /* a single card never fails the source */ }
         }
+
+        // ── BookMyShow's OWN live fares (owner 30 Nov 2026) ─────────────────────────────
+        // BMS publishes no fare in its HTML and 429s a plain HTTPS call. Its seat-flow JSON
+        // endpoint is therefore HARVESTED once by a stealth browser and REPLAYED by curl_cffi
+        // (server/workers/parsers/bmsLive.ts): no browser on the hot path, real live numbers.
+        // The harvest is per movie page, so a COLD movie may finish it after the answer has
+        // gone out (waitMs). The recipe it leaves behind makes every later call ~200ms.
+        // Applied ONLY to the movie whose page was harvested: a fare is never carried across
+        // titles, and a block is reported in words instead of a silent "Price on site".
+        try {
+          const harvestCard = cards.find((o) => String(o.attributes?.['booking_url'] || '').startsWith('https://in.bookmyshow.com/'));
+          const pageUrl = String(harvestCard?.attributes?.['booking_url'] || '');
+          const bmsCity = gwCitySlug(typedCity || region.regionName || '');
+          if (pageUrl && bmsCity) {
+            const live = await bmsLiveTheatres({
+              citySlug: bmsCity,
+              pageUrl,
+              movieKey: String(harvestCard?.attributes?.['booking_code'] || bmsCity),
+              waitMs: 1_500,
+            }).catch(() => null);
+            const title = String(harvestCard?.title || '');
+            if (live?.ok && live.theatreRows.length) {
+              const rows = live.theatreRows;
+              const cheapest = rows.find((r) => r.from != null) || null;
+              const top = rows.reduce((m, r) => Math.max(m, r.to ?? 0), cheapest?.from ?? 0);
+              for (const o of cards) {
+                if (String(o.title || '') !== title) continue;
+                o.attributes = o.attributes || {};
+                o.attributes['theatre_rows'] = JSON.stringify(rows.slice(0, 40));
+                o.attributes['theatre_count'] = rows.length as any;
+                o.attributes['shows_today'] = live.shows.length as any;
+                if (cheapest?.from != null) {
+                  o.price = cheapest.from;
+                  o.attributes['price_band'] = top > cheapest.from ? `₹${cheapest.from}–₹${top}` : `₹${cheapest.from}`;
+                  o.attributes['price_origin'] = 'BookMyShow live seat prices';
+                  o.attributes['data_note'] = `BookMyShow's own fares, read live from its showtime endpoint: ₹${cheapest.from}–₹${top} across ${rows.length} theatres in ${region.regionName} today.`;
+                  (o.evidence as any).extractedFields = [...((o.evidence as any).extractedFields || []), 'price_min', 'price_max', 'theatre_rows'];
+                }
+              }
+            } else if (live && !live.ok) {
+              const note = live.blocked
+                ? 'BookMyShow refused the browser at its edge, so its own fare is unavailable right now'
+                : live.reason === 'capability'
+                  ? 'BookMyShow live fares need Playwright/Chromium installed on this host'
+                  : 'BookMyShow showtime endpoint returned no readable fare';
+              for (const o of cards) {
+                if (String(o.title || '') !== title) continue;
+                o.attributes = o.attributes || {};
+                o.attributes['bms_live_note'] = note;
+              }
+            }
+          }
+        } catch { /* the live BMS leg never fails the source */ }
         return cards;
       },
     },

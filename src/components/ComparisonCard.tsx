@@ -100,7 +100,7 @@ interface ComparisonCardProps {
 /** Movies (owner 22 Oct): show TIME + SEAT-CLASS-wise real prices on the card.
  *  specs.showtimes = [{time, theatre, areas:[{label, price}]}] from District/TicketNew live sessions.
  *  District publishes ISO times ("2026-10-23T06:30") — displayed as 12h clock; raw text passes through unchanged. */
-function MovieShowtimes({ raw, linksRaw, cheapestRaw, groupBestPrice, groupBestSeller }: { raw: unknown; linksRaw?: unknown; cheapestRaw?: unknown; groupBestPrice?: number; groupBestSeller?: string }) {
+function MovieShowtimes({ raw, linksRaw, cheapestRaw, theatreRowsRaw, groupBestPrice, groupBestSeller }: { raw: unknown; linksRaw?: unknown; cheapestRaw?: unknown; theatreRowsRaw?: unknown; groupBestPrice?: number; groupBestSeller?: string }) {
   let shows: any[] = [];
   try { const v = JSON.parse(String(raw || '[]')); if (Array.isArray(v)) shows = v; } catch { return null; }
   if (!shows.length) return null;
@@ -178,6 +178,56 @@ function MovieShowtimes({ raw, linksRaw, cheapestRaw, groupBestPrice, groupBestS
         </Row>
         );
       })}
+      <MovieTheatreTable raw={theatreRowsRaw} />
+    </div>
+  );
+}
+
+/** THEATRE TABLE (owner 30 Nov 2026: "data pura real time chahiye").
+ *
+ *  The comparison that actually moves a ticket price is hall to hall INSIDE one city, not
+ *  platform to platform: District and TicketNew are one catalogue behind two domains, so a
+ *  per-theatre cross-platform tie is the honest finding. specs.theatre_rows comes from the
+ *  same live session feed that priced the card — one row per cinema, its own cheapest and
+ *  dearest seat class for this film today, and how many shows it runs.
+ *
+ *  Renders only real rows: a hall with no published fare is dropped rather than shown as 0. */
+function MovieTheatreTable({ raw }: { raw: unknown }) {
+  const [open, setOpen] = useState(false);
+  let rows: any[] = [];
+  try { const v = JSON.parse(String(raw || '[]')); if (Array.isArray(v)) rows = v; } catch { return null; }
+  rows = rows.filter((r) => r && r.theatre && Number(r.from) > 0);
+  if (rows.length < 2) return null;
+  const shown = open ? rows.slice(0, 40) : rows.slice(0, 4);
+  const inr = (n: any) => Number(n || 0).toLocaleString('en-IN');
+  return (
+    <div className="mt-1 rounded-lg border border-slate-200 bg-white overflow-hidden">
+      <div className="flex items-center justify-between px-2 py-1 bg-slate-50 border-b border-slate-200">
+        <span className="text-[10px] font-bold uppercase tracking-wide text-slate-600">Theatres · today</span>
+        <span className="text-[10px] font-semibold text-slate-500">{rows.length} halls</span>
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {shown.map((r: any, i: number) => (
+          <li key={i} className="flex items-center gap-2 px-2 py-1 text-[10.5px] min-w-0">
+            <span className="truncate min-w-0 flex-1 text-slate-700" title={String(r.theatre)}>{String(r.theatre)}</span>
+            <span className="whitespace-nowrap shrink-0 font-semibold text-slate-500">
+              {Number(r.shows) || 0} show{Number(r.shows) === 1 ? '' : 's'}
+            </span>
+            <span className="whitespace-nowrap shrink-0 font-black text-slate-900">
+              ₹{inr(r.from)}{Number(r.to) > Number(r.from) ? `–₹${inr(r.to)}` : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rows.length > 4 && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="w-full px-2 py-1 text-[10px] font-bold text-red-600 hover:bg-red-50 border-t border-slate-100"
+        >
+          {open ? 'Show less' : `Show all ${rows.length} theatres`}
+        </button>
+      )}
     </div>
   );
 }
@@ -562,6 +612,7 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({ item: itemProp, 
                     raw={(item.specs as any).showtimes}
                     linksRaw={(item.specs as any)['theatre links'] || (item.specs as any).theatre_links}
                     cheapestRaw={(item.specs as any)['cheapest show'] || (item.specs as any).cheapest_show}
+                    theatreRowsRaw={(item.specs as any)['theatre rows'] || (item.specs as any).theatre_rows}
                     groupBestPrice={Number(((item as any).prices as any)?.finalPayablePrice || ((item as any).prices as any)?.effectivePrice || ((item as any).prices as any)?.basePrice || 0)}
                     groupBestSeller={String((item as any).seller || '')}
                   />
@@ -706,6 +757,7 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({ item: itemProp, 
                     raw={(item.specs as any).showtimes}
                     linksRaw={(item.specs as any)['theatre links'] || (item.specs as any).theatre_links}
                     cheapestRaw={(item.specs as any)['cheapest show'] || (item.specs as any).cheapest_show}
+                    theatreRowsRaw={(item.specs as any)['theatre rows'] || (item.specs as any).theatre_rows}
                     groupBestPrice={Number(((item as any).prices as any)?.finalPayablePrice || ((item as any).prices as any)?.effectivePrice || ((item as any).prices as any)?.basePrice || 0)}
                     groupBestSeller={String((item as any).seller || '')}
                   />

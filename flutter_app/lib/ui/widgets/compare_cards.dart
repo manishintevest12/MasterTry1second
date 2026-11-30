@@ -1540,6 +1540,7 @@ class GroupCard extends StatelessWidget {
                           raw: it.spec('showtimes'),
                           linksRaw: it.spec('theatre links', 'theatre_links'),
                           cheapestRaw: it.spec('cheapest show', 'cheapest_show'),
+                          theatreRowsRaw: it.spec('theatre rows', 'theatre_rows'),
                           bookPlatform: it.spec('book platform', 'book_platform'),
                           // OWNER 18 Nov: the CHEAPEST line must never contradict BEST PRICE ("₹100 best
                           // price" vs "cheapest ₹180"). The group's own best price + seller come along so
@@ -1748,6 +1749,9 @@ class _MovieShowtimes extends StatelessWidget {
   final String linksRaw;
   /// specs['cheapest show'] = {"theatre","time","seatClass","price","url","platform"}
   final String cheapestRaw;
+  /// specs['theatre rows'] = [{"theatre","from","to","shows"}] — one row per cinema with its own
+  /// live cheapest/dearest seat class for this film today (owner 30 Nov 2026).
+  final String theatreRowsRaw;
   /// Group-level best price and the seller that owns it, so the cheapest line can never print a
   /// HIGHER number than the price the card advertises (owner 18 Nov).
   final double groupBestPrice;
@@ -1759,6 +1763,7 @@ class _MovieShowtimes extends StatelessWidget {
     required this.raw,
     this.linksRaw = '',
     this.cheapestRaw = '',
+    this.theatreRowsRaw = '',
     this.groupBestPrice = 0,
     this.groupBestSeller = '',
     this.bookPlatform = '',
@@ -1972,7 +1977,112 @@ class _MovieShowtimes extends StatelessWidget {
                   ),
                 ),
               ),
+          _MovieTheatreTable(raw: theatreRowsRaw),
         ],
+      ),
+    );
+  }
+}
+
+/// THEATRE TABLE (owner 30 Nov 2026: "data pura real time chahiye").
+///
+/// Hall-to-hall inside one city is where a ticket price actually moves: District and TicketNew
+/// are one catalogue behind two domains, so a per-theatre cross-platform tie is the honest
+/// finding. specs['theatre rows'] comes from the same live session feed that priced the card.
+/// A hall with no published fare is dropped, never printed as zero.
+class _MovieTheatreTable extends StatefulWidget {
+  final String raw;
+  const _MovieTheatreTable({required this.raw});
+  @override
+  State<_MovieTheatreTable> createState() => _MovieTheatreTableState();
+}
+
+class _MovieTheatreTableState extends State<_MovieTheatreTable> {
+  bool _open = false;
+
+  List<Map> _rows() {
+    try {
+      final v = jsonDecode(widget.raw.isEmpty ? '[]' : widget.raw);
+      if (v is! List) return const [];
+      return v.whereType<Map>().where((r) {
+        final from = double.tryParse('${r['from'] ?? ''}') ?? 0;
+        return '${r['theatre'] ?? ''}'.isNotEmpty && from > 0;
+      }).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static String _inr(Object? v) {
+    final n = (double.tryParse('$v') ?? 0).round();
+    return n.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows();
+    if (rows.length < 2) return const SizedBox.shrink();
+    final shown = _open ? rows.take(40) : rows.take(4);
+    return Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: border(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              child: Row(children: [
+                Text('THEATRES · TODAY', style: tx(context, 7.5, w: FontWeight.w900, color: muted(context))),
+                const Spacer(),
+                Text('${rows.length} halls', style: tx(context, 7.5, w: FontWeight.w700, color: muted(context))),
+              ]),
+            ),
+            for (final r in shown)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                      '${r['theatre'] ?? ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tx(context, 8.5, color: muted(context)),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${(double.tryParse('${r['shows'] ?? 0}') ?? 0).round()} shows',
+                    style: tx(context, 8, w: FontWeight.w700, color: muted(context)),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    (double.tryParse('${r['to'] ?? 0}') ?? 0) > (double.tryParse('${r['from'] ?? 0}') ?? 0)
+                        ? '₹${_inr(r['from'])}–₹${_inr(r['to'])}'
+                        : '₹${_inr(r['from'])}',
+                    style: tx(context, 9, w: FontWeight.w900, color: ink(context)),
+                  ),
+                ]),
+              ),
+            if (rows.length > 4)
+              InkWell(
+                onTap: () => setState(() => _open = !_open),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: border(context)))),
+                  child: Text(
+                    _open ? 'Show less' : 'Show all ${rows.length} theatres',
+                    style: tx(context, 8, w: FontWeight.w900, color: T1SColors.red),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

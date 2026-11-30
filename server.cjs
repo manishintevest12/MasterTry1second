@@ -7486,15 +7486,15 @@ function hostAllowed(url) {
   const host = hostOf2(url);
   if (!host || !/^https?:\/\//i.test(url)) return false;
   if (BAD_HOSTS.some((b) => host.includes(b))) return false;
-  const path20 = (() => {
+  const path21 = (() => {
     try {
       return new URL(url).pathname.toLowerCase();
     } catch {
       return "";
     }
   })();
-  if (BAD_WORDS.test(path20)) return false;
-  return IMAGE_EXT.test(path20) || IMAGE_CDN_HINT.test(host);
+  if (BAD_WORDS.test(path21)) return false;
+  return IMAGE_EXT.test(path21) || IMAGE_CDN_HINT.test(host);
 }
 function decodeEntities(s) {
   return s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\\u002f/gi, "/").replace(/\\\//g, "/");
@@ -8596,7 +8596,7 @@ function parseOyoPreloadedState(html) {
 function parseOyoHotels(state) {
   const raw = state?.listing?.hotels;
   if (!Array.isArray(raw)) return [];
-  const num14 = (x) => {
+  const num15 = (x) => {
     if (x == null || x === "") return null;
     const n = Number(x);
     return Number.isFinite(n) ? n : null;
@@ -8617,17 +8617,17 @@ function parseOyoHotels(state) {
       city: typeof h.city === "string" ? h.city : null,
       category: typeof h.category === "string" ? h.category : null,
       oneLiner: typeof h.oneLinerText === "string" ? h.oneLinerText : null,
-      rating: num14(rating.value),
-      ratingCount: num14(rating.count),
-      pricePerNight: num14(pricing.bookingPrice),
-      tax: num14(tax.total_tax),
-      priceInclusive: num14(tax.final_price_with_tax),
-      slashedPrice: num14(pricing.slashedPrice),
-      discountPercentage: num14(pricing.discountPercentage),
+      rating: num15(rating.value),
+      ratingCount: num15(rating.count),
+      pricePerNight: num15(pricing.bookingPrice),
+      tax: num15(tax.total_tax),
+      priceInclusive: num15(tax.final_price_with_tax),
+      slashedPrice: num15(pricing.slashedPrice),
+      discountPercentage: num15(pricing.discountPercentage),
       imageUrl: images[0] || null,
       images: images.slice(0, 6),
-      lat: num14(geo.lat ?? geo.latitude),
-      lon: num14(geo.lng ?? geo.long ?? geo.longitude),
+      lat: num15(geo.lat ?? geo.latitude),
+      lon: num15(geo.lng ?? geo.long ?? geo.longitude),
       soldOut: Boolean(h.isSoldOut) || h.status === "Soldout"
     });
   }
@@ -10418,8 +10418,8 @@ var init_hotels = __esm({
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
             let lastBody = "";
-            for (const path20 of oyoCityPaths(city)) {
-              const r = await cffiFetch(`${OYO_WEB_URL}/${path20}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
+            for (const path21 of oyoCityPaths(city)) {
+              const r = await cffiFetch(`${OYO_WEB_URL}/${path21}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }
@@ -10429,7 +10429,7 @@ var init_hotels = __esm({
               if (r.status !== 200) continue;
               const state = parseOyoPreloadedState(r.body);
               const hotels = parseOyoHotels(state || {});
-              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path20 });
+              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path21 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `OYO has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `OYO city page HTTP ${lastStatus}: ${lastBody}`, lastStatus);
@@ -10449,8 +10449,8 @@ var init_hotels = __esm({
             if (!city || city.length < 3) return [];
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
-            for (const path20 of emtCityPaths(city)) {
-              const r = await cffiFetch(`https://www.easemytrip.com/${path20}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
+            for (const path21 of emtCityPaths(city)) {
+              const r = await cffiFetch(`https://www.easemytrip.com/${path21}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" }
@@ -10461,7 +10461,7 @@ var init_hotels = __esm({
               if (!items.length) continue;
               const links = parseEmtHotelLinks(r.body);
               const hotels = parseEmtHotels(items, links);
-              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path20 });
+              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path21 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `EaseMyTrip has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `EaseMyTrip city page HTTP ${lastStatus}`, lastStatus);
@@ -11764,8 +11764,8 @@ function etraveliFlightsItems(flights, brand, source, route2, fromCode, toCode, 
     const carrier = String(segs[0].marketingCarrier?.name || carrierCode || brand.brand);
     const flightNos = segs.map((s) => {
       const code = String(s.marketingCarrier?.code || "");
-      const num14 = String(s.flightNumber || "");
-      return num14.startsWith(code) && code ? num14 : `${code}${num14}`;
+      const num15 = String(s.flightNumber || "");
+      return num15.startsWith(code) && code ? num15 : `${code}${num15}`;
     }).join("-");
     const depTime = String(segs[0].departuredAt || "").slice(11, 16);
     const arrTime = String(segs[segs.length - 1].arrivedAt || "").slice(11, 16);
@@ -13628,9 +13628,9 @@ function parseAirIndiaSchedules(body, wantDateIso) {
     const last = legs2[legs2.length - 1];
     const depTime = localHm2(first?.origin?.departureLocalTime);
     const arrTime = localHm2(last?.destination?.arrivalLocalTime);
-    const num14 = String(first?.flightNumber || "").trim();
+    const num15 = String(first?.flightNumber || "").trim();
     const carrier = String(first?.carrierCode || "AI");
-    if (!depTime || !arrTime || !num14) continue;
+    if (!depTime || !arrTime || !num15) continue;
     const validity = first?.validityPeriod || {};
     const starts = String(validity.start || "").slice(0, 10);
     const ends = String(validity.end || "").slice(0, 10);
@@ -13643,7 +13643,7 @@ function parseAirIndiaSchedules(body, wantDateIso) {
     }
     const durSecs = Number(entry?.duration ?? first?.flightDuration);
     out.push({
-      flightNo: `${carrier}${num14}`,
+      flightNo: `${carrier}${num15}`,
       dateIso: wantDateIso,
       depTime,
       arrTime,
@@ -22305,24 +22305,24 @@ var init_indriveIntercity = __esm({
 });
 
 // server/common/geoProxy.ts
-async function throttledNominatim(path20) {
-  const hit = cache6.get(path20);
+async function throttledNominatim(path21) {
+  const hit = cache6.get(path21);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const wait = lastCallAt + MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCallAt = Date.now();
   try {
-    const r = await fetch(`${NOMINATIM}${path20}`, {
+    const r = await fetch(`${NOMINATIM}${path21}`, {
       headers: { "User-Agent": UA3, Accept: "application/json" },
       signal: AbortSignal.timeout(8e3)
     });
     if (!r.ok) {
-      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path20.slice(0, 60)}`);
+      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path21.slice(0, 60)}`);
       return null;
     }
     const value = await r.json();
     if (cache6.size >= CACHE_MAX) cache6.delete(cache6.keys().next().value);
-    cache6.set(path20, { at: Date.now(), value });
+    cache6.set(path21, { at: Date.now(), value });
     return value;
   } catch (e2) {
     log.warn("GeoProxy", `Nominatim unreachable: ${String(e2?.message || e2).slice(0, 80)}`);
@@ -22332,16 +22332,16 @@ async function throttledNominatim(path20) {
 async function geoSearch(q3, limit = 6) {
   const clean4 = q3.trim().slice(0, 120);
   if (clean4.length < 2) return [];
-  const path20 = `/search?q=${encodeURIComponent(clean4)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
-  const rows = await throttledNominatim(path20);
+  const path21 = `/search?q=${encodeURIComponent(clean4)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
+  const rows = await throttledNominatim(path21);
   if (!Array.isArray(rows)) return [];
   return rows.filter((r) => r.lat && r.lon).map((r) => ({ lat: Number(r.lat), lng: Number(r.lon), label: String(r.display_name || "").slice(0, 200) }));
 }
 async function geoReverse(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const la = lat.toFixed(6), lo = lng.toFixed(6);
-  const path20 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
-  const row = await throttledNominatim(path20);
+  const path21 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
+  const row = await throttledNominatim(path21);
   const a = row?.address;
   if (!row || !a) return null;
   const locality = a.road || a.pedestrian || a.neighbourhood || a.suburb || a.hamlet || a.quarter || "";
@@ -22356,15 +22356,15 @@ async function geoReverse(lat, lng) {
     pincode: /^\d{6}$/.test(String(a.postcode || "")) ? String(a.postcode) : void 0
   };
 }
-function photonQuery(path20) {
+function photonQuery(path21) {
   try {
-    return new URLSearchParams(path20.replace(/^\?/, "")).get("q")?.trim().slice(0, 120) || "";
+    return new URLSearchParams(path21.replace(/^\?/, "")).get("q")?.trim().slice(0, 120) || "";
   } catch {
     return "";
   }
 }
-async function nominatimFallbackForPhoton(path20) {
-  const q3 = photonQuery(path20);
+async function nominatimFallbackForPhoton(path21) {
+  const q3 = photonQuery(path21);
   if (!q3) return null;
   const rows = await throttledNominatim(`/search?q=${encodeURIComponent(q3)}&countrycodes=in&format=jsonv2&limit=10&addressdetails=1`);
   if (!Array.isArray(rows)) return null;
@@ -22383,29 +22383,29 @@ async function nominatimFallbackForPhoton(path20) {
     }))
   };
 }
-async function throttledPhoton(path20) {
-  const hit = cache6.get(`photon:${path20}`);
+async function throttledPhoton(path21) {
+  const hit = cache6.get(`photon:${path21}`);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const wait = lastPhotonAt + PHOTON_MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastPhotonAt = Date.now();
   try {
-    const r = await fetch(`${PHOTON}${path20}`, {
+    const r = await fetch(`${PHOTON}${path21}`, {
       headers: { "User-Agent": UA3, Accept: "application/json" },
       signal: AbortSignal.timeout(6e3)
     });
     if (r.ok) {
       const value = await r.json();
       if (cache6.size >= CACHE_MAX) cache6.delete(cache6.keys().next().value);
-      cache6.set(`photon:${path20}`, { at: Date.now(), value });
+      cache6.set(`photon:${path21}`, { at: Date.now(), value });
       return value;
     }
-    log.warn("GeoProxy", `Photon HTTP ${r.status} for ${path20.slice(0, 60)}; using Nominatim fallback`);
+    log.warn("GeoProxy", `Photon HTTP ${r.status} for ${path21.slice(0, 60)}; using Nominatim fallback`);
   } catch (e2) {
     log.warn("GeoProxy", `Photon unreachable: ${String(e2?.message || e2).slice(0, 80)}; using Nominatim fallback`);
   }
-  const fallback = await nominatimFallbackForPhoton(path20);
-  if (fallback && cache6.size < CACHE_MAX) cache6.set(`photon:${path20}`, { at: Date.now(), value: fallback });
+  const fallback = await nominatimFallbackForPhoton(path21);
+  if (fallback && cache6.size < CACHE_MAX) cache6.set(`photon:${path21}`, { at: Date.now(), value: fallback });
   return fallback;
 }
 function photonFeatureToPlace(f, near) {
@@ -22490,9 +22490,9 @@ async function rapidoServedCities(fetchText) {
   const xml = await fetchText(CITIES_SITEMAP);
   const cities = [];
   for (const m of xml.matchAll(/<loc>https:\/\/www\.rapido\.bike\/([^/]+)\/main-page<\/loc>/g)) {
-    const path20 = m[1];
-    if (!path20 || path20.includes(".")) continue;
-    cities.push({ name: decodeURIComponent(path20).replace(/[_%20]/g, " ").trim(), mainPagePath: path20 });
+    const path21 = m[1];
+    if (!path21 || path21.includes(".")) continue;
+    cities.push({ name: decodeURIComponent(path21).replace(/[_%20]/g, " ").trim(), mainPagePath: path21 });
   }
   if (!cities.length) throw new Error(`Rapido cities sitemap carried no city pages (len=${xml.length})`);
   citiesCache = { at: Date.now(), cities };
@@ -28532,9 +28532,9 @@ function gwHeaders(host) {
     "x-guest-token": gwGuestToken()
   };
 }
-async function gwJson(host, path20, timeoutMs = 12e3) {
+async function gwJson(host, path21, timeoutMs = 12e3) {
   try {
-    const res = await cffiFetch(`${GW_HOSTS[host]}${path20}`, { headers: gwHeaders(host), timeoutMs });
+    const res = await cffiFetch(`${GW_HOSTS[host]}${path21}`, { headers: gwHeaders(host), timeoutMs });
     if (res.status !== 200) return null;
     return JSON.parse(res.body);
   } catch {
@@ -28578,8 +28578,8 @@ async function gwCityMovies(host, citySlug2, timeoutMs = 12e3) {
 }
 async function gwMovieSessions(host, citySlug2, movieCode, timeoutMs = 12e3) {
   if (!citySlug2 || !movieCode) return null;
-  const path20 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
-  const d = await gwJson(host, path20, timeoutMs);
+  const path21 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
+  const d = await gwJson(host, path21, timeoutMs);
   if (!d) return null;
   const cinemas = /* @__PURE__ */ new Map();
   for (const c of d?.meta?.cinemas || []) {
@@ -28602,6 +28602,7 @@ async function gwMovieSessions(host, citySlug2, movieCode, timeoutMs = 12e3) {
   return { cinemas, shows };
 }
 function gwAggFromFeed(citySlug2, movie, feed) {
+  const rows = /* @__PURE__ */ new Map();
   const agg = {
     mids: /* @__PURE__ */ new Set(),
     title: movie.name,
@@ -28610,6 +28611,7 @@ function gwAggFromFeed(citySlug2, movie, feed) {
     showCount: 0,
     theatres: [],
     shows: [],
+    theatreRows: [],
     contentId: movie.contentId,
     posterUrl: movie.posterUrl,
     censor: movie.censor,
@@ -28635,7 +28637,23 @@ function gwAggFromFeed(citySlug2, movie, feed) {
       agg.minPrice = Math.min(agg.minPrice, a.price);
       agg.maxPrice = Math.max(agg.maxPrice, a.price);
     }
-    if (agg.shows.length < 8) {
+    {
+      let row = rows.get(theatre);
+      if (!row) {
+        row = { theatre, cinemaId: Number.isInteger(cinemaId) ? cinemaId : void 0, from: Infinity, to: 0, shows: 0, areas: [], times: [], avail: 0 };
+        rows.set(theatre, row);
+      }
+      row.shows += 1;
+      for (const a of areas) {
+        row.from = Math.min(row.from, a.price);
+        row.to = Math.max(row.to, a.price);
+        if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+      }
+      if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
+      const clock3 = istClock(String(ss?.showTime || ss?.showtime || "")) || String(ss?.showTime || "").trim();
+      if (clock3 && row.times.length < 8 && !row.times.includes(clock3)) row.times.push(clock3);
+    }
+    if (agg.shows.length < 24) {
       const t = String(ss?.showTime || ss?.showtime || "").trim();
       if (t) {
         rememberSeatCity(citySlug2, ss?.fid ? String(ss.fid) : null, cinemaId);
@@ -28656,15 +28674,34 @@ function gwAggFromFeed(citySlug2, movie, feed) {
     }
   }
   if (!agg.showCount || !Number.isFinite(agg.minPrice)) return null;
+  agg.theatreRows = [...rows.values()].filter((r) => Number.isFinite(r.from) && r.to >= r.from).sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
   return agg;
 }
-async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
+function movieTitleMatches(movies, query) {
+  const toks2 = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((x) => x.length > 1 || /^\d+$/.test(x));
+  const nums = (t) => t.filter((x) => /^\d+$/.test(x)).join(",");
+  const want = toks2(query || "");
+  if (!want.length) return [];
+  const out = [];
+  for (const m of movies) {
+    const have = toks2(m.name);
+    if (!have.length) continue;
+    if (nums(want) !== nums(have)) continue;
+    const wantInHave = want.every((x) => have.includes(x));
+    const haveInWant = have.every((x) => want.includes(x));
+    if (wantInHave || haveInWant) out.push(m);
+  }
+  return out.sort((a, b) => b.sessionCount - a.sessionCount);
+}
+async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3, query) {
   const norm10 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const byTitle = /* @__PURE__ */ new Map();
   const movies = await gwCityMovies(host, citySlug2, timeoutMs).catch(() => []);
   if (movies.length) {
-    const budget2 = Math.max(16, maxCinemas);
-    const queue = [...movies].sort((a, b) => b.sessionCount - a.sessionCount).slice(0, budget2);
+    const wanted = query ? movieTitleMatches(movies, query) : [];
+    if (query && !wanted.length) return /* @__PURE__ */ new Map();
+    const budget2 = wanted.length ? wanted.length : Math.max(16, maxCinemas);
+    const queue = (wanted.length ? wanted : [...movies].sort((a, b) => b.sessionCount - a.sessionCount)).slice(0, budget2);
     const CONCURRENCY = 8;
     const feeds = [];
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
@@ -28739,6 +28776,8 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
           showCount: 0,
           theatres: [],
           shows: [],
+          theatreRows: [],
+          // legacy per-cinema walk: no theatre table, prices still real
           contentId: null,
           posterUrl: null,
           censor: null,
@@ -28979,6 +29018,387 @@ var init_imdbRatings = __esm({
   }
 });
 
+// server/acquisition/endpointRecipe.ts
+function runHarvester(target, timeoutMs) {
+  return new Promise(async (resolve) => {
+    let bin;
+    try {
+      bin = await pythonBin();
+    } catch {
+      return resolve({ ok: false, error: "python unavailable" });
+    }
+    let child;
+    try {
+      child = (0, import_node_child_process2.spawn)(bin, [HELPER2], { stdio: ["pipe", "pipe", "pipe"] });
+    } catch (e2) {
+      return resolve({ ok: false, error: String(e2?.message || e2) });
+    }
+    let out = "";
+    let err = "";
+    let done = false;
+    const fin = (v) => {
+      if (!done) {
+        done = true;
+        clearTimeout(timer);
+        resolve(v);
+      }
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+      }
+      fin({ ok: false, error: "harvest timeout" });
+    }, timeoutMs);
+    child.stdout?.on("data", (d) => {
+      out += d.toString();
+    });
+    child.stderr?.on("data", (d) => {
+      err += d.toString();
+    });
+    child.on("error", (e2) => fin({ ok: false, error: e2.message }));
+    child.on("close", () => {
+      try {
+        fin(JSON.parse(out));
+      } catch {
+        fin({ ok: false, error: `no harvest output${err ? `: ${err.slice(0, 160)}` : ""}` });
+      }
+    });
+    try {
+      child.stdin?.write(JSON.stringify({
+        url: target.url,
+        want: target.want,
+        maxMs: target.maxMs ?? 25e3,
+        ...target.click ? { click: target.click } : {}
+      }));
+      child.stdin?.end();
+    } catch (e2) {
+      fin({ ok: false, error: String(e2?.message || e2) });
+    }
+  });
+}
+function hostOf3(u) {
+  try {
+    return new URL(u).host;
+  } catch {
+    return "";
+  }
+}
+async function harvestRecipe(id, target) {
+  const raw = await runHarvester(target, Math.max(3e4, (target.maxMs ?? 25e3) + 2e4));
+  if (!raw?.ok) {
+    return { recipe: null, blocked: !!raw?.blocked, error: String(raw?.error || "harvest failed") };
+  }
+  const requests = Array.isArray(raw.requests) ? raw.requests : [];
+  if (!requests.length) {
+    return { recipe: null, blocked: false, error: "page loaded but no JSON endpoint matched" };
+  }
+  const recipe = {
+    id,
+    host: hostOf3(target.url),
+    pageUrl: raw.finalUrl || target.url,
+    capturedAt: Date.now(),
+    userAgent: raw.userAgent,
+    cookies: raw.cookies || {},
+    requests
+  };
+  persistRecipe(recipe);
+  return { recipe, blocked: false };
+}
+function cacheFile() {
+  const dirs = [import_node_path6.default.join(process.cwd(), ".cache")];
+  for (const dir of dirs) {
+    try {
+      if (!import_node_fs6.default.existsSync(dir)) import_node_fs6.default.mkdirSync(dir, { recursive: true });
+      return import_node_path6.default.join(dir, "endpoint-recipes.json");
+    } catch {
+    }
+  }
+  return null;
+}
+function persistRecipe(recipe) {
+  const file = cacheFile();
+  if (!file) return;
+  try {
+    const all = import_node_fs6.default.existsSync(file) ? JSON.parse(import_node_fs6.default.readFileSync(file, "utf8") || "{}") : {};
+    all[recipe.id] = recipe;
+    import_node_fs6.default.writeFileSync(file, JSON.stringify(all), { mode: 384 });
+  } catch {
+  }
+}
+function readPersisted(id) {
+  const file = cacheFile();
+  if (!file) return null;
+  try {
+    const all = JSON.parse(import_node_fs6.default.readFileSync(file, "utf8") || "{}");
+    return all?.[id] || null;
+  } catch {
+    return null;
+  }
+}
+async function recipeFor(id, target, opts = {}) {
+  const maxAge = opts.maxAgeMs ?? 30 * 6e4;
+  const waitMs = opts.waitMs ?? 4e3;
+  const hit = memory.get(id) || readPersisted(id) || void 0;
+  if (hit) memory.set(id, hit);
+  const fresh = hit && Date.now() - hit.capturedAt < maxAge;
+  const refresh = () => {
+    const running3 = inflight2.get(id);
+    if (running3) return running3;
+    const p = harvestRecipe(id, target).finally(() => {
+      inflight2.delete(id);
+    });
+    inflight2.set(id, p);
+    return p;
+  };
+  if (fresh) {
+    if (hit) memory.set(id, hit);
+    return { recipe: hit, blocked: false };
+  }
+  if (hit) {
+    void refresh().then((r) => {
+      if (r.recipe) memory.set(id, r.recipe);
+    }).catch(() => {
+    });
+    return { recipe: hit, blocked: false };
+  }
+  const load10 = refresh();
+  if (waitMs <= 0) return { recipe: null, blocked: false, error: "no recipe yet" };
+  return await Promise.race([
+    load10,
+    new Promise((r) => setTimeout(() => r({ recipe: null, blocked: false, error: "harvest still running" }), waitMs))
+  ]);
+}
+function forgetRecipe(id) {
+  memory.delete(id);
+  const file = cacheFile();
+  if (!file) return;
+  try {
+    const all = JSON.parse(import_node_fs6.default.readFileSync(file, "utf8") || "{}");
+    delete all[id];
+    import_node_fs6.default.writeFileSync(file, JSON.stringify(all));
+  } catch {
+  }
+}
+function pickEndpoint(recipe, must, prefer = []) {
+  let best = null;
+  let bestScore = -1;
+  for (const r of recipe.requests || []) {
+    const low = r.url.toLowerCase();
+    if (!must.every((m) => low.includes(m.toLowerCase()))) continue;
+    const score = (r.score || 0) + prefer.reduce((s, p) => s + (low.includes(p.toLowerCase()) ? 5 : 0), 0);
+    if (score > bestScore) {
+      best = r;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+var import_node_child_process2, import_node_path6, import_node_fs6, import_node_url2, import_meta2, HELPER2, memory, inflight2;
+var init_endpointRecipe = __esm({
+  "server/acquisition/endpointRecipe.ts"() {
+    import_node_child_process2 = require("node:child_process");
+    import_node_path6 = __toESM(require("node:path"), 1);
+    import_node_fs6 = __toESM(require("node:fs"), 1);
+    import_node_url2 = require("node:url");
+    init_curlCffiFetch();
+    import_meta2 = {};
+    HELPER2 = (() => {
+      const cands = [];
+      try {
+        cands.push(import_node_path6.default.join(import_node_path6.default.dirname((0, import_node_url2.fileURLToPath)(import_meta2.url)), "harvestEndpoints.py"));
+      } catch {
+      }
+      try {
+        cands.push(import_node_path6.default.join(__dirname, "server", "acquisition", "harvestEndpoints.py"));
+      } catch {
+      }
+      cands.push(import_node_path6.default.join(process.cwd(), "server", "acquisition", "harvestEndpoints.py"));
+      return cands.find((c) => import_node_fs6.default.existsSync(c)) || cands[cands.length - 1];
+    })();
+    memory = /* @__PURE__ */ new Map();
+    inflight2 = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/workers/parsers/bmsLive.ts
+function num12(v) {
+  const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/[^\d.]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+function pricesOf(obj) {
+  const out = [];
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (PRICE_KEY.test(k)) {
+      const p = num12(v);
+      if (p != null) out.push({ label: "", price: p });
+      continue;
+    }
+    if (AREA_KEY.test(k) && Array.isArray(v)) {
+      for (const a of v) {
+        if (!a || typeof a !== "object") continue;
+        let price2 = null;
+        for (const [ak, av] of Object.entries(a)) {
+          if (PRICE_KEY.test(ak)) {
+            price2 = num12(av);
+            if (price2 != null) break;
+          }
+        }
+        if (price2 == null) continue;
+        const label = String(a?.label ?? a?.name ?? a?.class ?? a?.category ?? a?.type ?? "").trim();
+        out.push({ label, price: price2 });
+      }
+    }
+  }
+  return out;
+}
+function theatreOf(obj) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (!VENUE_KEY.test(k) || typeof v !== "string") continue;
+    const s = v.trim();
+    if (/^name$/i.test(k) && !Object.keys(obj).some((x) => /cinema|venue|theatre|theater/i.test(x))) continue;
+    if (s && s.length < 120) return s;
+  }
+  return "";
+}
+function timeOf(obj) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (!TIME_KEY.test(k)) continue;
+    const s = String(v ?? "").trim();
+    if (s && CLOCK.test(s)) return s;
+  }
+  return "";
+}
+function extractBmsShows(payload) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const walk2 = (node, depth) => {
+    if (!node || depth > 8) return;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (!item || typeof item !== "object") continue;
+        const theatre = theatreOf(item);
+        const time = timeOf(item);
+        const areas = pricesOf(item);
+        if (theatre && (time || areas.length)) {
+          const price2 = areas.length ? Math.min(...areas.map((a) => a.price)) : null;
+          const key = `${theatre}|${time}|${price2 ?? ""}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            out.push({ theatre, time, areas, price: price2 });
+          }
+        }
+        walk2(item, depth + 1);
+      }
+      return;
+    }
+    if (typeof node === "object") {
+      for (const v of Object.values(node)) walk2(v, depth + 1);
+    }
+  };
+  walk2(payload, 0);
+  return out;
+}
+function bmsTheatreRows(shows) {
+  const byTheatre = /* @__PURE__ */ new Map();
+  for (const s of shows) {
+    let row = byTheatre.get(s.theatre);
+    if (!row) {
+      row = { theatre: s.theatre, from: null, to: null, shows: 0, times: [], areas: [] };
+      byTheatre.set(s.theatre, row);
+    }
+    row.shows += 1;
+    if (s.time && row.times.length < 8 && !row.times.includes(s.time)) row.times.push(s.time);
+    for (const a of s.areas) {
+      row.from = row.from == null ? a.price : Math.min(row.from, a.price);
+      row.to = row.to == null ? a.price : Math.max(row.to, a.price);
+      if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+    }
+  }
+  return [...byTheatre.values()].sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
+}
+function bmsExploreUrl(citySlug2) {
+  const slug5 = String(citySlug2 || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return `${BMS_BASE}/explore/movies-${slug5 || "mumbai"}`;
+}
+async function replay(recipe, ep, citySlug2) {
+  const url = ep.url;
+  const headers = { ...ep.headers, Accept: "application/json, text/plain, */*" };
+  try {
+    headers.Referer = `${BMS_BASE}/explore/movies-${citySlug2}`;
+  } catch {
+  }
+  if (recipe.userAgent) headers["User-Agent"] = recipe.userAgent;
+  const res = await cffiFetch(url, {
+    headers,
+    method: ep.method === "POST" ? "POST" : "GET",
+    ...ep.method === "POST" && ep.postData ? { body: ep.postData } : {},
+    cookies: recipe.cookies || {},
+    timeoutMs: 12e3,
+    impersonate: "chrome131"
+  }).catch(() => null);
+  if (!res || res.status !== 200) return null;
+  try {
+    return JSON.parse(res.body);
+  } catch {
+    return null;
+  }
+}
+async function bmsLiveTheatres(opts) {
+  const city = (opts.citySlug || "").toLowerCase().trim();
+  const empty = (reason, error, blocked = false) => ({ ok: false, blocked, reason, error, theatreRows: [], shows: [] });
+  const pageUrl = /^https:\/\/in\.bookmyshow\.com\//.test(String(opts.pageUrl || "")) ? String(opts.pageUrl) : bmsExploreUrl(city);
+  const recipeId = `bms_showtimes|${opts.movieKey || city || "default"}`;
+  const got = await recipeFor(recipeId, {
+    url: pageUrl,
+    want: WANT,
+    maxMs: 25e3
+  }, { waitMs: opts.waitMs ?? 3e3, maxAgeMs: 30 * 6e4 });
+  if (got.blocked) return empty("blocked", got.error || "BMS edge refused the browser", true);
+  if (!got.recipe) {
+    const cap2 = /capability|playwright|chromium/i.test(String(got.error || ""));
+    return empty(cap2 ? "capability" : "no_endpoint", got.error);
+  }
+  const recipe = got.recipe;
+  const ordered = [
+    pickEndpoint(recipe, ["showtime"]),
+    pickEndpoint(recipe, ["session"]),
+    pickEndpoint(recipe, ["seat"]),
+    pickEndpoint(recipe, ["cinema"]),
+    pickEndpoint(recipe, [])
+  ].filter((x, i, arr) => !!x && arr.indexOf(x) === i);
+  const shows = [];
+  for (const ep of ordered.slice(0, 3)) {
+    const payload = await replay(recipe, ep, city);
+    if (!payload) continue;
+    const rows = extractBmsShows(payload);
+    if (rows.length) {
+      shows.push(...rows);
+      if (shows.length > 400) break;
+    }
+  }
+  if (!shows.length) {
+    forgetRecipe(recipeId);
+    return empty("empty", "harvested endpoints returned no show-shaped rows");
+  }
+  const theatreRows = bmsTheatreRows(shows);
+  return { ok: true, blocked: false, theatreRows, shows, capturedAt: recipe.capturedAt };
+}
+var BMS_BASE, TIME_KEY, VENUE_KEY, PRICE_KEY, AREA_KEY, CLOCK, WANT;
+var init_bmsLive = __esm({
+  "server/workers/parsers/bmsLive.ts"() {
+    init_curlCffiFetch();
+    init_endpointRecipe();
+    BMS_BASE = "https://in.bookmyshow.com";
+    TIME_KEY = /^(show_?time|showtime|start_?time|starttime|time|slot|datetime|show_?date)$/i;
+    VENUE_KEY = /^(cinema_?name|cinema|venue_?name|venue|theatre|theater|screen_?name|name)$/i;
+    PRICE_KEY = /(price|amt|amount|fare|rate|ticket_?price|minprice|maxprice)/i;
+    AREA_KEY = /^(areas?|seat_?classes?|classes?|categories|price_?classes?|tickets?)$/i;
+    CLOCK = /^(\d{1,2}[:.]\d{2}\s*(am|pm)?|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2})/i;
+    WANT = ["showtime", "show_time", "session", "seat", "cinema", "venue", "book"];
+  }
+});
+
 // server/workers/verticals/movies.ts
 async function fetchJsonNode(url) {
   const r = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(2e4) });
@@ -29007,16 +29427,16 @@ function matchAgg(aggs, title) {
   }
   return best;
 }
-function walkGwCity(city, maxCinemas = 6) {
-  const key = `gw|${city}`;
+function walkGwCity(city, maxCinemas = 40, query) {
+  const key = `gw|${city}|${normQuery(query)}`;
   const running3 = gwAggInflight.get(key);
   if (running3) return running3;
   const p = (async () => {
     let host = "district";
-    let aggs = await gwCityMovieAggregates("district", city, maxCinemas).catch(() => null);
+    let aggs = await gwCityMovieAggregates("district", city, maxCinemas, 12e3, query).catch(() => null);
     if (!aggs || aggs.size === 0) {
       host = "ticketnew";
-      aggs = await gwCityMovieAggregates("ticketnew", city, Math.min(4, maxCinemas)).catch(() => null);
+      aggs = await gwCityMovieAggregates("ticketnew", city, Math.min(4, maxCinemas), 12e3, query).catch(() => null);
     }
     if (!aggs || aggs.size === 0) return null;
     gwAggCache.set(key, { at: Date.now(), host, aggs });
@@ -29029,21 +29449,21 @@ function walkGwCity(city, maxCinemas = 6) {
   });
   return p;
 }
-async function walkGwCityDeep(city) {
-  const key = `gw|${city}`;
+async function walkGwCityDeep(city, query) {
+  const key = `gw|${city}|${normQuery(query)}`;
   const hit = gwAggCache.get(key);
   if (!hit || Date.now() - hit.at < 6e4) return;
-  const aggs = await gwCityMovieAggregates(hit.host, city, 12).catch(() => null);
+  const aggs = await gwCityMovieAggregates(hit.host, city, 40, 12e3, query).catch(() => null);
   if (aggs && aggs.size >= hit.aggs.size) gwAggCache.set(key, { at: Date.now(), host: hit.host, aggs });
 }
-async function cachedGwAggregates(city, waitMs = GW_COLD_WAIT_MS) {
-  const hit = gwAggCache.get(`gw|${city}`);
+async function cachedGwAggregates(city, waitMs = GW_COLD_WAIT_MS, query) {
+  const hit = gwAggCache.get(`gw|${city}|${normQuery(query)}`);
   const fresh = hit && Date.now() - hit.at < GW_TTL_MS;
   if (fresh) return { host: hit.host, aggs: hit.aggs };
-  const load10 = walkGwCity(city, 6);
+  const load10 = walkGwCity(city, 40, query);
   if (!hit) {
     void load10.then((b) => {
-      if (b) void walkGwCityDeep(city);
+      if (b) void walkGwCityDeep(city, query);
     }).catch(() => {
     });
   }
@@ -29065,10 +29485,14 @@ async function enrichWithGw(o, aggs, gwHost, forSite) {
     o.price = agg.minPrice;
     o.attributes = o.attributes || {};
     o.attributes["price_band"] = agg.minPrice < agg.maxPrice ? `\u20B9${agg.minPrice}\u2013\u20B9${agg.maxPrice}` : `\u20B9${agg.minPrice}`;
-    o.attributes["theatres"] = agg.theatres.slice(0, 6).join(" | ");
+    o.attributes["theatres"] = agg.theatres.slice(0, 12).join(" | ");
     o.attributes["theatre_count"] = agg.theatres.length;
     o.attributes["shows_today"] = agg.showCount;
-    o.attributes["showtimes"] = JSON.stringify(agg.shows.slice(0, 5));
+    o.attributes["showtimes"] = JSON.stringify(agg.shows.slice(0, 24));
+    if (agg.theatreRows.length) {
+      o.attributes["theatre_rows"] = JSON.stringify(agg.theatreRows.slice(0, 40));
+      o.evidence.extractedFields = [...o.evidence.extractedFields || [], "theatre_rows"];
+    }
     const cityName2 = String(o.location?.city || "");
     const showDate = istTodayISO();
     {
@@ -29128,7 +29552,7 @@ async function enrichWithGw(o, aggs, gwHost, forSite) {
     o.evidence.extractedFields = [...o.evidence.extractedFields || [], "imdb_rating"];
   }
 }
-var import_node_crypto5, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, bmsLastPrice, moviesWorker, MOVIE_WARM_CITIES;
+var import_node_crypto5, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, normQuery, bmsLastPrice, moviesWorker, MOVIE_WARM_CITIES;
 var init_movies = __esm({
   "server/workers/verticals/movies.ts"() {
     init_verticalWorker();
@@ -29142,11 +29566,13 @@ var init_movies = __esm({
     init_movieSeatLink();
     init_districtGw();
     init_imdbRatings();
+    init_bmsLive();
     import_node_crypto5 = require("node:crypto");
-    GW_TTL_MS = 10 * 6e4;
-    GW_COLD_WAIT_MS = 1500;
+    GW_TTL_MS = 9e4;
+    GW_COLD_WAIT_MS = 2200;
     gwAggCache = /* @__PURE__ */ new Map();
     gwAggInflight = /* @__PURE__ */ new Map();
+    normQuery = (q3) => (q3 || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     bmsLastPrice = /* @__PURE__ */ new Map();
     moviesWorker = {
       vertical: "movies",
@@ -29194,7 +29620,7 @@ var init_movies = __esm({
               });
             }
             const gwCity = gwCitySlug(typedCity || region.regionName || "");
-            const gwBundle = gwCity ? await cachedGwAggregates(gwCity) : null;
+            const gwBundle = gwCity ? await cachedGwAggregates(gwCity, GW_COLD_WAIT_MS, queryTerm) : null;
             const aggs = gwBundle?.aggs || null;
             const host = gwBundle?.host || "district";
             const keyOf2 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
@@ -29233,6 +29659,47 @@ var init_movies = __esm({
                 }
               } catch {
               }
+            }
+            try {
+              const harvestCard = cards.find((o) => String(o.attributes?.["booking_url"] || "").startsWith("https://in.bookmyshow.com/"));
+              const pageUrl = String(harvestCard?.attributes?.["booking_url"] || "");
+              const bmsCity = gwCitySlug(typedCity || region.regionName || "");
+              if (pageUrl && bmsCity) {
+                const live = await bmsLiveTheatres({
+                  citySlug: bmsCity,
+                  pageUrl,
+                  movieKey: String(harvestCard?.attributes?.["booking_code"] || bmsCity),
+                  waitMs: 1500
+                }).catch(() => null);
+                const title = String(harvestCard?.title || "");
+                if (live?.ok && live.theatreRows.length) {
+                  const rows = live.theatreRows;
+                  const cheapest2 = rows.find((r) => r.from != null) || null;
+                  const top = rows.reduce((m, r) => Math.max(m, r.to ?? 0), cheapest2?.from ?? 0);
+                  for (const o of cards) {
+                    if (String(o.title || "") !== title) continue;
+                    o.attributes = o.attributes || {};
+                    o.attributes["theatre_rows"] = JSON.stringify(rows.slice(0, 40));
+                    o.attributes["theatre_count"] = rows.length;
+                    o.attributes["shows_today"] = live.shows.length;
+                    if (cheapest2?.from != null) {
+                      o.price = cheapest2.from;
+                      o.attributes["price_band"] = top > cheapest2.from ? `\u20B9${cheapest2.from}\u2013\u20B9${top}` : `\u20B9${cheapest2.from}`;
+                      o.attributes["price_origin"] = "BookMyShow live seat prices";
+                      o.attributes["data_note"] = `BookMyShow's own fares, read live from its showtime endpoint: \u20B9${cheapest2.from}\u2013\u20B9${top} across ${rows.length} theatres in ${region.regionName} today.`;
+                      o.evidence.extractedFields = [...o.evidence.extractedFields || [], "price_min", "price_max", "theatre_rows"];
+                    }
+                  }
+                } else if (live && !live.ok) {
+                  const note = live.blocked ? "BookMyShow refused the browser at its edge, so its own fare is unavailable right now" : live.reason === "capability" ? "BookMyShow live fares need Playwright/Chromium installed on this host" : "BookMyShow showtime endpoint returned no readable fare";
+                  for (const o of cards) {
+                    if (String(o.title || "") !== title) continue;
+                    o.attributes = o.attributes || {};
+                    o.attributes["bms_live_note"] = note;
+                  }
+                }
+              }
+            } catch {
             }
             return cards;
           }
@@ -29502,7 +29969,7 @@ function extractRedBusRouteInfo(html) {
     const m = new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`).exec(html);
     return m ? m[1] : null;
   };
-  const num14 = (key) => {
+  const num15 = (key) => {
     const m = new RegExp(`"${key}"\\s*:\\s*([0-9]+)`).exec(html);
     return m ? m[1] : null;
   };
@@ -29513,8 +29980,8 @@ function extractRedBusRouteInfo(html) {
     source,
     destination: field("destination") || "",
     minFare,
-    servicecount: Number(num14("servicecount")) || 0,
-    operators: field("operators") || num14("operators") || "",
+    servicecount: Number(num15("servicecount")) || 0,
+    operators: field("operators") || num15("operators") || "",
     avgDuration: field("avgDuration") || "",
     firstBus: field("firstBus") || "",
     lastBus: field("lastBus") || ""
@@ -32844,7 +33311,7 @@ var init_freshness = __esm({
 function load7() {
   if (cache7) return cache7;
   try {
-    cache7 = JSON.parse(import_node_fs6.default.readFileSync(CACHE_FILE, "utf8"));
+    cache7 = JSON.parse(import_node_fs7.default.readFileSync(CACHE_FILE, "utf8"));
   } catch {
     cache7 = {};
   }
@@ -32855,8 +33322,8 @@ function persist2() {
   saveTimer2 = setTimeout(() => {
     saveTimer2 = null;
     try {
-      import_node_fs6.default.mkdirSync(import_node_path6.default.dirname(CACHE_FILE), { recursive: true });
-      import_node_fs6.default.writeFileSync(CACHE_FILE, JSON.stringify(cache7 || {}));
+      import_node_fs7.default.mkdirSync(import_node_path7.default.dirname(CACHE_FILE), { recursive: true });
+      import_node_fs7.default.writeFileSync(CACHE_FILE, JSON.stringify(cache7 || {}));
     } catch {
     }
   }, 1500);
@@ -32930,27 +33397,27 @@ function resolveLenderLogo(rawName) {
   const c = load7();
   const hit = c[key];
   if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS2)) return Promise.resolve(hit.url);
-  const running3 = inflight2.get(key);
+  const running3 = inflight3.get(key);
   if (running3) return running3;
   const p = lookup(name).catch(() => null).then((url) => {
     c[key] = { url, at: Date.now() };
     persist2();
     return url;
-  }).finally(() => inflight2.delete(key));
-  inflight2.set(key, p);
+  }).finally(() => inflight3.delete(key));
+  inflight3.set(key, p);
   return p;
 }
-var import_node_fs6, import_node_path6, UA5, CACHE_FILE, MISS_TTL_MS2, FETCH_TIMEOUT_MS, cache7, inflight2, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
+var import_node_fs7, import_node_path7, UA5, CACHE_FILE, MISS_TTL_MS2, FETCH_TIMEOUT_MS, cache7, inflight3, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
 var init_lenderLogo = __esm({
   "server/pipeline/lenderLogo.ts"() {
-    import_node_fs6 = __toESM(require("node:fs"), 1);
-    import_node_path6 = __toESM(require("node:path"), 1);
+    import_node_fs7 = __toESM(require("node:fs"), 1);
+    import_node_path7 = __toESM(require("node:path"), 1);
     UA5 = "Try1Second/1.0 (contact: standardpetro.in@gmail.com)";
-    CACHE_FILE = import_node_path6.default.join(process.cwd(), "data", "lender-logos-v2.json");
+    CACHE_FILE = import_node_path7.default.join(process.cwd(), "data", "lender-logos-v2.json");
     MISS_TTL_MS2 = 7 * 864e5;
     FETCH_TIMEOUT_MS = 4e3;
     cache7 = null;
-    inflight2 = /* @__PURE__ */ new Map();
+    inflight3 = /* @__PURE__ */ new Map();
     saveTimer2 = null;
     LENDER_ALIAS = {
       sbi: "State Bank of India",
@@ -33138,7 +33605,7 @@ function loadRegistry() {
   try {
     const candidates = [];
     try {
-      candidates.push(import_path6.default.join(import_path6.default.dirname((0, import_url.fileURLToPath)(import_meta2.url)), "campaigns.csv"));
+      candidates.push(import_path6.default.join(import_path6.default.dirname((0, import_url.fileURLToPath)(import_meta3.url)), "campaigns.csv"));
     } catch {
     }
     try {
@@ -33233,14 +33700,14 @@ function linkinrStats() {
   const m = loadRegistry();
   return { campaigns: m.size, domains: m.size, enabled: linkinrEnabled() };
 }
-var import_fs6, import_path6, import_crypto22, import_url, import_meta2, campaignByDomain;
+var import_fs6, import_path6, import_crypto22, import_url, import_meta3, campaignByDomain;
 var init_linkinr = __esm({
   "server/affiliate/linkinr/index.ts"() {
     import_fs6 = __toESM(require("fs"), 1);
     import_path6 = __toESM(require("path"), 1);
     import_crypto22 = __toESM(require("crypto"), 1);
     import_url = require("url");
-    import_meta2 = {};
+    import_meta3 = {};
     campaignByDomain = null;
   }
 });
@@ -35298,7 +35765,7 @@ var init_merchantLogos = __esm({
 });
 
 // server/pipeline/brandImage.ts
-function hostOf3(u) {
+function hostOf4(u) {
   try {
     return u ? new URL(u).hostname.replace(/^www\./, "") : void 0;
   } catch {
@@ -35323,7 +35790,7 @@ function brandImageFor(o) {
   if (hd) return hd;
   let dom = BRAND_DOMAIN.find(([re]) => re.test(label))?.[1];
   if (!dom) {
-    const h = hostOf3(o.sellerUrl);
+    const h = hostOf4(o.sellerUrl);
     if (h && !DATA_HOST.test(h)) dom = h;
   }
   return dom ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=128` : void 0;
@@ -35822,7 +36289,7 @@ async function guardBackground(name, fn) {
 }
 function readBoots() {
   try {
-    const raw = JSON.parse(import_node_fs7.default.readFileSync(BOOT_FILE(), "utf8"));
+    const raw = JSON.parse(import_node_fs8.default.readFileSync(BOOT_FILE(), "utf8"));
     return { boots: Array.isArray(raw?.boots) ? raw.boots.filter((n) => Number.isFinite(n)) : [], quietUntil: Number(raw?.quietUntil) || void 0 };
   } catch {
     return { boots: [] };
@@ -35830,8 +36297,8 @@ function readBoots() {
 }
 function writeBoots(logged) {
   try {
-    import_node_fs7.default.mkdirSync(dataDir, { recursive: true });
-    import_node_fs7.default.writeFileSync(BOOT_FILE(), JSON.stringify(logged));
+    import_node_fs8.default.mkdirSync(dataDir, { recursive: true });
+    import_node_fs8.default.writeFileSync(BOOT_FILE(), JSON.stringify(logged));
   } catch {
   }
 }
@@ -35853,15 +36320,15 @@ function noteBoot(now = Date.now()) {
 }
 function startDeleteHold(ms, why = "owner stop") {
   try {
-    import_node_fs7.default.mkdirSync(dataDir, { recursive: true });
-    import_node_fs7.default.writeFileSync(HOLD_FILE(), JSON.stringify({ until: Date.now() + ms, why }));
+    import_node_fs8.default.mkdirSync(dataDir, { recursive: true });
+    import_node_fs8.default.writeFileSync(HOLD_FILE(), JSON.stringify({ until: Date.now() + ms, why }));
     log.warn("Governor", `Background duties paused for ${Math.round(ms / 6e4)} min (${why})`);
   } catch {
   }
 }
 function deleteHoldActive(now = Date.now()) {
   try {
-    const raw = JSON.parse(import_node_fs7.default.readFileSync(HOLD_FILE(), "utf8"));
+    const raw = JSON.parse(import_node_fs8.default.readFileSync(HOLD_FILE(), "utf8"));
     return Number(raw?.until) > now;
   } catch {
     return false;
@@ -35869,16 +36336,16 @@ function deleteHoldActive(now = Date.now()) {
 }
 function clearDeleteHold() {
   try {
-    import_node_fs7.default.unlinkSync(HOLD_FILE());
+    import_node_fs8.default.unlinkSync(HOLD_FILE());
   } catch {
   }
 }
-var import_node_fs7, import_node_os2, import_node_path7, import_node_v8, SAMPLE_MS, CPU_HIGH, CPU_CRITICAL, LOAD_HIGH, LOAD_CRITICAL, HEAP_HIGH, cpuPct, pressure, sampling, lastCpu, lastCpuAt, lastReason, envOff, heapPct, resourceSnapshot, BOOT_FILE, STORM_WINDOW_MS, STORM_BOOTS, QUIET_HOLD_MS, HOLD_FILE, hasSharedDb;
+var import_node_fs8, import_node_os2, import_node_path8, import_node_v8, SAMPLE_MS, CPU_HIGH, CPU_CRITICAL, LOAD_HIGH, LOAD_CRITICAL, HEAP_HIGH, cpuPct, pressure, sampling, lastCpu, lastCpuAt, lastReason, envOff, heapPct, resourceSnapshot, BOOT_FILE, STORM_WINDOW_MS, STORM_BOOTS, QUIET_HOLD_MS, HOLD_FILE, hasSharedDb;
 var init_resourceGuard = __esm({
   "server/common/resourceGuard.ts"() {
-    import_node_fs7 = __toESM(require("node:fs"), 1);
+    import_node_fs8 = __toESM(require("node:fs"), 1);
     import_node_os2 = __toESM(require("node:os"), 1);
-    import_node_path7 = __toESM(require("node:path"), 1);
+    import_node_path8 = __toESM(require("node:path"), 1);
     import_node_v8 = __toESM(require("node:v8"), 1);
     init_settings();
     init_logger();
@@ -35920,11 +36387,11 @@ var init_resourceGuard = __esm({
         reason: lastReason
       };
     };
-    BOOT_FILE = () => import_node_path7.default.join(dataDir, "boots.json");
+    BOOT_FILE = () => import_node_path8.default.join(dataDir, "boots.json");
     STORM_WINDOW_MS = 30 * 6e4;
     STORM_BOOTS = 4;
     QUIET_HOLD_MS = 30 * 6e4;
-    HOLD_FILE = () => import_node_path7.default.join(dataDir, "background-hold.json");
+    HOLD_FILE = () => import_node_path8.default.join(dataDir, "background-hold.json");
     hasSharedDb = () => Boolean(settings.mysqlUrl);
   }
 });
@@ -38066,12 +38533,12 @@ function normalizeClockTime(value) {
 }
 function remember(entry) {
   const key = keyOf(entry.flightNo, entry.route);
-  const prev = memory.get(key);
+  const prev = memory2.get(key);
   if (prev && prev.observedAt > entry.observedAt) return;
-  memory.set(key, entry);
-  if (memory.size > MAX_ENTRIES2) {
-    const oldest = memory.keys().next().value;
-    if (oldest) memory.delete(oldest);
+  memory2.set(key, entry);
+  if (memory2.size > MAX_ENTRIES2) {
+    const oldest = memory2.keys().next().value;
+    if (oldest) memory2.delete(oldest);
   }
   void persist3(entry);
 }
@@ -38143,13 +38610,13 @@ function learnFlightSchedules(offers) {
 }
 function lookup2(flightNo2, route2) {
   if (route2) {
-    const exact = memory.get(keyOf(flightNo2, route2));
+    const exact = memory2.get(keyOf(flightNo2, route2));
     if (exact) return exact;
   }
-  const global = memory.get(keyOf(flightNo2, null));
+  const global = memory2.get(keyOf(flightNo2, null));
   if (global) return global;
   let found = null;
-  for (const entry of memory.values()) {
+  for (const entry of memory2.values()) {
     if (entry.flightNo !== flightNo2) continue;
     if (found) return null;
     found = entry;
@@ -38207,13 +38674,13 @@ function hasFlightSchedule(item) {
   const fromRow = timesOf(item);
   return !!(fromRow.departure && fromRow.arrival);
 }
-var MAX_ENTRIES2, persistEnabled, memory, tableReady, pendingWrites, keyOf, attr, DEP_KEYS2, ARR_KEYS2, textTimes, timesOf, routeOf, flightNoOf;
+var MAX_ENTRIES2, persistEnabled, memory2, tableReady, pendingWrites, keyOf, attr, DEP_KEYS2, ARR_KEYS2, textTimes, timesOf, routeOf, flightNoOf;
 var init_flightSchedule = __esm({
   "server/common/flightSchedule.ts"() {
     init_db();
     MAX_ENTRIES2 = 4e3;
     persistEnabled = () => process.env.NODE_ENV !== "test" && process.env.T1S_SCHEDULE_DB !== "off";
-    memory = /* @__PURE__ */ new Map();
+    memory2 = /* @__PURE__ */ new Map();
     tableReady = false;
     pendingWrites = /* @__PURE__ */ new Set();
     keyOf = (flightNo2, route2) => `${flightNo2}|${route2 || "*"}`;
@@ -41243,7 +41710,7 @@ function cachedRead(key, ttlMs, loader, opts = {}) {
   const hit = store4.get(key);
   const fresh = !!hit && now - hit.at < ttlMs;
   if (fresh) return Promise.resolve(hit.value);
-  const running3 = inflight3.get(key);
+  const running3 = inflight4.get(key);
   if (running3) return running3;
   const maxStale = opts.maxStaleMs ?? 6 * 60 * 6e4;
   const usableStale = !!hit && now - hit.at < maxStale;
@@ -41251,30 +41718,30 @@ function cachedRead(key, ttlMs, loader, opts = {}) {
     store4.set(key, { at: Date.now(), value });
     return value;
   }).finally(() => {
-    inflight3.delete(key);
+    inflight4.delete(key);
   });
   if (usableStale && opts.refreshInBackground !== false) {
     run.catch(() => {
     });
     return Promise.resolve(hit.value);
   }
-  inflight3.set(key, run);
+  inflight4.set(key, run);
   return run.catch((e2) => {
     if (usableStale) return hit.value;
     throw e2;
   });
 }
-var store4, inflight3;
+var store4, inflight4;
 var init_readPathCache = __esm({
   "server/api/readPathCache.ts"() {
     store4 = /* @__PURE__ */ new Map();
-    inflight3 = /* @__PURE__ */ new Map();
+    inflight4 = /* @__PURE__ */ new Map();
   }
 });
 
 // server/search/deepLinkHub.ts
 function fallbackFor(m, vertical, ctx) {
-  const path20 = m.path?.[vertical] ?? "";
+  const path21 = m.path?.[vertical] ?? "";
   if (m.domain === "booking.com" && vertical === "hotels") {
     const q3 = new URLSearchParams({ ss: ctx.city || "India", selected_currency: "INR", lang: "en-gb" });
     if (ctx.depart) q3.set("checkin", ctx.depart);
@@ -41282,9 +41749,9 @@ function fallbackFor(m, vertical, ctx) {
     return `https://www.booking.com/searchresults.html?${q3.toString()}`;
   }
   if (m.domain === "agoda.com") return `https://www.agoda.com/search?q=${encodeURIComponent(ctx.city || "India")}`;
-  const base = `https://www.${m.domain}/${path20}`;
-  if (!path20) return `https://www.${m.domain}/`;
-  return /\.html?$/.test(path20) || path20.includes("searchresults") ? base : `${base.replace(/\/+$/, "")}/`;
+  const base = `https://www.${m.domain}/${path21}`;
+  if (!path21) return `https://www.${m.domain}/`;
+  return /\.html?$/.test(path21) || path21.includes("searchresults") ? base : `${base.replace(/\/+$/, "")}/`;
 }
 function sellersPresent(rows) {
   const out = /* @__PURE__ */ new Set();
@@ -43308,10 +43775,10 @@ async function executeSpin(userId, idempotencyKey) {
         [userId, eligibilityId, key]
       );
     } catch (e2) {
-      const replay = await tx.query("SELECT id, prize_id FROM spins WHERE user_id = ? AND idempotency_key = ?", [userId, key]);
-      if (replay.length > 0) {
-        const prize = await prizeForTx(tx, Number(replay[0].prize_id));
-        return { status: "DUPLICATE", spinId: Number(replay[0].id), prize };
+      const replay2 = await tx.query("SELECT id, prize_id FROM spins WHERE user_id = ? AND idempotency_key = ?", [userId, key]);
+      if (replay2.length > 0) {
+        const prize = await prizeForTx(tx, Number(replay2[0].prize_id));
+        return { status: "DUPLICATE", spinId: Number(replay2[0].id), prize };
       }
       log.warn("Rewards", "Spin race rejected by constraint", { error: String(e2).slice(0, 120) });
       return { status: "NO_ELIGIBILITY" };
@@ -44110,7 +44577,7 @@ var init_interstitial = __esm({
 });
 
 // server/affiliate/appTargets.ts
-function hostOf4(url) {
+function hostOf5(url) {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
@@ -44118,13 +44585,13 @@ function hostOf4(url) {
   }
 }
 function directAppTarget(destinationUrl) {
-  const host = hostOf4(destinationUrl);
+  const host = hostOf5(destinationUrl);
   if (!host) return null;
   for (const [re, target] of BY_HOST) if (re.test(host)) return target;
   return null;
 }
 function keepsWebviewExit(destinationUrl) {
-  const host = hostOf4(destinationUrl);
+  const host = hostOf5(destinationUrl);
   if (!host) return false;
   return WEBVIEW_ONLY_HOSTS.some(([re]) => re.test(host));
 }
@@ -44364,7 +44831,7 @@ var init_cabDeeplink = __esm({
 function load8() {
   if (cache10) return cache10;
   try {
-    cache10 = JSON.parse(import_node_fs8.default.readFileSync(CACHE_FILE2, "utf8"));
+    cache10 = JSON.parse(import_node_fs9.default.readFileSync(CACHE_FILE2, "utf8"));
   } catch {
     cache10 = {};
   }
@@ -44375,8 +44842,8 @@ function persist4() {
   saveTimer3 = setTimeout(() => {
     saveTimer3 = null;
     try {
-      import_node_fs8.default.mkdirSync(import_node_path8.default.dirname(CACHE_FILE2), { recursive: true });
-      import_node_fs8.default.writeFileSync(CACHE_FILE2, JSON.stringify(cache10 || {}));
+      import_node_fs9.default.mkdirSync(import_node_path9.default.dirname(CACHE_FILE2), { recursive: true });
+      import_node_fs9.default.writeFileSync(CACHE_FILE2, JSON.stringify(cache10 || {}));
     } catch {
     }
   }, 1500);
@@ -44426,27 +44893,27 @@ function resolveMerchantCrispLogo(rawName) {
   const c = load8();
   const hit = c[key];
   if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS3)) return Promise.resolve(hit.url);
-  const running3 = inflight4.get(key);
+  const running3 = inflight5.get(key);
   if (running3) return running3;
   const p = lookup3(name).catch(() => null).then((url) => {
     c[key] = { url, at: Date.now() };
     persist4();
     return url;
-  }).finally(() => inflight4.delete(key));
-  inflight4.set(key, p);
+  }).finally(() => inflight5.delete(key));
+  inflight5.set(key, p);
   return p;
 }
-var import_node_fs8, import_node_path8, UA6, CACHE_FILE2, MISS_TTL_MS3, FETCH_TIMEOUT_MS3, cache10, inflight4, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
+var import_node_fs9, import_node_path9, UA6, CACHE_FILE2, MISS_TTL_MS3, FETCH_TIMEOUT_MS3, cache10, inflight5, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
 var init_merchantCrispLogo = __esm({
   "server/pipeline/merchantCrispLogo.ts"() {
-    import_node_fs8 = __toESM(require("node:fs"), 1);
-    import_node_path8 = __toESM(require("node:path"), 1);
+    import_node_fs9 = __toESM(require("node:fs"), 1);
+    import_node_path9 = __toESM(require("node:path"), 1);
     UA6 = "Try1Second/1.0 (contact: standardpetro.in@gmail.com)";
-    CACHE_FILE2 = import_node_path8.default.join(process.cwd(), "data", "merchant-crisp-logos.json");
+    CACHE_FILE2 = import_node_path9.default.join(process.cwd(), "data", "merchant-crisp-logos.json");
     MISS_TTL_MS3 = 7 * 864e5;
     FETCH_TIMEOUT_MS3 = 4e3;
     cache10 = null;
-    inflight4 = /* @__PURE__ */ new Map();
+    inflight5 = /* @__PURE__ */ new Map();
     saveTimer3 = null;
     MERCHANT_ALIAS = {
       "ajio gram": "Ajio",
@@ -44651,7 +45118,7 @@ async function resolveMerchantLogo(row) {
 function itemFromAffiliate(row, resolvedLogo = null) {
   const url = row.affiliate_url || row.original_url;
   if (!url) return null;
-  const dv = num12(row.discount_value);
+  const dv = num13(row.discount_value);
   const badge = row.coupon_code ? `Code: ${row.coupon_code}` : dv && row.discount_type === "percent" ? `${dv}% OFF` : dv ? `Upto \u20B9${dv} off` : null;
   const logo = resolvedLogo ?? merchantLogoCandidates(row)[0] ?? null;
   return {
@@ -44744,7 +45211,7 @@ async function fetchAffiliateRows(limit) {
        FROM affiliate_offers WHERE status = 'active' ORDER BY id DESC LIMIT 600`,
       []
     );
-    rows.sort((a, b) => (num12(b.discount_value) ?? 0) - (num12(a.discount_value) ?? 0) || tsOf(b.last_seen_at) - tsOf(a.last_seen_at));
+    rows.sort((a, b) => (num13(b.discount_value) ?? 0) - (num13(a.discount_value) ?? 0) || tsOf(b.last_seen_at) - tsOf(a.last_seen_at));
     return rows.slice(0, limit);
   } catch (e2) {
     log.debug("Showcase", "affiliate pool query failed", { error: String(e2).slice(0, 100) });
@@ -45005,7 +45472,7 @@ async function buildShowcase() {
   cached = { at: Date.now(), sections };
   return sections;
 }
-var num12, tsOf, ageDays, priceOf2, mrpOf, pctOf, saveOf, servableRow, AFFILIATE_HOST, logoCache, LOGO_TTL_MS, poolCache, cityPoolCache, POOL_TTL_MS, TECH_CATS, FAMOUS, cached, SHOWCASE_TTL_MS, TECH_RX, TECH_BRAND_RX, ART_TRUST_MS, artTrust;
+var num13, tsOf, ageDays, priceOf2, mrpOf, pctOf, saveOf, servableRow, AFFILIATE_HOST, logoCache, LOGO_TTL_MS, poolCache, cityPoolCache, POOL_TTL_MS, TECH_CATS, FAMOUS, cached, SHOWCASE_TTL_MS, TECH_RX, TECH_BRAND_RX, ART_TRUST_MS, artTrust;
 var init_showcase = __esm({
   "server/home/showcase.ts"() {
     init_db();
@@ -45013,7 +45480,7 @@ var init_showcase = __esm({
     init_deeplink();
     init_merchantCrispLogo();
     init_merchantLogos();
-    num12 = (v) => {
+    num13 = (v) => {
       if (v === null || v === void 0 || v === "") return null;
       const n = Number(v);
       return Number.isFinite(n) ? n : null;
@@ -45024,8 +45491,8 @@ var init_showcase = __esm({
       return Number.isFinite(t) ? t : 0;
     };
     ageDays = (r) => (Date.now() - tsOf(r.fetched_at)) / 864e5;
-    priceOf2 = (r) => num12(r.effective_price) ?? num12(r.mandatory_total) ?? 0;
-    mrpOf = (r) => num12(r.list_price) ?? 0;
+    priceOf2 = (r) => num13(r.effective_price) ?? num13(r.mandatory_total) ?? 0;
+    mrpOf = (r) => num13(r.list_price) ?? 0;
     pctOf = (r) => {
       const p = priceOf2(r), m = mrpOf(r);
       if (m && m > p) return (m - p) / m;
@@ -47936,7 +48403,7 @@ var init_dualVertical = __esm({
 });
 
 // server/rewards/referralQualification.ts
-function num13(v) {
+function num14(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 }
@@ -47948,12 +48415,12 @@ async function qualificationEvidence(refereeId, store7, now = Date.now()) {
       `SELECT COUNT(*) AS c FROM funnel_events WHERE user_id = ? AND event = 'outbound_click' AND created_at >= ?`,
       [refereeId, since]
     );
-    if (num13(rows?.[0]?.c) > 0) return "outbound_click";
+    if (num14(rows?.[0]?.c) > 0) return "outbound_click";
   } catch {
   }
   try {
     const rows = await store7.query("SELECT COUNT(*) AS c FROM affiliate_clicks WHERE user_id = ?", [refereeId]);
-    if (num13(rows?.[0]?.c) > 0) return "affiliate_click";
+    if (num14(rows?.[0]?.c) > 0) return "affiliate_click";
   } catch {
   }
   try {
@@ -47961,13 +48428,13 @@ async function qualificationEvidence(refereeId, store7, now = Date.now()) {
       `SELECT COUNT(DISTINCT query) AS c FROM funnel_events WHERE user_id = ? AND event = 'search' AND created_at >= ?`,
       [refereeId, since]
     );
-    const distinct = num13(rows?.[0]?.c);
+    const distinct = num14(rows?.[0]?.c);
     if (distinct >= MIN_SEARCHES) {
       const viewed = await store7.query(
         `SELECT COUNT(*) AS c FROM funnel_events WHERE user_id = ? AND event = 'results_view' AND created_at >= ?`,
         [refereeId, since]
       );
-      if (num13(viewed?.[0]?.c) > 0) return `compared_${distinct}_searches`;
+      if (num14(viewed?.[0]?.c) > 0) return `compared_${distinct}_searches`;
     }
   } catch {
   }
@@ -47982,21 +48449,21 @@ async function qualifyReferral(refereeId, trigger, store7, now = Date.now()) {
   const row = pending?.[0];
   if (!row) return { ok: false, awarded: false, reason: "no_pending_referral" };
   const status = String(row.status || "");
-  if (status === "valid") return { ok: true, awarded: false, reason: "already_valid", referralId: num13(row.id) };
+  if (status === "valid") return { ok: true, awarded: false, reason: "already_valid", referralId: num14(row.id) };
   const evidence = await qualificationEvidence(refereeId, store7, now);
-  if (!evidence) return { ok: false, awarded: false, reason: "not_qualified_yet", referralId: num13(row.id) };
-  const referrerId = num13(row.referrer_id);
+  if (!evidence) return { ok: false, awarded: false, reason: "not_qualified_yet", referralId: num14(row.id) };
+  const referrerId = num14(row.referrer_id);
   try {
     const cap2 = await store7.query(
       `SELECT COUNT(*) AS c FROM referral_point_events WHERE user_id = ? AND created_at >= ?`,
       [referrerId, new Date(now - 864e5).toISOString().slice(0, 19).replace("T", " ")]
     );
-    if (num13(cap2?.[0]?.c) >= DAILY_AWARD_CAP) {
-      return { ok: false, awarded: false, reason: "daily_cap", referralId: num13(row.id), evidence };
+    if (num14(cap2?.[0]?.c) >= DAILY_AWARD_CAP) {
+      return { ok: false, awarded: false, reason: "daily_cap", referralId: num14(row.id), evidence };
     }
   } catch {
   }
-  const referralId = num13(row.id);
+  const referralId = num14(row.id);
   await store7.execute(`UPDATE referrals SET status = ?, validated_at = NOW() WHERE id = ?`, ["valid", referralId]);
   try {
     await store7.execute(
@@ -49608,7 +50075,7 @@ function fcmServiceAccount() {
   let text = raw;
   if (!text && file) {
     try {
-      text = import_node_fs9.default.readFileSync(file, "utf8");
+      text = import_node_fs10.default.readFileSync(file, "utf8");
     } catch (e2) {
       log.warn("Push", `FCM service account file unreadable: ${clip3(e2?.message || e2, 80)}`);
       return null;
@@ -49932,11 +50399,11 @@ async function pushStats() {
   }
   return { web, android, inactive, sent24h, vapidReady, fcmReady: fcmServiceAccount() !== null };
 }
-var import_crypto31, import_node_fs9, webpushLib, libTried, VAPID_KEY, VAPID_SUBJECT, MAX_FAILS, cached2, configured, transport, sha256, clip3, httpsImage, fcmTokenCache;
+var import_crypto31, import_node_fs10, webpushLib, libTried, VAPID_KEY, VAPID_SUBJECT, MAX_FAILS, cached2, configured, transport, sha256, clip3, httpsImage, fcmTokenCache;
 var init_push = __esm({
   "server/push/push.ts"() {
     import_crypto31 = __toESM(require("crypto"), 1);
-    import_node_fs9 = __toESM(require("node:fs"), 1);
+    import_node_fs10 = __toESM(require("node:fs"), 1);
     init_db();
     init_logger();
     webpushLib = null;
@@ -55968,11 +56435,11 @@ async function bootstrapBackend() {
   log.info("Bootstrap", `Sources loaded (db: ${loaded.dbKind}, overlay rows: ${loaded.loaded})`);
   await initCache();
 }
-var import_promises2, import_node_path9, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
+var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
 var init_routes = __esm({
   "server/api/routes.ts"() {
     import_promises2 = require("node:fs/promises");
-    import_node_path9 = require("node:path");
+    import_node_path10 = require("node:path");
     import_express2 = require("express");
     init_verticalAlias();
     init_searchOrchestrator();
@@ -56824,7 +57291,7 @@ var init_routes = __esm({
       let bundle = null;
       let html = null;
       try {
-        html = await (0, import_promises2.readFile)((0, import_node_path9.join)(process.cwd(), "dist/index.html"), "utf8");
+        html = await (0, import_promises2.readFile)((0, import_node_path10.join)(process.cwd(), "dist/index.html"), "utf8");
         bundle = (html.match(/assets\/index-[A-Za-z0-9_-]+\.js/) || [null])[0];
       } catch {
         bundle = null;
@@ -56832,7 +57299,7 @@ var init_routes = __esm({
       let assetsOnDisk = 0;
       let missing = [];
       try {
-        assetsOnDisk = (await (0, import_promises2.readdir)((0, import_node_path9.join)(process.cwd(), "dist/assets"))).length;
+        assetsOnDisk = (await (0, import_promises2.readdir)((0, import_node_path10.join)(process.cwd(), "dist/assets"))).length;
       } catch {
         assetsOnDisk = 0;
       }
@@ -56840,7 +57307,7 @@ var init_routes = __esm({
         const refs = [...html.matchAll(/\/assets\/([A-Za-z0-9_.-]+\.(?:js|css))/g)].map((m) => m[1]);
         const onDisk = /* @__PURE__ */ new Set();
         try {
-          for (const f of await (0, import_promises2.readdir)((0, import_node_path9.join)(process.cwd(), "dist/assets"))) onDisk.add(f);
+          for (const f of await (0, import_promises2.readdir)((0, import_node_path10.join)(process.cwd(), "dist/assets"))) onDisk.add(f);
         } catch {
         }
         missing = [...new Set(refs)].filter((f) => !onDisk.has(f));
@@ -57336,7 +57803,7 @@ var init_routes = __esm({
       const priced = search.results.map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 })).filter((x) => x.price > 0);
       const relevant = vertical === "ecommerce" || !vertical ? priced.filter((x) => isSameProduct(scanQuery, String(x.o.title || ""))) : priced;
       const cheapestFirst = relevant.sort((a, b) => a.price - b.price).slice(0, 8);
-      const hostOf5 = (u) => {
+      const hostOf6 = (u) => {
         try {
           return new URL(u).hostname.replace(/^www\./, "");
         } catch {
@@ -57345,7 +57812,7 @@ var init_routes = __esm({
       };
       const sellerQuotes = cheapestFirst.map((x, i) => ({
         id: `sq-${x.o.id || i}`,
-        sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf5(String(x.o.sellerUrl || "")) || "Verified source")),
+        sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf6(String(x.o.sellerUrl || "")) || "Verified source")),
         price: x.price,
         currency: "\u20B9",
         url: (() => {
@@ -57354,7 +57821,7 @@ var init_routes = __esm({
         })(),
         isLowest: i === 0,
         isLiveScraped: true,
-        sourceDomain: hostOf5(String(x.o.sellerUrl || "")),
+        sourceDomain: hostOf6(String(x.o.sellerUrl || "")),
         deliveryOrEta: x.o.attributes?.eta ? `Delivers in ${x.o.attributes.eta}` : void 0
       }));
       if (product.pagePrice && Number(product.pagePrice) > 0) {
@@ -59794,7 +60261,7 @@ function parsePsiResponse(json, strategy) {
   try {
     const lr = json?.lighthouseResult;
     const scoreRaw = lr?.categories?.performance?.score;
-    const num14 = (v) => {
+    const num15 = (v) => {
       const n = Number(v);
       return Number.isFinite(n) ? Math.round(n) : null;
     };
@@ -59805,8 +60272,8 @@ function parsePsiResponse(json, strategy) {
     return {
       strategy,
       score: Math.round(Number(scoreRaw) * 100),
-      lcp_ms: num14(lr.audits?.["largest-contentful-paint"]?.numericValue),
-      tbt_ms: num14(lr.audits?.["total-blocking-time"]?.numericValue),
+      lcp_ms: num15(lr.audits?.["largest-contentful-paint"]?.numericValue),
+      tbt_ms: num15(lr.audits?.["total-blocking-time"]?.numericValue),
       cls: Math.round(Number(lr.audits?.["cumulative-layout-shift"]?.numericValue) * 1e4) / 1e4 || null,
       url: String(lr.finalDisplayedUrl || json?.id || ""),
       scanned_at,
@@ -63591,18 +64058,18 @@ var init_admitad = __esm({
         this.token = { access_token: j.access_token, expires_in: Number(j.expires_in || 300), fetchedAt: Date.now() };
         log.info("Affiliate", "Admitad OAuth2 token acquired", { expires_in: this.token.expires_in });
       }
-      async apiGet(path20, params = {}) {
+      async apiGet(path21, params = {}) {
         await this.authenticate();
         const qs = new URLSearchParams(params).toString();
-        const res = await fetch(`${settings.admitad.baseUrl}${path20}${qs ? `?${qs}` : ""}`, {
+        const res = await fetch(`${settings.admitad.baseUrl}${path21}${qs ? `?${qs}` : ""}`, {
           headers: { Authorization: `Bearer ${this.token.access_token}` }
         });
         if (res.status === 401) {
           this.token = null;
           await this.authenticate();
-          return this.apiGet(path20, params);
+          return this.apiGet(path21, params);
         }
-        if (!res.ok) throw new Error(`admitad: GET ${path20} failed (HTTP ${res.status})`);
+        if (!res.ok) throw new Error(`admitad: GET ${path21} failed (HTTP ${res.status})`);
         return res.json();
       }
       async fetchOffers(opts = {}) {
@@ -63642,9 +64109,9 @@ var init_admitad = __esm({
         }
         for (const wid of websiteIds) {
           if (offers.length >= maxOffers) break;
-          const path20 = `/coupons/website/${encodeURIComponent(wid)}/`;
+          const path21 = `/coupons/website/${encodeURIComponent(wid)}/`;
           for (let page = 0; page < maxPages && offers.length < maxOffers; page++) {
-            const j = await this.apiGet(path20, { limit: Math.min(100, maxOffers - offers.length), offset: page * 100 });
+            const j = await this.apiGet(path21, { limit: Math.min(100, maxOffers - offers.length), offset: page * 100 });
             const results = j?.results || [];
             if (results.length === 0) break;
             for (const c of results) {
@@ -63819,12 +64286,12 @@ var init_cuelinks = __esm({
       }
       async authenticate() {
       }
-      async api(path20, init) {
-        const res = await fetch(`${settings.cuelinks.apiBase}${path20}`, {
+      async api(path21, init) {
+        const res = await fetch(`${settings.cuelinks.apiBase}${path21}`, {
           ...init,
           headers: { Authorization: `Token ${settings.cuelinks.apiKey}`, "Content-Type": "application/json", ...init?.headers || {} }
         });
-        if (!res.ok) throw new Error(`cuelinks: ${path20} HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`cuelinks: ${path21} HTTP ${res.status}`);
         return res.json();
       }
       /** Live coupons/deals across joined campaigns. Paginates a few pages; every
@@ -65220,8 +65687,8 @@ function pricePathsNow() {
   const now = Date.now();
   return cache13.entries.filter((e2) => isPriceFresh(e2, now));
 }
-function findPriceEntry(path20) {
-  const p = path20.replace(/\/+$/, "").toLowerCase();
+function findPriceEntry(path21) {
+  const p = path21.replace(/\/+$/, "").toLowerCase();
   return pricePathsNow().find((e2) => e2.path === p) || null;
 }
 function esc5(s) {
@@ -65514,13 +65981,13 @@ __export(indexPolicy_exports, {
   isIndexableCityPage: () => isIndexableCityPage,
   isTemplatedCityPath: () => isTemplatedCityPath
 });
-function isTemplatedCityPath(path20) {
-  const segs = String(path20 || "").split("?")[0].split("/").filter(Boolean);
+function isTemplatedCityPath(path21) {
+  const segs = String(path21 || "").split("?")[0].split("/").filter(Boolean);
   return segs.length === 2 && TEMPLATED_CITY_VERTICALS.has(segs[0]);
 }
-function isIndexableCityPage(path20) {
-  if (!isTemplatedCityPath(path20)) return true;
-  const [vertical, city] = String(path20).split("?")[0].split("/").filter(Boolean);
+function isIndexableCityPage(path21) {
+  if (!isTemplatedCityPath(path21)) return true;
+  const [vertical, city] = String(path21).split("?")[0].split("/").filter(Boolean);
   if (INDEXABLE_METROS.has(city)) return true;
   if (vertical === "movies" && MOVIE_CITY_CONTENT[city]) return true;
   return false;
@@ -65571,20 +66038,20 @@ __export(seo_exports, {
 function titleCase(slug5) {
   return slug5.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
-function resolveNearbyPage(path20) {
-  const parts = String(path20 || "").split("?")[0].split("/").filter(Boolean);
+function resolveNearbyPage(path21) {
+  const parts = String(path21 || "").split("?")[0].split("/").filter(Boolean);
   if (parts[0] !== "nearby") return null;
-  if (parts.length === 1) return { path: path20, category: "all", city: "", areaLabel: null };
+  if (parts.length === 1) return { path: path21, category: "all", city: "", areaLabel: null };
   const category = normalizeNearbyCategory(parts[1]);
   if (category === "all" && parts[1] !== "all") return null;
-  if (parts.length === 2) return { path: path20, category, city: "", areaLabel: null };
+  if (parts.length === 2) return { path: path21, category, city: "", areaLabel: null };
   const citySlug2 = String(parts[2] || "").toLowerCase();
   const city = CITY_SLUGS.get(citySlug2);
   if (!city) return null;
-  if (parts.length === 3) return { path: path20, category, city, areaLabel: null };
+  if (parts.length === 3) return { path: path21, category, city, areaLabel: null };
   const areaLabel = AREA_SLUGS.get(`${citySlug2}/${String(parts[3] || "").toLowerCase()}`);
   if (!areaLabel) return null;
-  return { path: path20, category, city, areaLabel };
+  return { path: path21, category, city, areaLabel };
 }
 function listNearbyPaths() {
   const paths = ["/nearby"];
@@ -65617,20 +66084,20 @@ function card(row) {
 function escapeHtml2(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function isKnownThinNearbyPath(path20) {
-  return thinPaths.has(path20);
+function isKnownThinNearbyPath(path21) {
+  return thinPaths.has(path21);
 }
-function isRichNearbyPath(path20) {
-  return richPaths.has(path20);
+function isRichNearbyPath(path21) {
+  return richPaths.has(path21);
 }
-function recordNearbyVerdict(path20, rowCount, floor = MIN_INDEXABLE_ROWS) {
+function recordNearbyVerdict(path21, rowCount, floor = MIN_INDEXABLE_ROWS) {
   const rich = rowCount >= floor;
   if (rich) {
-    richPaths.add(path20);
-    thinPaths.delete(path20);
+    richPaths.add(path21);
+    thinPaths.delete(path21);
   } else {
-    thinPaths.add(path20);
-    richPaths.delete(path20);
+    thinPaths.add(path21);
+    richPaths.delete(path21);
   }
   return rich;
 }
@@ -65645,13 +66112,13 @@ function startNearbyThinAudit(onDone) {
   let done = 0;
   const worker = async () => {
     while (i < paths.length) {
-      const path20 = paths[i];
+      const path21 = paths[i];
       i += 1;
-      const page = resolveNearbyPage(path20);
+      const page = resolveNearbyPage(path21);
       if (!page) continue;
       try {
         const ans = await nearbyAnswer({ city: page.areaLabel || page.city, category: page.category, limit: 24, preferFull: true, noPhotos: true });
-        recordNearbyVerdict(path20, ans?.results?.length || 0);
+        recordNearbyVerdict(path21, ans?.results?.length || 0);
         done += 1;
         if (done % 20 === 0) {
           try {
@@ -65998,8 +66465,8 @@ function listSeoPaths(includeThin = false) {
   const unique = [...new Set(paths)];
   return includeThin ? unique : unique.filter(isIndexableCityPage);
 }
-function resolveAppRoute(path20) {
-  const seg = path20.replace(/\/+$/, "").split("/").filter(Boolean);
+function resolveAppRoute(path21) {
+  const seg = path21.replace(/\/+$/, "").split("/").filter(Boolean);
   if (seg.length === 0) return null;
   const head3 = seg[0];
   const tail = seg[1];
@@ -66052,8 +66519,8 @@ function resolveAppRoute(path20) {
   }
   return { vertical: vid };
 }
-function resolveSeoPage(path20) {
-  let clean4 = path20.split("?")[0].replace(/\/+$/, "") || "/";
+function resolveSeoPage(path21) {
+  let clean4 = path21.split("?")[0].replace(/\/+$/, "") || "/";
   if (clean4 === BRAND_PAGE_PATH) return brandPage();
   const ALIAS = {
     movie: "movies",
@@ -66969,14 +67436,14 @@ var init_staticPages = __esm({
   .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 22px; margin: 14px 0; }
   footer { border-top: 1px solid #e2e8f0; margin-top: 30px; padding-top: 16px; color: #64748b; font-size: 13px; }
 `;
-    shell = (title, description, path20, body) => `<!doctype html>
+    shell = (title, description, path21, body) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${title}</title>
 <meta name="description" content="${description}" />
-<link rel="canonical" href="${SEO_HOST}${path20}" />
+<link rel="canonical" href="${SEO_HOST}${path21}" />
 <meta name="robots" content="index, follow" />
 <meta property="og:title" content="${title}" />
 <meta property="og:description" content="${description}" />
@@ -67104,18 +67571,18 @@ async function productSitemapPaths(limit = 200) {
 }
 function readWarmFile() {
   try {
-    const fs20 = require("node:fs");
-    if (fs20.existsSync(WARM_FILE)) return fs20.readFileSync(WARM_FILE, "utf8");
+    const fs21 = require("node:fs");
+    if (fs21.existsSync(WARM_FILE)) return fs21.readFileSync(WARM_FILE, "utf8");
   } catch {
   }
   return null;
 }
 function writeWarmFile(xml) {
   try {
-    const fs20 = require("node:fs");
-    const path20 = require("node:path");
-    fs20.mkdirSync(path20.dirname(WARM_FILE), { recursive: true });
-    fs20.writeFileSync(WARM_FILE, xml);
+    const fs21 = require("node:fs");
+    const path21 = require("node:path");
+    fs21.mkdirSync(path21.dirname(WARM_FILE), { recursive: true });
+    fs21.writeFileSync(WARM_FILE, xml);
   } catch {
   }
 }
@@ -67183,14 +67650,14 @@ function warmSitemapSoon() {
     warming = null;
   });
 }
-function churnsDaily(path20) {
-  if (path20 === "/" || !path20.startsWith("/")) return true;
-  if (/^\/(best|answers|guides|product|about|privacy|terms|contact)\b/.test(path20)) return false;
-  return path20.split("/").filter(Boolean).length > 1;
+function churnsDaily(path21) {
+  if (path21 === "/" || !path21.startsWith("/")) return true;
+  if (/^\/(best|answers|guides|product|about|privacy|terms|contact)\b/.test(path21)) return false;
+  return path21.split("/").filter(Boolean).length > 1;
 }
-function sitemapPriority(path20) {
-  if (path20 === "/") return "1.0";
-  const segs = path20.split("/").filter(Boolean);
+function sitemapPriority(path21) {
+  if (path21 === "/") return "1.0";
+  const segs = path21.split("/").filter(Boolean);
   if (segs.length === 1) return "0.9";
   if (segs[0] === "best" && segs.length === 2) return "0.8";
   if (segs[0] === "guides") return "0.8";
@@ -67202,8 +67669,8 @@ function sitemapPriority(path20) {
   }
   return "0.7";
 }
-function sitemapBucketOf(path20) {
-  const segs = path20.split("/").filter(Boolean);
+function sitemapBucketOf(path21) {
+  const segs = path21.split("/").filter(Boolean);
   if (segs[0] === "product") return "products";
   if (CITY_VERTICALS.includes(segs[0]) && segs.length === 2) return "cities";
   return "core";
@@ -67552,8 +68019,8 @@ __export(agentReady_exports, {
   registerAgentFileRoutes: () => registerAgentFileRoutes,
   serverCard: () => serverCard
 });
-function isSecretPortalPath(path20) {
-  const clean4 = String(path20 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
+function isSecretPortalPath(path21) {
+  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
   return SECRET_PORTAL_PATHS.has(clean4);
 }
 function knownPaths() {
@@ -67566,16 +68033,16 @@ function knownPaths() {
   knownCache = { set, at: Date.now() };
   return set;
 }
-function isKnownPath(path20) {
-  const clean4 = String(path20 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+function isKnownPath(path21) {
+  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "") || "/";
   if (clean4 === "/") return true;
   if (clean4 === "/llms.txt" || clean4 === "/llms-full.txt" || clean4 === "/mcp") return true;
   if (clean4.startsWith("/.well-known/")) return true;
   if (knownPaths().has(clean4)) return true;
   return APP_PREFIXES.some((p) => clean4.startsWith(p));
 }
-function origin(path20) {
-  const clean4 = String(path20 || "/").split("?")[0].replace(/\/+$/, "");
+function origin(path21) {
+  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "");
   return `${SEO_HOST}${clean4 || "/"}`;
 }
 function keyPages() {
@@ -67654,8 +68121,8 @@ function llmsFullText() {
   lines.push("");
   return lines.join("\n");
 }
-function markdownForPath(path20) {
-  const clean4 = String(path20 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+function markdownForPath(path21) {
+  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "") || "/";
   const page = resolveSeoPage(clean4);
   const title = page?.title || (clean4 === "/" ? `${BRAND} \u2014 one second price comparison` : clean4);
   const description = page?.description || SUMMARY;
@@ -67726,8 +68193,8 @@ function serverCard() {
     documentation: `${SEO_HOST}/llms.txt`
   };
 }
-function notFoundHtml(path20) {
-  const safe = String(path20 || "/").replace(/[<>&"]/g, "");
+function notFoundHtml(path21) {
+  const safe = String(path21 || "/").replace(/[<>&"]/g, "");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -68041,18 +68508,18 @@ async function mysqlLock(name) {
   }
 }
 function fileLock(name) {
-  const file = import_node_path10.default.join(dataDir, `singleton-${name}.lock`);
+  const file = import_node_path11.default.join(dataDir, `singleton-${name}.lock`);
   try {
-    const st = import_node_fs10.default.statSync(file);
+    const st = import_node_fs11.default.statSync(file);
     if (Date.now() - st.mtimeMs < STALE_MS) return false;
-    import_node_fs10.default.unlinkSync(file);
+    import_node_fs11.default.unlinkSync(file);
   } catch {
   }
   try {
-    import_node_fs10.default.mkdirSync(dataDir, { recursive: true });
-    const fd = import_node_fs10.default.openSync(file, "wx");
-    import_node_fs10.default.writeSync(fd, String(process.pid));
-    import_node_fs10.default.closeSync(fd);
+    import_node_fs11.default.mkdirSync(dataDir, { recursive: true });
+    const fd = import_node_fs11.default.openSync(file, "wx");
+    import_node_fs11.default.writeSync(fd, String(process.pid));
+    import_node_fs11.default.closeSync(fd);
     return true;
   } catch {
     return false;
@@ -68081,11 +68548,11 @@ async function runSingleton(name, fn) {
   await fn();
   return true;
 }
-var import_node_fs10, import_node_path10, import_promise3, STALE_MS;
+var import_node_fs11, import_node_path11, import_promise3, STALE_MS;
 var init_singleton = __esm({
   "server/common/singleton.ts"() {
-    import_node_fs10 = __toESM(require("node:fs"), 1);
-    import_node_path10 = __toESM(require("node:path"), 1);
+    import_node_fs11 = __toESM(require("node:fs"), 1);
+    import_node_path11 = __toESM(require("node:path"), 1);
     import_promise3 = __toESM(require("mysql2/promise"), 1);
     init_settings();
     init_logger();
@@ -68370,8 +68837,8 @@ function hubPage() {
     ]
   };
 }
-function resolveAnswerPage(path20) {
-  const clean4 = ("/" + String(path20 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
+function resolveAnswerPage(path21) {
+  const clean4 = ("/" + String(path21 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
   if (clean4 === "/answers" || clean4 === "/best") return hubPage();
   const m = /^\/best\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(clean4);
   if (!m) return null;
@@ -68582,8 +69049,8 @@ __export(liveSnapshot_exports, {
   snapshotForPath: () => snapshotForPath,
   snapshotJsonLd: () => snapshotJsonLd
 });
-function pagePlacement(path20) {
-  const clean4 = (path20 || "/").replace(/\/+$/, "");
+function pagePlacement(path21) {
+  const clean4 = (path21 || "/").replace(/\/+$/, "");
   if (clean4 === "" || clean4 === "/") return {};
   if (/^\/(product|best|guides|answers)\b/.test(clean4)) return {};
   const segs = clean4.split("/").filter(Boolean);
@@ -68616,12 +69083,12 @@ function pickCityDiverseRows(groups, max = MAX_ROWS) {
   }
   return out;
 }
-function placementTokens(path20) {
-  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(path20.replace(/\/+$/, ""));
+function placementTokens(path21) {
+  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(path21.replace(/\/+$/, ""));
   if (prod) {
     return prod[1].split("-").filter((t) => t.length > 1 && !/^(the|and|for|with)$/.test(t));
   }
-  const route2 = resolveAppRoute(path20);
+  const route2 = resolveAppRoute(path21);
   const hint = `${route2?.query || ""}`.replace(/\([^)]*\)/g, " ").toLowerCase();
   return hint.replace(/[^a-z0-9]+/g, " ").split(" ").filter((t) => t.length > 2 && !/^\d+$/.test(t));
 }
@@ -68633,9 +69100,9 @@ function productMatches(slug5, title) {
   const hit = want.filter((t) => have.has(t) || [...have].some((h) => h.startsWith(t) || t.startsWith(h))).length;
   return hit / want.length >= 0.8;
 }
-function selectSnapshotRows(candidates, path20, max = MAX_ROWS, bySlug = false) {
+function selectSnapshotRows(candidates, path21, max = MAX_ROWS, bySlug = false) {
   if (bySlug) {
-    const slug5 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path20.replace(/\/+$/, ""))?.[1] || "";
+    const slug5 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path21.replace(/\/+$/, ""))?.[1] || "";
     const pool3 = candidates.filter((r) => productMatches(slug5, r.title));
     const seen0 = /* @__PURE__ */ new Set();
     const out0 = [];
@@ -68648,7 +69115,7 @@ function selectSnapshotRows(candidates, path20, max = MAX_ROWS, bySlug = false) 
     }
     return out0;
   }
-  const tokens3 = placementTokens(path20);
+  const tokens3 = placementTokens(path21);
   const relevant = tokens3.length ? candidates.filter((r) => {
     const t = ` ${r.title.toLowerCase()} ${String(r.seller || "").toLowerCase()} `;
     return tokens3.every((tok) => t.includes(tok));
@@ -68683,9 +69150,9 @@ function renderSnapshotHtml(snapshot, heading) {
     `</section>`
   ].join("");
 }
-function snapshotJsonLd(snapshot, path20) {
+function snapshotJsonLd(snapshot, path21) {
   if (!snapshot || !snapshot.rows.length) return null;
-  const page = resolveSeoPage(path20);
+  const page = resolveSeoPage(path21);
   return JSON.stringify({
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -68707,8 +69174,8 @@ function snapshotJsonLd(snapshot, path20) {
     }))
   });
 }
-function isStateAnswerPath(path20) {
-  return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path20 || "").replace(/\/+$/, ""));
+function isStateAnswerPath(path21) {
+  return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path21 || "").replace(/\/+$/, ""));
 }
 function rememberSnapshot(key, entry) {
   cache14.set(key, entry);
@@ -68727,19 +69194,19 @@ function within(p, ms) {
     })
   ]);
 }
-async function snapshotForPath(path20) {
-  const key0 = (path20 || "/").replace(/\/+$/, "") || "/";
+async function snapshotForPath(path21) {
+  const key0 = (path21 || "/").replace(/\/+$/, "") || "/";
   const running3 = inFlight2.get(key0);
   if (running3) return running3;
-  const build2 = buildSnapshotForPath(path20).finally(() => inFlight2.delete(key0));
+  const build2 = buildSnapshotForPath(path21).finally(() => inFlight2.delete(key0));
   inFlight2.set(key0, build2);
   return build2;
 }
-async function buildSnapshotForPath(path20) {
-  const stateAnswer = isStateAnswerPath(path20);
-  const page = stateAnswer ? null : resolveSeoPage(path20);
+async function buildSnapshotForPath(path21) {
+  const stateAnswer = isStateAnswerPath(path21);
+  const page = stateAnswer ? null : resolveSeoPage(path21);
   if (!page && !stateAnswer) return null;
-  const key = (path20 || "/").replace(/\/+$/, "") || "/";
+  const key = (path21 || "/").replace(/\/+$/, "") || "/";
   const hit = cache14.get(key);
   if (hit && Date.now() - hit.at < (hit.ttl ?? SNAPSHOT_TTL_MS)) return hit.snap;
   let snap = null;
@@ -68782,7 +69249,7 @@ async function buildSnapshotForPath(path20) {
     return snap;
   }
   try {
-    const route2 = resolveAppRoute(path20);
+    const route2 = resolveAppRoute(path21);
     const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(key);
     const verticals = prod ? ["ecommerce", "grocery"] : route2?.vertical ? [route2.vertical] : [];
     if (verticals.length) {
@@ -69002,8 +69469,8 @@ __export(render_exports, {
   enhanceHtml: () => enhanceHtml,
   listSeoPaths: () => listSeoPaths
 });
-function jsonLd2(path20) {
-  const page = resolveSeoPage(path20);
+function jsonLd2(path21) {
+  const page = resolveSeoPage(path21);
   const blocks = [];
   const org = {
     "@context": "https://schema.org",
@@ -69042,7 +69509,7 @@ function jsonLd2(path20) {
     description: "Independent metasearch engine comparing live prices across flights, hotels, bus, shopping, grocery, food, movies, loans, insurance, cabs, cards and banking in India."
   };
   blocks.push(JSON.stringify(org));
-  if (path20 === "/") {
+  if (path21 === "/") {
     blocks.push(JSON.stringify({
       "@context": "https://schema.org",
       "@type": "WebSite",
@@ -69118,8 +69585,8 @@ function prerenderLoader(page) {
     </div>
   </div>`;
 }
-function prerenderBody(path20) {
-  const page = resolveSeoPage(path20);
+function prerenderBody(path21) {
+  const page = resolveSeoPage(path21);
   if (!page) return "";
   const faqHtml = page.faqs.map((f) => `
     <dt>${esc10(f.q)}</dt><dd>${esc10(f.a)}</dd>`).join("");
@@ -69139,13 +69606,13 @@ function prerenderBody(path20) {
     `</section>`
   ].join("");
 }
-function enhanceHtml(html, path20) {
-  const page = resolveSeoPage(path20);
-  const isNoindex = /^\/(admin|merchant|api)/.test(path20);
-  const thinCity = !isNoindex && !isIndexableCityPage(path20.split("?")[0].replace(/\/+$/, "") || "/");
+function enhanceHtml(html, path21) {
+  const page = resolveSeoPage(path21);
+  const isNoindex = /^\/(admin|merchant|api)/.test(path21);
+  const thinCity = !isNoindex && !isIndexableCityPage(path21.split("?")[0].replace(/\/+$/, "") || "/");
   const title = page ? page.title : DEFAULT_TITLE;
   const desc = page ? page.description : DEFAULT_DESC;
-  const canonical = `${SEO_HOST}${(path20 || "/").split("?")[0].replace(/\/+$/, "") || "/"}`;
+  const canonical = `${SEO_HOST}${(path21 || "/").split("?")[0].replace(/\/+$/, "") || "/"}`;
   let out = html;
   out = out.replace(/<title>[^<]*<\/title>/, `<title>${esc10(title)}</title>`);
   out = out.replace(
@@ -69179,11 +69646,11 @@ function enhanceHtml(html, path20) {
     `<link rel="alternate" hreflang="en-in" href="${esc10(canonical)}" />`,
     `<link rel="alternate" hreflang="x-default" href="${esc10(canonical)}" />`
   ];
-  if (!isNoindex) for (const b of jsonLd2(path20)) head3.push(`<script type="application/ld+json">${b}</script>`);
+  if (!isNoindex) for (const b of jsonLd2(path21)) head3.push(`<script type="application/ld+json">${b}</script>`);
   out = out.replace("</head>", `${head3.join("\n")}
 </head>`);
   if (!isNoindex) {
-    const body = prerenderBody(path20);
+    const body = prerenderBody(path21);
     if (body) {
       out = out.replace(/<div id="root"><\/div>/, `<div id="root">${body}</div>`);
     }
@@ -69315,14 +69782,14 @@ var TRUTH_POST_PATHS = [
   "/api/client-diag"
 ];
 var isMaskable = (req) => {
-  const path20 = (req.path || req.originalUrl || "").split("?")[0];
-  if (!path20.startsWith("/api/")) return false;
-  if (path20.startsWith("/api/admin")) return false;
-  if (path20.startsWith("/api/version") || path20.startsWith("/api/health")) return false;
-  if (path20.startsWith("/api/client-diag")) return false;
+  const path21 = (req.path || req.originalUrl || "").split("?")[0];
+  if (!path21.startsWith("/api/")) return false;
+  if (path21.startsWith("/api/admin")) return false;
+  if (path21.startsWith("/api/version") || path21.startsWith("/api/health")) return false;
+  if (path21.startsWith("/api/client-diag")) return false;
   if (req.method === "GET" || req.method === "HEAD") return true;
   if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH")
-    return !TRUTH_POST_PATHS.some((p) => path20.startsWith(p));
+    return !TRUTH_POST_PATHS.some((p) => path21.startsWith(p));
   return false;
 };
 function gracefulPublicStatus(app, options = {}) {
@@ -69348,8 +69815,8 @@ function gracefulPublicStatus(app, options = {}) {
         retryAfterSec: 4,
         notice: "Still gathering results from the sources. Retrying automatically."
       };
-      const path20 = String(req.path || req.originalUrl || "").split("?")[0];
-      if (options.fallbackRows && /^\/api\/(search|scrape\/live|compare)\//.test(path20)) {
+      const path21 = String(req.path || req.originalUrl || "").split("?")[0];
+      if (options.fallbackRows && /^\/api\/(search|scrape\/live|compare)\//.test(path21)) {
         const current = Array.isArray(masked.results) ? masked.results : [];
         if (!current.length) {
           try {
@@ -69380,18 +69847,18 @@ init_jsonMemo();
 
 // server/common/canonicalHost.ts
 var APEX_HOST = "try1second.com";
-function isVerificationPath(path20) {
-  return String(path20 || "").toLowerCase().startsWith("/.well-known/");
+function isVerificationPath(path21) {
+  return String(path21 || "").toLowerCase().startsWith("/.well-known/");
 }
 function apexRedirectEnabled() {
   return String(process.env.FORCE_WWW_REDIRECT || "").trim() === "1";
 }
-function shouldRedirectApexToWww(host, path20) {
+function shouldRedirectApexToWww(host, path21) {
   if (!apexRedirectEnabled()) return false;
   const h = String(host || "").toLowerCase();
   const isApex = h === APEX_HOST || new RegExp(`^${APEX_HOST.replace(/\./g, "\\.")}:\\d+$`).test(h);
   if (!isApex) return false;
-  if (isVerificationPath(String(path20 || ""))) return false;
+  if (isVerificationPath(String(path21 || ""))) return false;
   return true;
 }
 function canonicalWwwUrl(originalUrl) {
@@ -69430,15 +69897,15 @@ var lastSweep = Date.now();
 function clientKey(req) {
   return String(req.ip || req.socket?.remoteAddress || "unknown");
 }
-var defaultMatch = (path20, method) => method !== "GET" && (path20.startsWith("/api/search") || path20.startsWith("/api/scrape") || path20.startsWith("/api/out") || path20.startsWith("/api/lead"));
+var defaultMatch = (path21, method) => method !== "GET" && (path21.startsWith("/api/search") || path21.startsWith("/api/scrape") || path21.startsWith("/api/out") || path21.startsWith("/api/lead"));
 function apiRateLimit(opts) {
   const match = opts.match || defaultMatch;
   return (req, res, next) => {
     try {
-      const path20 = String(req.path || "");
-      if (!match(path20, String(req.method || "GET").toUpperCase())) return next();
+      const path21 = String(req.path || "");
+      if (!match(path21, String(req.method || "GET").toUpperCase())) return next();
       const now = Date.now();
-      const key = `${clientKey(req)}|${path20.split("/").slice(0, 3).join("/")}`;
+      const key = `${clientKey(req)}|${path21.split("/").slice(0, 3).join("/")}`;
       const refillPerMs = opts.limit / opts.windowMs;
       let b = buckets.get(key);
       if (!b) {
@@ -69483,8 +69950,8 @@ init_wallBudget();
 init_loadShed();
 var KEEP_ALIVE_TIMEOUT_MS = 65e3;
 var RESPONSE_WALL_MS2 = RESPONSE_WALL_MS;
-var isApiRequest = (path20) => {
-  const p = String(path20 || "");
+var isApiRequest = (path21) => {
+  const p = String(path21 || "");
   return p === "/api" || p.startsWith("/api/");
 };
 var requestIsApi = (req) => isApiRequest(req.path) || isApiRequest(req.originalUrl || "") || isApiRequest((req.baseUrl || "") + (req.path || ""));
@@ -69617,8 +70084,8 @@ async function createApp() {
       next(err);
       return;
     }
-    const path20 = String(req?.path || req?.originalUrl || "");
-    const publicRead = path20.startsWith("/api/") && !path20.startsWith("/api/admin");
+    const path21 = String(req?.path || req?.originalUrl || "");
+    const publicRead = path21.startsWith("/api/") && !path21.startsWith("/api/admin");
     res.status(publicRead ? 200 : 400).json({
       success: false,
       ok: false,
