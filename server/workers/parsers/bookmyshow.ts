@@ -23,6 +23,19 @@ import { newRawItem } from '../../sources/contract';
 const REGIONS_URL = 'https://in.bmscdn.com/discovery-catalog/response-cache/regions.json';
 const DISCOVER_BASE = 'https://in.bookmyshow.com/api/explore/v1/discover';
 const DEFAULT_REGION = { regionCode: 'BANG', regionSlug: 'bengaluru', regionName: 'Bengaluru' };
+/** OWNER 30 Nov: BookMyShow's region list is a 700 KB CDN file and the fetch does not always land from the app
+ *  server (proxy/challenge layer), which left `regionsCache` without the shopper's city and sent every such search
+ *  to Bengaluru. These codes are the ones the vertical actually gets asked for; the CDN list still wins whenever it
+ *  loads, so this is a floor, not a replacement. Verified against in.bmscdn.com/discovery-catalog/.../regions.json. */
+const REGION_CODE_FALLBACK: Record<string, string> = {
+  indore: 'IND', bhopal: 'BHOP', ujjain: 'UJJN', jaipur: 'JAIP', mumbai: 'MUMB', delhi: 'NCR',
+  'new delhi': 'NCR', noida: 'NCR', gurugram: 'NCR', gurgaon: 'NCR', bengaluru: 'BANG',
+  bangalore: 'BANG', hyderabad: 'HYD', pune: 'PUNE', chennai: 'CHEN', kolkata: 'KOLK',
+  ahmedabad: 'AHME', surat: 'SURA', lucknow: 'LUCK', nagpur: 'NAGP', patna: 'PATN',
+  chandigarh: 'CHDR', coimbatore: 'COIM', kochi: 'KOCH', visakhapatnam: 'VISA', vadodara: 'VADO',
+  raipur: 'RAIP', ranchi: 'RANC', agra: 'AGRA', varanasi: 'VARA', kanpur: 'KANP',
+  ludhiana: 'LUDH', nashik: 'NASI', madurai: 'MADU', guwahati: 'GUWA', mysuru: 'MYSO', dehradun: 'DEHR',
+};
 
 export interface BmsRegion {
   regionCode: string;
@@ -68,9 +81,10 @@ export async function resolveBmsRegion(city: string | undefined, fetchJson: (url
     // he asked for was silently replaced by ours. A REQUESTED city now stays the target: BMS resolves by slug, and
     // an empty RegionCode only means we could not look the code up, never that the answer is Bengaluru. Bengaluru
     // remains the default for the one case it was written for: no city at all.
+    const code = REGION_CODE_FALLBACK[want];
     return {
-      regionCode: '',
-      regionSlug: want.replace(/\s+/g, '-'),
+      regionCode: code || '',
+      regionSlug: code ? want.replace(/\s+/g, '-') : want.replace(/\s+/g, '-'),
       regionName: String(city || '').trim() || DEFAULT_REGION.regionName,
     };
   }
