@@ -13,6 +13,18 @@
  *        -> pageData.sessions[] {sid, mid, showTime, areas[{label, price, sAvail}]}
  *        -> meta.movies[]  {id(=mid), name, censor, duration, grn}
  *        -> meta.groupedMovies[] {label, contentId, totalSessionCount}
+ *
+ * Verified live (30 Nov 2026) — the MOVIE-level endpoints the web bundle itself calls:
+ *   GET /gw/consumer/movies/v3/movies?city=<slug>
+ *        -> data.movies[] {id(=mid), frmtId, name, contentId, appImgPath, censor, duration, grn[], totalSessionCount}
+ *   GET /gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1
+ *       &city=<slug>&movieCode=<frmtId>
+ *        -> pageData.sessions{ <cinemaId>: [ {sid, mid, fid, showTime, closeTime, avail,
+ *                                             areas[{label, price, sAvail}]} ] }
+ *        -> meta.cinemas[] {id, name}
+ *   The movie-level call returns EVERY cinema in the city in ONE round-trip. The older
+ *   /v3/cinema?cinemaId= endpoint drifted and now answers amenities with no pageData.sessions,
+ *   which is why movie cards fell back to "Price on site".
  *   GET /gw/consumer/movies/v1/content/critique?content_id=<int>
  *        -> {reviews[{text, reviewer, dwh_source.name}], ratings[{value, rated_by, dwh_source.rating_base}]}
  *
@@ -150,12 +162,197 @@ export interface GwMovieAgg {
   genres: string | null;
 }
 
+export interface GwMovieLite {
+  /** gateway movie id (mid) */
+  mid: string;
+  /** the `movieCode` the sessions endpoint expects */
+  frmtId: string;
+  name: string;
+  contentId: number | null;
+  posterUrl: string | null;
+  censor: string | null;
+  durationMin: number | null;
+  genres: string | null;
+  sessionCount: number;
+}
+
+/** Every movie listed in a city (one round-trip). Honest empty array when the gateway declines. */
+export async function gwCityMovies(host: GwHost, citySlug: string, timeoutMs = 12_000): Promise<GwMovieLite[]> {
+  if (!citySlug) return [];
+  const d = await gwJson(host, `/gw/consumer/movies/v3/movies?city=${encodeURIComponent(citySlug)}`, timeoutMs);
+  const list: any[] = d?.data?.movies || d?.movies || [];
+  const out: GwMovieLite[] = [];
+  for (const m of list) {
+    const frmtId = String(m?.frmtId || '').trim();
+    const name = String(m?.name || '').trim();
+    if (!frmtId || !name) continue;
+    out.push({
+      mid: String(m?.id || '').trim(),
+      frmtId,
+      name,
+      contentId: Number(m?.contentId) || null,
+      posterUrl: String(m?.appImgPath || '') || null,
+      censor: m?.censor ? String(m.censor) : null,
+      durationMin: Number(m?.duration) || null,
+      genres: Array.isArray(m?.grn) ? m.grn.join(', ') : null,
+      sessionCount: Number(m?.totalSessionCount) || 0,
+    });
+  }
+  return out;
+}
+
+export interface GwMovieSessionFeed {
+  /** cinema id -> display name (meta.cinemas) */
+  cinemas: Map<number, string>;
+  /** every show of this movie across every cinema in the city */
+  shows: any[];
+}
+
+/**
+ * ALL showtimes + REAL seat prices for one movie in one city, in a SINGLE round-trip.
+ * This is the call the District/TicketNew web bundle makes for its own movie page.
+ */
+export async function gwMovieSessions(
+  host: GwHost,
+  citySlug: string,
+  movieCode: string,
+  timeoutMs = 12_000,
+): Promise<GwMovieSessionFeed | null> {
+  if (!citySlug || !movieCode) return null;
+  const path =
+    '/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1' +
+    `&city=${encodeURIComponent(citySlug)}&movieCode=${encodeURIComponent(movieCode)}`;
+  const d = await gwJson(host, path, timeoutMs);
+  if (!d) return null;
+  const cinemas = new Map<number, string>();
+  for (const c of d?.meta?.cinemas || []) {
+    const id = Number(c?.id);
+    const name = String(c?.name || '').trim();
+    if (Number.isInteger(id) && name) cinemas.set(id, name);
+  }
+  const grouped = d?.pageData?.sessions;
+  const shows: any[] = [];
+  if (Array.isArray(grouped)) {
+    for (const ss of grouped) shows.push(ss);
+  } else if (grouped && typeof grouped === 'object') {
+    // pageData.sessions is keyed by cinema id; the key is the venue, the show's own `cid` is not.
+    for (const [cid, arr] of Object.entries(grouped as Record<string, any>)) {
+      const cinemaId = Number(cid);
+      if (!Number.isInteger(cinemaId) || !Array.isArray(arr)) continue;
+      for (const ss of arr) shows.push({ ...ss, __cinemaId: cinemaId });
+    }
+  }
+  if (!shows.length) return null;
+  return { cinemas, shows };
+}
+
+/** One GwMovieAgg from a movie-level feed: all cinemas, all shows, real seat prices. */
+export function gwAggFromFeed(citySlug: string, movie: GwMovieLite, feed: GwMovieSessionFeed): GwMovieAgg | null {
+  const agg: GwMovieAgg = {
+    mids: new Set(),
+    title: movie.name,
+    minPrice: Infinity,
+    maxPrice: 0,
+    showCount: 0,
+    theatres: [],
+    shows: [],
+    contentId: movie.contentId,
+    posterUrl: movie.posterUrl,
+    censor: movie.censor,
+    durationMin: movie.durationMin,
+    genres: movie.genres,
+  };
+  for (const ss of feed.shows) {
+    const cinemaId = Number(ss?.__cinemaId ?? ss?.cid);
+    const theatre = feed.cinemas.get(cinemaId) || '';
+    if (!theatre) continue;
+    const areas: GwAreaPrice[] = [];
+    for (const a of ss?.areas || []) {
+      const price = Number(a?.price);
+      if (!Number.isFinite(price) || price <= 0) continue; // fixed-price areas only, never invent
+      areas.push({ label: String(a?.label || ''), price, avail: Number(a?.sAvail) || 0 });
+    }
+    if (!areas.length) continue;
+    const mid = String(ss?.mid || movie.mid || '');
+    if (mid) agg.mids.add(mid);
+    agg.showCount += 1;
+    if (!agg.theatres.includes(theatre)) agg.theatres.push(theatre);
+    for (const a of areas) {
+      agg.minPrice = Math.min(agg.minPrice, a.price);
+      agg.maxPrice = Math.max(agg.maxPrice, a.price);
+    }
+    // per-show time + seat-class prices (cap 8 shows, same contract as the cinema walk)
+    if (agg.shows.length < 8) {
+      const t = String(ss?.showTime || ss?.showtime || '').trim();
+      if (t) {
+        rememberSeatCity(citySlug, ss?.fid ? String(ss.fid) : null, cinemaId);
+        agg.shows.push({
+          time: istClock(t) || t,
+          theatre,
+          cinemaId,
+          areas: areas.slice(0, 4),
+          sid: ss?.sid != null ? String(ss.sid) : undefined,
+          mid: mid || undefined,
+          fid: ss?.fid ? String(ss.fid).toLowerCase() : undefined,
+          contentId: movie.contentId,
+          showTime: ss?.showTime ? String(ss.showTime) : undefined,
+          closeTime: ss?.closeTime ? String(ss.closeTime) : undefined,
+          avail: Number.isFinite(Number(ss?.avail)) ? Number(ss.avail) : undefined,
+        });
+      }
+    }
+  }
+  if (!agg.showCount || !Number.isFinite(agg.minPrice)) return null;
+  return agg;
+}
+
+/**
+ * Aggregate REAL seat prices + theatre names for a city.
+ *
+ * Fast path (30 Nov 2026): one round-trip per MOVIE returns every cinema in the city with
+ * real seat prices, so a city no longer needs one call per cinema (which also capped coverage
+ * at the first N halls and was the reason most cards showed "Price on site"). `maxCinemas` is
+ * kept as the caller-facing budget and now caps MOVIES, busiest titles first.
+ * Fallback: the original per-cinema walk, kept for the day the movie endpoint moves again.
+ */
+export async function gwCityMovieAggregates(
+  host: GwHost,
+  citySlug: string,
+  maxCinemas = 10,
+  timeoutMs = 12_000,
+): Promise<Map<string, GwMovieAgg>> {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const byTitle = new Map<string, GwMovieAgg>();
+  const movies = await gwCityMovies(host, citySlug, timeoutMs).catch(() => [] as GwMovieLite[]);
+  if (movies.length) {
+    const budget = Math.max(16, maxCinemas);
+    const queue = [...movies].sort((a, b) => b.sessionCount - a.sessionCount).slice(0, budget);
+    const CONCURRENCY = 8;
+    const feeds: Array<{ movie: GwMovieLite; feed: GwMovieSessionFeed }> = [];
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+      while (queue.length) {
+        const movie = queue.shift()!;
+        const feed = await gwMovieSessions(host, citySlug, movie.frmtId, timeoutMs).catch(() => null);
+        if (feed) feeds.push({ movie, feed });
+      }
+    }));
+    for (const { movie, feed } of feeds) {
+      const agg = gwAggFromFeed(citySlug, movie, feed);
+      if (!agg) continue;
+      const key = norm(agg.title);
+      if (key) byTitle.set(key, agg);
+    }
+    if (byTitle.size) return byTitle;
+  }
+  return gwCityMovieAggregatesLegacy(host, citySlug, maxCinemas, timeoutMs);
+}
+
 /**
  * Aggregate REAL seat prices + theatre names for a city: fetch the cinema list, then the
  * sessions of up to `maxCinemas` cinemas (each session's areas carry the live seat prices),
  * and group by movie title.
  */
-export async function gwCityMovieAggregates(
+async function gwCityMovieAggregatesLegacy(
   host: GwHost,
   citySlug: string,
   maxCinemas = 10,
