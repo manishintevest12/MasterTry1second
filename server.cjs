@@ -28553,7 +28553,138 @@ async function gwCityCinemas(host, citySlug2, timeoutMs = 12e3) {
   }
   return out;
 }
+async function gwCityMovies(host, citySlug2, timeoutMs = 12e3) {
+  if (!citySlug2) return [];
+  const d = await gwJson(host, `/gw/consumer/movies/v3/movies?city=${encodeURIComponent(citySlug2)}`, timeoutMs);
+  const list = d?.data?.movies || d?.movies || [];
+  const out = [];
+  for (const m of list) {
+    const frmtId = String(m?.frmtId || "").trim();
+    const name = String(m?.name || "").trim();
+    if (!frmtId || !name) continue;
+    out.push({
+      mid: String(m?.id || "").trim(),
+      frmtId,
+      name,
+      contentId: Number(m?.contentId) || null,
+      posterUrl: String(m?.appImgPath || "") || null,
+      censor: m?.censor ? String(m.censor) : null,
+      durationMin: Number(m?.duration) || null,
+      genres: Array.isArray(m?.grn) ? m.grn.join(", ") : null,
+      sessionCount: Number(m?.totalSessionCount) || 0
+    });
+  }
+  return out;
+}
+async function gwMovieSessions(host, citySlug2, movieCode, timeoutMs = 12e3) {
+  if (!citySlug2 || !movieCode) return null;
+  const path20 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
+  const d = await gwJson(host, path20, timeoutMs);
+  if (!d) return null;
+  const cinemas = /* @__PURE__ */ new Map();
+  for (const c of d?.meta?.cinemas || []) {
+    const id = Number(c?.id);
+    const name = String(c?.name || "").trim();
+    if (Number.isInteger(id) && name) cinemas.set(id, name);
+  }
+  const grouped = d?.pageData?.sessions;
+  const shows = [];
+  if (Array.isArray(grouped)) {
+    for (const ss of grouped) shows.push(ss);
+  } else if (grouped && typeof grouped === "object") {
+    for (const [cid, arr] of Object.entries(grouped)) {
+      const cinemaId = Number(cid);
+      if (!Number.isInteger(cinemaId) || !Array.isArray(arr)) continue;
+      for (const ss of arr) shows.push({ ...ss, __cinemaId: cinemaId });
+    }
+  }
+  if (!shows.length) return null;
+  return { cinemas, shows };
+}
+function gwAggFromFeed(citySlug2, movie, feed) {
+  const agg = {
+    mids: /* @__PURE__ */ new Set(),
+    title: movie.name,
+    minPrice: Infinity,
+    maxPrice: 0,
+    showCount: 0,
+    theatres: [],
+    shows: [],
+    contentId: movie.contentId,
+    posterUrl: movie.posterUrl,
+    censor: movie.censor,
+    durationMin: movie.durationMin,
+    genres: movie.genres
+  };
+  for (const ss of feed.shows) {
+    const cinemaId = Number(ss?.__cinemaId ?? ss?.cid);
+    const theatre = feed.cinemas.get(cinemaId) || "";
+    if (!theatre) continue;
+    const areas = [];
+    for (const a of ss?.areas || []) {
+      const price2 = Number(a?.price);
+      if (!Number.isFinite(price2) || price2 <= 0) continue;
+      areas.push({ label: String(a?.label || ""), price: price2, avail: Number(a?.sAvail) || 0 });
+    }
+    if (!areas.length) continue;
+    const mid = String(ss?.mid || movie.mid || "");
+    if (mid) agg.mids.add(mid);
+    agg.showCount += 1;
+    if (!agg.theatres.includes(theatre)) agg.theatres.push(theatre);
+    for (const a of areas) {
+      agg.minPrice = Math.min(agg.minPrice, a.price);
+      agg.maxPrice = Math.max(agg.maxPrice, a.price);
+    }
+    if (agg.shows.length < 8) {
+      const t = String(ss?.showTime || ss?.showtime || "").trim();
+      if (t) {
+        rememberSeatCity(citySlug2, ss?.fid ? String(ss.fid) : null, cinemaId);
+        agg.shows.push({
+          time: istClock(t) || t,
+          theatre,
+          cinemaId,
+          areas: areas.slice(0, 4),
+          sid: ss?.sid != null ? String(ss.sid) : void 0,
+          mid: mid || void 0,
+          fid: ss?.fid ? String(ss.fid).toLowerCase() : void 0,
+          contentId: movie.contentId,
+          showTime: ss?.showTime ? String(ss.showTime) : void 0,
+          closeTime: ss?.closeTime ? String(ss.closeTime) : void 0,
+          avail: Number.isFinite(Number(ss?.avail)) ? Number(ss.avail) : void 0
+        });
+      }
+    }
+  }
+  if (!agg.showCount || !Number.isFinite(agg.minPrice)) return null;
+  return agg;
+}
 async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
+  const norm10 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const byTitle = /* @__PURE__ */ new Map();
+  const movies = await gwCityMovies(host, citySlug2, timeoutMs).catch(() => []);
+  if (movies.length) {
+    const budget2 = Math.max(16, maxCinemas);
+    const queue = [...movies].sort((a, b) => b.sessionCount - a.sessionCount).slice(0, budget2);
+    const CONCURRENCY = 8;
+    const feeds = [];
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+      while (queue.length) {
+        const movie = queue.shift();
+        const feed = await gwMovieSessions(host, citySlug2, movie.frmtId, timeoutMs).catch(() => null);
+        if (feed) feeds.push({ movie, feed });
+      }
+    }));
+    for (const { movie, feed } of feeds) {
+      const agg = gwAggFromFeed(citySlug2, movie, feed);
+      if (!agg) continue;
+      const key = norm10(agg.title);
+      if (key) byTitle.set(key, agg);
+    }
+    if (byTitle.size) return byTitle;
+  }
+  return gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas, timeoutMs);
+}
+async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
   const byTitle = /* @__PURE__ */ new Map();
   const norm10 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const cinemas = await gwCityCinemas(host, citySlug2, timeoutMs);
