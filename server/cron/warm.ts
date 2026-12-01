@@ -369,17 +369,34 @@ export async function keepWarmDestinations(): Promise<void> {
   await warmRows(slice, 'DestWarm');
 }
 
+/**
+ * A warm query that found NOTHING twice in a row is not warmed again for the life of this process
+ * (runtime log 1 Dec: "Amul Moti Toned Milk | 90 Days Shelf life" was re-scraped six times in one
+ * boot, each pass hitting four already circuit-open e-commerce sources and writing four
+ * "Withheld off-product e-commerce rows" lines). Nothing is lost by skipping it: the cache was
+ * empty and the sources were down, so the retry could only repeat the same empty answer. As soon
+ * as a query does return rows, its streak is forgotten and it is warmed normally again.
+ */
+const warmZeroStreak = new Map<string, number>();
+const WARM_ZERO_SKIP_AT = 2;
+
 async function warmRows(rows: Array<Record<string, any>>, tag: string): Promise<void> {
   let ok = 0;
+  let skipped = 0;
   for (const r of rows) {
+    const query = String(r.raw_query || r.query || '');
+    const skipKey = `${query}|${String(r.v || r.vertical || '')}|${String(r.city || '')}`;
+    if ((warmZeroStreak.get(skipKey) || 0) >= WARM_ZERO_SKIP_AT) { skipped += 1; continue; }
     try {
       const res = await runSearchPolled({
-        query: String(r.raw_query || r.query || ''),
+        query,
         vertical: r.v || r.vertical ? String(r.v || r.vertical) : undefined,
         pincode: r.pincode ? String(r.pincode) : undefined,
         city: r.city ? String(r.city) : undefined,
       }, 20_000);
       ok += 1;
+      if (res.results.length === 0) warmZeroStreak.set(skipKey, (warmZeroStreak.get(skipKey) || 0) + 1);
+      else warmZeroStreak.delete(skipKey);
       log.info(tag, 'Warmed', { query: r.raw_query || r.query, vertical: r.v || r.vertical, results: res.results.length, servedFrom: res.state.servedFrom });
     } catch (e: any) {
       log.warn(tag, 'Warm pass failed (continuing)', { query: r.raw_query || r.query, error: String(e?.message || e).slice(0, 120) });
@@ -388,7 +405,7 @@ async function warmRows(rows: Array<Record<string, any>>, tag: string): Promise<
     // shared-hosting process serving users while the warmer works through its list.
     await new Promise((r) => setImmediate(r));
   }
-  log.info(tag, `Warmer finished: ${ok}/${rows.length} queries warmed`);
+  log.info(tag, `Warmer finished: ${ok}/${rows.length} queries warmed${skipped ? ` (${skipped} skipped: nothing found twice in a row)` : ''}`);
   // Hand the lease back so the next interval (or another worker) can warm.
   await releaseWarmLease();
 }

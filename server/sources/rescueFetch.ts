@@ -126,8 +126,39 @@ export function ownRenderEnvNames(): { account: string | null; token: string | n
   return { account, token, mode: 'none' };
 }
 
+/**
+ * Cloudflare Browser Rendering refuses with a CREDENTIAL error, not a transient one
+ * (runtime log 1 Dec: `Cloudflare Browser Rendering refused the request {"detail":"10000
+ * Authentication error"}` every ~30s, for every vertical, all day). Retrying a wrong key on every
+ * rescue call buys nothing and burns a round-trip in the request path, so the rung goes quiet for
+ * a few hours after an auth refusal and comes back on its own once the key is fixed.
+ */
+let cfDeniedUntil = 0;
+const CF_DENY_MS = 3 * 3600_000;
+
+function cfDenied(): boolean {
+  return Date.now() < cfDeniedUntil;
+}
+
+function denyCfRender(code: number, detail: string): void {
+  // 10000 = authentication error, 10021 = Browser Rendering not enabled on the account.
+  if (code !== 10000 && code !== 10021) return;
+  const first = !cfDenied();
+  cfDeniedUntil = Date.now() + CF_DENY_MS;
+  if (first) {
+    log.warn('Rescue', 'Cloudflare Browser Rendering disabled after a credential refusal', {
+      detail: detail.slice(0, 160),
+      retryInH: CF_DENY_MS / 3600_000,
+    });
+  }
+}
+
 function ownRenderConfigured(): boolean {
-  return ownRenderEnvNames().mode !== 'none';
+  const mode = ownRenderEnvNames().mode;
+  if (mode === 'none') return false;
+  // A self-hosted render service is our own box, not Cloudflare's API: only CF can be denied.
+  if (mode !== 'render-service' && cfDenied()) return false;
+  return true;
 }
 
 async function viaOwn(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
@@ -177,8 +208,12 @@ async function viaOwn(url: string, timeoutMs: number): Promise<{ status: number;
     if (parsed?.success === false) {
       // e.g. 10000 "Authentication error" (wrong key) or 10021 (Browser Rendering not enabled on the account)
       const detail = Array.isArray(parsed?.errors) ? parsed.errors.map((x: any) => `${x?.code ?? ''} ${x?.message ?? ''}`.trim()).join('; ') : '';
-      log.warn('Rescue', 'Cloudflare Browser Rendering refused the request', { detail: detail.slice(0, 200) });
-      return { status: Number(parsed?.errors?.[0]?.code) === 10021 ? 403 : 502, body: detail || raw.slice(0, 300) };
+      const code = Number(parsed?.errors?.[0]?.code);
+      denyCfRender(code, detail);
+      // One line per refusal while the rung is still armed; a denied rung is never called again,
+      // so this cannot turn into the every-30-seconds wall of warnings the runtime log showed.
+      if (!cfDenied()) log.warn('Rescue', 'Cloudflare Browser Rendering refused the request', { detail: detail.slice(0, 200) });
+      return { status: code === 10021 ? 403 : 502, body: detail || raw.slice(0, 300) };
     }
   } catch { /* fall through */ }
   return { status: Number((res as any).status || 0), body: raw };

@@ -7616,8 +7616,25 @@ function ownRenderEnvNames() {
   if (account && gk) return { account, token: CF_GLOBAL_KEY_ENV.find((n) => String(process.env[n] || "").trim()) || null, mode: "cloudflare-global-key" };
   return { account, token, mode: "none" };
 }
+function cfDenied() {
+  return Date.now() < cfDeniedUntil;
+}
+function denyCfRender(code, detail) {
+  if (code !== 1e4 && code !== 10021) return;
+  const first = !cfDenied();
+  cfDeniedUntil = Date.now() + CF_DENY_MS;
+  if (first) {
+    log.warn("Rescue", "Cloudflare Browser Rendering disabled after a credential refusal", {
+      detail: detail.slice(0, 160),
+      retryInH: CF_DENY_MS / 36e5
+    });
+  }
+}
 function ownRenderConfigured() {
-  return ownRenderEnvNames().mode !== "none";
+  const mode = ownRenderEnvNames().mode;
+  if (mode === "none") return false;
+  if (mode !== "render-service" && cfDenied()) return false;
+  return true;
 }
 async function viaOwn(url, timeoutMs) {
   const ownUrl = String(process.env.T1S_RENDER_URL || "").trim();
@@ -7663,8 +7680,10 @@ async function viaOwn(url, timeoutMs) {
     if (typeof html === "string") return { status: 200, body: html };
     if (parsed?.success === false) {
       const detail = Array.isArray(parsed?.errors) ? parsed.errors.map((x) => `${x?.code ?? ""} ${x?.message ?? ""}`.trim()).join("; ") : "";
-      log.warn("Rescue", "Cloudflare Browser Rendering refused the request", { detail: detail.slice(0, 200) });
-      return { status: Number(parsed?.errors?.[0]?.code) === 10021 ? 403 : 502, body: detail || raw.slice(0, 300) };
+      const code = Number(parsed?.errors?.[0]?.code);
+      denyCfRender(code, detail);
+      if (!cfDenied()) log.warn("Rescue", "Cloudflare Browser Rendering refused the request", { detail: detail.slice(0, 200) });
+      return { status: code === 10021 ? 403 : 502, body: detail || raw.slice(0, 300) };
     }
   } catch {
   }
@@ -7809,7 +7828,7 @@ function describeRescue(r) {
 function learnedRescueOrder(host) {
   return rescueOrderFor(host.toLowerCase().replace(/^www\./, ""));
 }
-var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, schemaReady, CANONICAL_LADDER;
+var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, CF_DENY_MS, schemaReady, CANONICAL_LADDER;
 var init_rescueFetch = __esm({
   "server/sources/rescueFetch.ts"() {
     init_curlCffiFetch();
@@ -7822,6 +7841,8 @@ var init_rescueFetch = __esm({
     CF_TOKEN_ENV = ["CF_BROWSER_TOKEN", "CLOUDFLARE_BROWSER_TOKEN", "CF_API_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_TOKEN"];
     CF_GLOBAL_KEY_ENV = ["CLOUDFLARE_API_KEY", "CF_GLOBAL_API_KEY"];
     CF_EMAIL_ENV = ["CLOUDFLARE_EMAIL", "CF_API_EMAIL"];
+    cfDeniedUntil = 0;
+    CF_DENY_MS = 3 * 36e5;
     schemaReady = false;
     CANONICAL_LADDER = CANONICAL;
   }
@@ -39032,9 +39053,43 @@ function enforceRequestedTravelDate(offers, vertical, requested, opts = {}) {
   if (presenceKept) droppedOn["undated_as_presence"] = presenceKept;
   return { kept, dropped: offers.length - kept.length, droppedOn };
 }
+function movieCityNamed(o) {
+  const bag = { ...o?.attributes || {}, ...o?.specs || {} };
+  const direct = [
+    bag["city"],
+    bag["location city"],
+    o?.city,
+    o?.location?.city
+  ].map((v) => String(v ?? "").trim()).filter(Boolean)[0];
+  if (direct) return direct.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const urls = [bag["booking url"], bag["booking_url"], o?.sellerUrl, o?.seller_url].map((v) => String(v ?? "")).filter((u) => /^https?:\/\//.test(u));
+  for (const u of urls) {
+    const m = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/buytickets/i);
+    if (m) return m[1].replace(/-/g, " ").trim();
+  }
+  return "";
+}
 function enforceRequestedCity(offers, vertical, city) {
   const want = String(city || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  if (String(vertical) !== "hotels" || !want) return { kept: offers, dropped: 0, droppedCities: {} };
+  const v = String(vertical);
+  if (!want || v !== "hotels" && v !== "movies" && v !== "movie") return { kept: offers, dropped: 0, droppedCities: {} };
+  if (v === "movies" || v === "movie") {
+    const aliases2 = /* @__PURE__ */ new Set([want]);
+    for (const g of CITY_ALIAS_GROUPS) if (g.some((x) => want === x || want.startsWith(x + " "))) g.forEach((x) => aliases2.add(x));
+    const firstToken2 = want.split(" ")[0];
+    const kept2 = [];
+    const droppedCities2 = {};
+    for (const o of offers) {
+      const named = movieCityNamed(o);
+      const hit = !named || [...aliases2].some((n) => named.includes(n)) || firstToken2.length > 3 && named.includes(firstToken2);
+      if (!hit) {
+        droppedCities2[named] = (droppedCities2[named] || 0) + 1;
+        continue;
+      }
+      kept2.push(o);
+    }
+    return { kept: kept2, dropped: (offers || []).length - kept2.length, droppedCities: droppedCities2 };
+  }
   const aliases = /* @__PURE__ */ new Set([want]);
   for (const g of CITY_ALIAS_GROUPS) if (g.some((x) => want === x || want.startsWith(x + " "))) g.forEach((x) => aliases.add(x));
   const kept = [];
@@ -39049,7 +39104,7 @@ function enforceRequestedCity(offers, vertical, city) {
       src2?.city,
       src2?.location?.city,
       src2?.location?.address
-    ].map((v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()).filter(Boolean).join(" ");
+    ].map((v2) => String(v2 ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()).filter(Boolean).join(" ");
     const hit = [...aliases].some((n) => named.includes(n)) || firstToken.length > 3 && named.includes(firstToken);
     if (named && !hit) {
       droppedCities[named] = (droppedCities[named] || 0) + 1;
@@ -39067,10 +39122,24 @@ function priceOfRow(o) {
   };
   return n(p.effectivePrice) || n(p.mandatoryTotal) || n(p.listPrice) || n(o?.primaryPrice) || n(o?.primary_price) || n(o?.effectivePrice) || n(o?.effective_price) || n(o?.mandatoryTotal) || n(o?.mandatory_total) || n(o?.listPrice) || n(o?.list_price) || n(o?.price) || 0;
 }
+function movieRowHasContent(o) {
+  const bag = { ...o?.attributes || {}, ...o?.specs || {} };
+  const get = (k) => String(bag[k] ?? bag[k.replace(/_/g, " ")] ?? bag[k.replace(/ /g, "_")] ?? "");
+  const shows = get("showtimes");
+  const theatres = get("theatres");
+  const booking = get("booking url") || get("booking_url") || String(o?.sellerUrl || o?.seller_url || "");
+  return shows.length > 2 || theatres.length > 1 || /^(https?:\/\/|\/api\/out)/.test(booking);
+}
 function dropUnpricedRows(offers, vertical) {
   if (NO_PRICE_VERTICALS.includes(String(vertical))) return { kept: offers, dropped: 0 };
-  const kept = (offers || []).filter((o) => priceOfRow(o) > 0);
-  return { kept, dropped: (offers || []).length - kept.length };
+  const all = offers || [];
+  if (MOVIE_VERTICALS.includes(String(vertical))) {
+    const keep = all.filter((o) => priceOfRow(o) > 0 || movieRowHasContent(o));
+    if (!keep.length) return { kept: all, dropped: 0 };
+    return { kept: keep, dropped: all.length - keep.length };
+  }
+  const kept = all.filter((o) => priceOfRow(o) > 0);
+  return { kept, dropped: all.length - kept.length };
 }
 function normalizeShopName(raw) {
   return String(raw ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -39109,7 +39178,7 @@ function reconcileVerifiedSources(rows, sourcesSucceeded) {
   const visible = distinctSellerCount(rows);
   return visible > 0 ? declared.slice(0, Math.min(declared.length, visible)) : [];
 }
-var DATE_ANSWERING_VERTICALS, iso2, DATE_KEYS, CITY_ALIAS_GROUPS, NO_PRICE_VERTICALS, SOURCE_ALIASES;
+var DATE_ANSWERING_VERTICALS, iso2, DATE_KEYS, CITY_ALIAS_GROUPS, NO_PRICE_VERTICALS, MOVIE_VERTICALS, SOURCE_ALIASES;
 var init_travelDateGate = __esm({
   "server/search/travelDateGate.ts"() {
     DATE_ANSWERING_VERTICALS = ["flights", "hotels", "bus"];
@@ -39150,6 +39219,7 @@ var init_travelDateGate = __esm({
       ["ahmedabad", "amdavad"]
     ];
     NO_PRICE_VERTICALS = ["loans", "insurance", "creditcards", "account", "banking"];
+    MOVIE_VERTICALS = ["movies", "movie"];
     SOURCE_ALIASES = {
       emt: "easemytrip",
       easemytrip: "easemytrip",
@@ -51792,22 +51862,31 @@ async function keepWarmDestinations() {
 }
 async function warmRows(rows, tag) {
   let ok3 = 0;
+  let skipped = 0;
   for (const r of rows) {
+    const query = String(r.raw_query || r.query || "");
+    const skipKey = `${query}|${String(r.v || r.vertical || "")}|${String(r.city || "")}`;
+    if ((warmZeroStreak.get(skipKey) || 0) >= WARM_ZERO_SKIP_AT) {
+      skipped += 1;
+      continue;
+    }
     try {
       const res = await runSearchPolled({
-        query: String(r.raw_query || r.query || ""),
+        query,
         vertical: r.v || r.vertical ? String(r.v || r.vertical) : void 0,
         pincode: r.pincode ? String(r.pincode) : void 0,
         city: r.city ? String(r.city) : void 0
       }, 2e4);
       ok3 += 1;
+      if (res.results.length === 0) warmZeroStreak.set(skipKey, (warmZeroStreak.get(skipKey) || 0) + 1);
+      else warmZeroStreak.delete(skipKey);
       log.info(tag, "Warmed", { query: r.raw_query || r.query, vertical: r.v || r.vertical, results: res.results.length, servedFrom: res.state.servedFrom });
     } catch (e2) {
       log.warn(tag, "Warm pass failed (continuing)", { query: r.raw_query || r.query, error: String(e2?.message || e2).slice(0, 120) });
     }
     await new Promise((r2) => setImmediate(r2));
   }
-  log.info(tag, `Warmer finished: ${ok3}/${rows.length} queries warmed`);
+  log.info(tag, `Warmer finished: ${ok3}/${rows.length} queries warmed${skipped ? ` (${skipped} skipped: nothing found twice in a row)` : ""}`);
   await releaseWarmLease();
 }
 async function bootWarm() {
@@ -51890,7 +51969,7 @@ async function main() {
     });
   }, intervalMin * 6e4);
 }
-var SEED_QUERIES, CATALOGUE_QUERIES, FALLBACK_CITIES, catalogueCursor, FINANCE_DAILY_SEEDS, DESTINATION_WARM, destWarmCursor, warmLeaseConn, invokedAsScript;
+var SEED_QUERIES, CATALOGUE_QUERIES, FALLBACK_CITIES, catalogueCursor, FINANCE_DAILY_SEEDS, DESTINATION_WARM, destWarmCursor, warmLeaseConn, warmZeroStreak, WARM_ZERO_SKIP_AT, invokedAsScript;
 var init_warm = __esm({
   "server/cron/warm.ts"() {
     init_db();
@@ -52052,6 +52131,8 @@ var init_warm = __esm({
     ];
     destWarmCursor = 0;
     warmLeaseConn = null;
+    warmZeroStreak = /* @__PURE__ */ new Map();
+    WARM_ZERO_SKIP_AT = 2;
     invokedAsScript = /cron/.test(String(process.argv[1] || ""));
     if (invokedAsScript) {
       main().catch((e2) => {

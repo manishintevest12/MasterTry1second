@@ -268,9 +268,54 @@ const CITY_ALIAS_GROUPS: string[][] = [
   ['mangaluru', 'mangalore'], ['visakhapatnam', 'vizag'], ['varanasi', 'banaras'], ['ahmedabad', 'amdavad'],
 ];
 
+/**
+ * The city a FILM row is actually selling tickets in, or '' when the row names none.
+ *
+ * Owner 1 Dec 2026: an Indore search answered with "Movietime Cinemas, Gaba Chowk, Rudrapur" and
+ * "Wave Cinemas, Rudrapur" — a different state's halls carrying this city's price. BookMyShow puts
+ * the city straight in the booking path (`/movies/IND/indore/buytickets/...`), and every publisher
+ * writes it into the theatre names, so a film row CAN be checked; it simply never was, because the
+ * city gate only ever ran for hotels.
+ */
+function movieCityNamed(o: any): string {
+  const bag: Record<string, any> = { ...(o?.attributes || {}), ...(o?.specs || {}) };
+  const direct = [
+    bag['city'], bag['location city'], o?.city, o?.location?.city,
+  ].map((v) => String(v ?? '').trim()).filter(Boolean)[0];
+  if (direct) return direct.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const urls = [bag['booking url'], bag['booking_url'], o?.sellerUrl, o?.seller_url]
+    .map((v) => String(v ?? '')).filter((u) => /^https?:\/\//.test(u));
+  for (const u of urls) {
+    // https://in.bookmyshow.com/movies/IND/indore/buytickets/ET00452908/20261201
+    const m = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/buytickets/i);
+    if (m) return m[1].replace(/-/g, ' ').trim();
+  }
+  return '';
+}
+
 export function enforceRequestedCity<T>(offers: T[], vertical: string, city: string | undefined): { kept: T[]; dropped: number; droppedCities: Record<string, number> } {
   const want = String(city || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (String(vertical) !== 'hotels' || !want) return { kept: offers, dropped: 0, droppedCities: {} };
+  const v = String(vertical);
+  if (!want || (v !== 'hotels' && v !== 'movies' && v !== 'movie')) return { kept: offers, dropped: 0, droppedCities: {} };
+  if (v === 'movies' || v === 'movie') {
+    // Same rule as hotels: only a row that NAMES another city is dropped. A District row that
+    // names no city is left alone, because dropping the unknown would empty honest film lists.
+    const aliases = new Set<string>([want]);
+    for (const g of CITY_ALIAS_GROUPS) if (g.some((x) => want === x || want.startsWith(x + ' '))) g.forEach((x) => aliases.add(x));
+    const firstToken = want.split(' ')[0];
+    const kept: T[] = [];
+    const droppedCities: Record<string, number> = {};
+    for (const o of offers) {
+      const named = movieCityNamed(o as any);
+      const hit = !named || [...aliases].some((n) => named.includes(n)) || (firstToken.length > 3 && named.includes(firstToken));
+      if (!hit) {
+        droppedCities[named] = (droppedCities[named] || 0) + 1;
+        continue;
+      }
+      kept.push(o);
+    }
+    return { kept, dropped: (offers || []).length - kept.length, droppedCities };
+  }
   // OWNER 27 Nov: the same city is spelled differently by different sellers ("Bangalore" / "Bengaluru",
   // "Gurgaon" / "Gurugram"). Without this, a correct hotel is dropped for being spelled the other way.
   const aliases = new Set<string>([want]);
@@ -332,10 +377,44 @@ export function priceOfRow(o: any): number {
     || n(o?.price) || 0;
 }
 
+const MOVIE_VERTICALS = ['movies', 'movie'];
+
+/**
+ * A FILM IS NOT A PRICE TAG (owner 1 Dec 2026, runtime log: `cached price-less rows withheld
+ * {"vertical":"movies","dropped":13,"kept":0}` and `{"vertical":"movies","dropped":22,"kept":15}`).
+ *
+ * No-Price-No-Card was written for e-commerce presence rows that say "price on site" and carry
+ * nothing else. A movie row is different: it holds the poster, the showtimes, the theatres and a
+ * real booking deeplink, and its fare comes from a separate seat-band lookup that a slow or
+ * briefly gated gateway may not have answered yet. Applying the e-commerce rule to films meant a
+ * single unlucky warm pass wiped the whole movie tab — the answer was not "no cheap films", it was
+ * "13 films withheld", which is exactly what a shopper reads as "details nahi aa rahe".
+ *
+ * So a film row survives when it has EITHER a real fare OR real content to open. Rows that are
+ * nothing but a title still go, and a film list is never replaced by an empty page.
+ */
+function movieRowHasContent(o: any): boolean {
+  const bag: Record<string, any> = { ...(o?.attributes || {}), ...(o?.specs || {}) };
+  const get = (k: string) =>
+    String(bag[k] ?? bag[k.replace(/_/g, ' ')] ?? bag[k.replace(/ /g, '_')] ?? '');
+  const shows = get('showtimes');
+  const theatres = get('theatres');
+  const booking = get('booking url') || get('booking_url') || String(o?.sellerUrl || o?.seller_url || '');
+  return shows.length > 2 || theatres.length > 1 || /^(https?:\/\/|\/api\/out)/.test(booking);
+}
+
 export function dropUnpricedRows<T>(offers: T[], vertical: string): { kept: T[]; dropped: number } {
   if (NO_PRICE_VERTICALS.includes(String(vertical))) return { kept: offers, dropped: 0 };
-  const kept = (offers || []).filter((o) => priceOfRow(o) > 0);
-  return { kept, dropped: (offers || []).length - kept.length };
+  const all = offers || [];
+  if (MOVIE_VERTICALS.includes(String(vertical))) {
+    const keep = all.filter((o) => priceOfRow(o) > 0 || movieRowHasContent(o as any));
+    // Everything unpriced AND empty is still a film list the source published; withholding it
+    // would answer with nothing at all, which is worse than an honest "fare not published here".
+    if (!keep.length) return { kept: all, dropped: 0 };
+    return { kept: keep, dropped: all.length - keep.length };
+  }
+  const kept = all.filter((o) => priceOfRow(o) > 0);
+  return { kept, dropped: all.length - kept.length };
 }
 
 /**
