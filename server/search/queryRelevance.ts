@@ -90,11 +90,21 @@ const SUPPLEMENT_RE = /\b(multivitamin|supplement|capsule|effervescent|ashwagand
 const CHARGING_CASE_RE = /\bcharging case\b/;
 
 /** True when the title is an accessory/supplement of what the query asks for. */
+// OWNER 1 Dec (production log: 'Amul Moti Toned Milk | 90 Days Shelf life' answered with kept: 0 —
+// "Amul Moti Homogenised Toned Milk 450 ml (ESL pouch" was withheld as an ACCESSORY of itself). A packaged
+// grocery good is sold IN a pouch/packet/bag, so the packaging word describes the product, not an add-on. A
+// weight/volume in the title is what marks a packaged good; a 'Pouch for mobile phone' has none and is still
+// treated as the accessory it is.
+const PACKAGED_GOOD_RE = /\b\d+(?:\.\d+)?\s?(?:ml|l|ltr|litre|liter|g|gm|gms|kg|kgs)\b/;
+const PACKAGING_WORD_RE = /\b(pouch|packet|sachet|pack|bag|bottle|jar|tin|can)\b/g;
+
 export function isAccessoryOfQuery(title: string, rawQuery: string): boolean {
   let t = String(title || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
   if (!t.trim()) return false;
   // 'Charging Case' is part of the earbud product itself, not a detachable accessory.
   t = t.replace(CHARGING_CASE_RE, ' ');
+  // Packaging of a packaged good is not an accessory (see PACKAGED_GOOD_RE above).
+  if (PACKAGED_GOOD_RE.test(t)) t = t.replace(PACKAGING_WORD_RE, ' ');
   const q = String(rawQuery || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
   return (ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q)) || (SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q));
 }

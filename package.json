@@ -42,7 +42,7 @@
     "leaflet": "^1.9.4",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
-    "mysql2": "^3.24.5",
+    "mysql2": "^3.26.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tsx": "^4.21.0",
@@ -70,7 +70,7 @@
     "qs@6.16.0": "6.16.1",
     "fast-uri@3.1.8": "3.1.9",
     "body-parser": "1.20.9",
-    "websocket-driver": "0.8.1",
+    "websocket-driver": "0.8.2",
     "websocket-extensions": "0.2.0"
   }
 }
