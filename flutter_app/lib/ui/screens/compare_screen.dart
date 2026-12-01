@@ -64,6 +64,14 @@ class _CompareScreenState extends State<CompareScreen> {
   String _hotelGuests = '2 Adults · 1 Room';
 
   bool _loading = false;
+  /// OWNER 1 Dec 2026 ("agar mai city se dhoondo tho result city ka aaya"): the location the rows
+  /// on screen were fetched for. AppState.setLocation clears the per-vertical cache and the
+  /// `searched` set, but this screen stays mounted while the user changes the chip, so nothing
+  /// re-ran the search: the movie tab kept showing the OLD city's films under the NEW city label
+  /// until the user pressed Search or left the tab. The pair below is what makes a location change
+  /// a new intent on the screen that is already open.
+  String _locCity = '';
+  String _locPincode = '';
   // The old 3-2-1 one-shot loader window (WarpLoader + _loaderDone/_loaderTimer)
   // is fully retired: the SearchProgress panel now owns the whole acquisition.
   Timer? _bgPoll;
@@ -114,6 +122,8 @@ class _CompareScreenState extends State<CompareScreen> {
   void initState() {
     super.initState();
     _meta = verticalById(_state.vertical);
+    _locCity = _state.city;
+    _locPincode = _state.pincode;
     _state.addListener(_onState);
     _seedForm();
     _start();
@@ -203,6 +213,32 @@ class _CompareScreenState extends State<CompareScreen> {
   }
 
   void _onState() {
+    // A new city/pincode is a new intent (owner 1 Dec 2026): re-run THIS vertical's current query
+    // against the new location instead of leaving the previous city's rows on screen. The query in
+    // the box is kept on purpose — "Yeh Prem Mol Liya" must become that film in the new city, and
+    // the server already lets a city typed inside the query win over the chip.
+    if (_state.city != _locCity || _state.pincode != _locPincode) {
+      final oldCity = _locCity.trim();
+      _locCity = _state.city;
+      _locPincode = _state.pincode;
+      // A box that names the OLD city would keep answering the old city, because a city typed
+      // inside the query wins over the chip (server rule). Move the text with the location so the
+      // label and the results can never disagree.
+      if (oldCity.isNotEmpty) {
+        final typed = _effectiveQuery().trim();
+        final re = RegExp(r'\b' + RegExp.escape(oldCity).replaceAll(r'\ ', r'\s+') + r'\b',
+            caseSensitive: false);
+        if (typed.isNotEmpty && re.hasMatch(typed)) {
+          _q.text = typed.replaceAll(re, _state.city);
+        }
+      }
+      _res = null;
+      _shownCacheKey = null;
+      _pendingFlag = false;
+      _state.searched.add(_meta.id);
+      _runSearch(auto: true);
+      return;
+    }
     if (verticalById(_state.vertical).id != _meta.id) {
       _meta = verticalById(_state.vertical);
       _sort = cmp.SortMode.best;
