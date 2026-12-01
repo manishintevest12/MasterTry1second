@@ -195,9 +195,17 @@ export type SmartCartCompare = {
   best?: { seller: string; total: number; itemsCovered: number; itemsMissing: number; missing: string[]; complete: boolean; itemized: { name: string; qty: number; price: number; unitPrice: number; url: string | null }[] };
   savingsVsWorst?: number;
   notFound: string[];
+  /** OWNER 1 Dec: the cheapest way to buy the WHOLE basket, one line per item at whichever store has it cheapest. */
+  mix?: {
+    total: number;
+    stores: string[];
+    covered: number;
+    missing: string[];
+    lines: { name: string; qty: number; seller: string; unitPrice: number; price: number; url: string | null }[];
+  };
   /** ONE sentence answering "Blinkit or Zepto?" — built server-side from the same totals, printed as-is. */
   verdict?: {
-    kind: 'complete' | 'partial' | 'empty';
+    kind: 'complete' | 'mix' | 'partial' | 'empty';
     store: string | null;
     total: number | null;
     nextStore: string | null;

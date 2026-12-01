@@ -24,12 +24,28 @@ export interface StoreTotal {
   itemized: { name: string; qty: number; price: number; unitPrice: number; url: string | null }[];
 }
 
+export interface MixLine {
+  name: string; qty: number; seller: string; unitPrice: number; price: number; url: string | null;
+}
+
+/** OWNER 1 Dec ("pura total kr ke kaha sasta mil raha hai batana chahiye"): the cheapest way to buy the WHOLE
+ *  basket, even when no single store carries every item. One line per item, each at the store that has it
+ *  cheapest, with the full total and the stores involved. Pure arithmetic over the same prices the cards show. */
+export interface BasketMix {
+  total: number;
+  lines: MixLine[];
+  stores: string[];      // distinct stores in the mix, cheapest-first by spend
+  covered: number;       // items with a price
+  missing: string[];     // items nobody priced
+}
+
 export interface BasketComparison {
   items: ItemCompare[];
   stores: StoreTotal[];      // complete stores cheapest-first, then partial
   best?: StoreTotal;         // cheapest FULL basket (undefined when no store has all items)
   savingsVsWorst?: number;   // best complete vs most expensive complete store
   notFound: string[];        // basket items no store returned
+  mix?: BasketMix;           // cheapest per-item split across stores (always present when anything is priced)
 }
 
 /** Unit price of a normalized offer (owner bug 22 Oct: `prices.price` does not
@@ -105,7 +121,13 @@ export function bestUnitPricesPerStore(name: string, offers: StoreOfferIn[]):
   const unitPrices = Array.from(perStore.entries())
     .map(([seller, v]) => ({ seller, price: v.price, title: v.title, url: v.url }))
     .sort((a, b) => a.price - b.price);
-  return { unitPrices, foundTitle: bestKey ? (groups.get(bestKey)![0]?.title || null) : null };
+  // OWNER 1 Dec: a 'Farm Eggs 6' basket line was priced at Rs.1,399 (a 6x6 tray) while every other store had the
+  // 6-pack for tens of rupees, and that one row decided the total. Inside ONE product group a price more than 3x
+  // the cheapest is a different pack/size, not a real price for this item, so it is dropped. The cheapest row is
+  // always kept, and a genuine spread (Rs.30 / 35 / 40) is untouched.
+  const floor = unitPrices[0]?.price || 0;
+  const sane = floor > 0 ? unitPrices.filter((u) => u.price <= floor * 3) : unitPrices;
+  return { unitPrices: sane, foundTitle: bestKey ? (groups.get(bestKey)![0]?.title || null) : null };
 }
 
 /**
@@ -142,12 +164,33 @@ export function computeStoreTotals(items: ItemCompare[]): BasketComparison {
   const partial = stores.filter((s) => !s.complete).sort((a, b) => b.itemsCovered - a.itemsCovered || a.total - b.total);
   const best = complete[0];
   const worst = complete.length > 1 ? complete[complete.length - 1] : undefined;
+
+  // Cheapest way to buy the whole basket, item by item (unitPrices is already cheapest-first).
+  const lines: MixLine[] = [];
+  const missing: string[] = [];
+  for (const it of items) {
+    const q = it.qty > 0 ? it.qty : 1;
+    const cheapest = it.unitPrices[0];
+    if (!cheapest) { missing.push(it.name); continue; }
+    lines.push({ name: it.name, qty: q, seller: cheapest.seller, unitPrice: cheapest.price, price: cheapest.price * q, url: cheapest.url });
+  }
+  const spend = new Map<string, number>();
+  for (const l of lines) spend.set(l.seller, (spend.get(l.seller) || 0) + l.price);
+  const mix: BasketMix = {
+    total: Math.round(lines.reduce((a, l) => a + l.price, 0) * 100) / 100,
+    lines,
+    stores: Array.from(spend.entries()).sort((a, b) => b[1] - a[1]).map(([seller]) => seller),
+    covered: lines.length,
+    missing,
+  };
+
   return {
     items,
     stores: [...complete, ...partial],
     best,
     savingsVsWorst: best && worst ? Math.max(0, Math.round((worst.total - best.total) * 100) / 100) : undefined,
     notFound,
+    mix,
   };
 }
 
@@ -160,11 +203,12 @@ export function computeStoreTotals(items: ItemCompare[]): BasketComparison {
  * Pure + deterministic: every number comes from the comparison, nothing is estimated.
  */
 export interface BasketVerdict {
-  kind: 'complete' | 'partial' | 'empty';
-  /** The store to shop at, or null when no store priced anything. */
+  kind: 'complete' | 'mix' | 'partial' | 'empty';
+  /** The store to shop at when ONE store is cheapest, or the biggest-spend store of the winning split. */
   store: string | null;
+  /** The cheapest FULL total for the basket as added (split or one-stop). */
   total: number | null;
-  /** Runner-up complete store, when a second one carries the whole basket. */
+  /** Runner-up ONE-STOP complete store, when one exists. */
   nextStore: string | null;
   nextTotal: number | null;
   /** Rupees the winner saves on the SAME basket versus the runner-up. */
@@ -174,11 +218,51 @@ export interface BasketVerdict {
 }
 
 const rupees = (n: number) => `\u20B9${Math.round(n).toLocaleString('en-IN')}`;
+const storeList = (names: string[]) => names.length <= 1 ? (names[0] || '') : `${names.slice(0, -1).join(', ')} + ${names[names.length - 1]}`;
 
 export function basketVerdict(c: BasketComparison): BasketVerdict {
   const complete = c.stores.filter((s) => s.complete);          // already cheapest-first
   const best = complete[0];
   const items = c.items.length;
+  const mix = c.mix;
+
+  if (!mix || mix.covered === 0) {
+    return {
+      kind: 'empty', store: null, total: null, nextStore: null, nextTotal: null, savesVsNext: null,
+      headline: 'No store returned a price for this basket right now.',
+      detail: 'Try a shorter product name (\u201catta\u201d instead of \u201cAashirvaad atta 5 kg\u201d) and compare again.',
+    };
+  }
+
+  const mixTotal = mix.total;
+  const whole = mix.covered === items;
+  const splitSaves = best ? Math.round((best.total - mixTotal) * 100) / 100 : 0;
+  // The split wins only when it is meaningfully cheaper than the cheapest one-stop shop.
+  const splitWins = whole && (!best || splitSaves > 0.5);
+
+  if (whole && splitWins) {
+    const single = mix.stores.length === 1 ? mix.stores[0] : null;
+    const perStore = new Map<string, number>();
+    for (const l of mix.lines) perStore.set(l.seller, (perStore.get(l.seller) || 0) + l.price);
+    const breakdown = Array.from(perStore.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([seller, amt]) => `${seller} ${rupees(amt)}`)
+      .join(' + ');
+    return {
+      kind: 'mix',
+      store: single || (best ? null : mix.stores[0] || null),
+      total: mixTotal,
+      nextStore: best ? best.seller : null,
+      nextTotal: best ? best.total : null,
+      savesVsNext: best && splitSaves > 0 ? splitSaves : null,
+      headline: single
+        ? `Cheapest total: ${rupees(mixTotal)} at ${single}`
+        : `Cheapest total: ${rupees(mixTotal)} for all ${items} item${items > 1 ? 's' : ''}`,
+      detail: single
+        ? `Every item is cheapest at ${single} right now.`
+        : `${breakdown}.${best ? ` All at ${best.seller} would be ${rupees(best.total)}${splitSaves > 0 ? ` \u2014 ${rupees(splitSaves)} more` : ''}.` : ''}`,
+    };
+  }
 
   if (best) {
     const next = complete[1] || null;
@@ -199,26 +283,22 @@ export function basketVerdict(c: BasketComparison): BasketVerdict {
     };
   }
 
-  // Nobody carries everything: say who gets closest instead of leaving the shopper to compare cards.
-  const priced = c.stores.filter((s) => s.itemsCovered > 0)
-    .sort((a, b) => b.itemsCovered - a.itemsCovered || a.total - b.total);
-  const closest = priced[0];
-  if (!closest) {
-    return {
-      kind: 'empty', store: null, total: null, nextStore: null, nextTotal: null, savesVsNext: null,
-      headline: 'No store returned a price for this basket right now.',
-      detail: 'Try a shorter product name (\u201catta\u201d instead of \u201cAashirvaad atta 5 kg\u201d) and compare again.',
-    };
-  }
-  const missing = closest.missing.slice(0, 3).join(', ') + (closest.missing.length > 3 ? '\u2026' : '');
+  // Nobody carries everything: still answer with the cheapest way to get the whole basket.
+  const missing = mix.missing.slice(0, 3).join(', ') + (mix.missing.length > 3 ? '\u2026' : '');
+  const perStore = new Map<string, number>();
+  for (const l of mix.lines) perStore.set(l.seller, (perStore.get(l.seller) || 0) + l.price);
+  const breakdown = Array.from(perStore.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([seller, amt]) => `${seller} ${rupees(amt)}`)
+    .join(' + ');
   return {
     kind: 'partial',
-    store: closest.seller,
-    total: closest.total,
+    store: mix.stores[0] || null,
+    total: mixTotal,
     nextStore: null,
     nextTotal: null,
     savesVsNext: null,
-    headline: `No single store has the whole basket. Closest: ${closest.seller} \u2014 ${closest.itemsCovered}/${items} items, ${rupees(closest.total)}`,
-    detail: `Still missing there: ${missing}. The totals below show what each store does and does not carry.`,
+    headline: `Cheapest total so far: ${rupees(mixTotal)} for ${mix.covered}/${items} item${items > 1 ? 's' : ''}`,
+    detail: `${breakdown}. No store priced: ${missing}.`,
   };
 }

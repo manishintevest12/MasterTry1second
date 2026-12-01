@@ -49,6 +49,13 @@ export function gateFeedProductRows<T extends { title?: string }>(
   rows: T[],
   rawQuery: string,
   priceOf: (row: T) => number,
+  /**
+   * OWNER 1 Dec: a grocery query carries pack sizes ("Farm Eggs 6"), but shops sell 6/12/30 packs and the
+   * exact number is a PACK, not a model. Requiring the number dropped every real egg pack and left only
+   * "3D Printed Mystery Eggs Pack of 6" toys, which the Smart Cart then totalled as eggs. Grocery therefore
+   * keeps the accessory + implausible checks and skips the exact-number check.
+   */
+  opts: { enforceNumbers?: boolean } = {},
 ): FeedGateResult<T> {
   const query = String(rawQuery || '').trim();
   if (!rows.length || query.length < 2) return { kept: rows, dropped: [] };
@@ -64,7 +71,7 @@ export function gateFeedProductRows<T extends { title?: string }>(
 
   // Only a query that names a model/size can demand that number in the title: a
   // generic query ("mobile phone", "shoes") must stay a browse search.
-  const wanted = numericTokens(query);
+  const wanted = opts.enforceNumbers === false ? [] : numericTokens(query);
   let afterModel = afterAccessory;
   if (wanted.length) {
     afterModel = [];

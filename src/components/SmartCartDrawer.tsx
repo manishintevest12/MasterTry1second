@@ -143,6 +143,38 @@ export const SmartCartDrawer: React.FC = () => {
                   </p>
                 </div>
               )}
+              {/* OWNER 1 Dec ("pura total kr ke kaha sasta mil raha hai batana chahiye"): the winning TOTAL for the
+                  whole basket, item by item, with the store named on every line — no reading four cards to work it out. */}
+              {result.mix && result.mix.lines.length > 0 && result.verdict?.kind === 'mix' && (
+                <div className="rounded-xl border-2 border-emerald-500 bg-emerald-50 px-3 py-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Trophy className="w-4 h-4 text-emerald-600" />
+                      <span className="text-xs font-black text-emerald-900">
+                        {result.mix.stores.length > 1 ? 'Cheapest split basket' : result.mix.stores[0]}
+                      </span>
+                      <span className="text-[9px] font-black text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">CHEAPEST TOTAL</span>
+                    </div>
+                    <span className="text-sm font-black text-emerald-900 tabular-nums">{rupees(result.mix.total)}</span>
+                  </div>
+                  <div className="mt-2 space-y-1">
+                    {result.mix.lines.map((x) => (
+                      <div key={x.name} className="flex items-center justify-between text-[10px] text-emerald-900">
+                        <span className="truncate max-w-[210px]">{x.qty} × {x.name} <span className="font-black text-emerald-700">· {x.seller}</span></span>
+                        <span className="flex items-center gap-2 font-bold tabular-nums">
+                          {rupees(x.price)}
+                          {x.url && <a href={x.url} target="_blank" rel="noopener noreferrer" className="underline text-emerald-700 cursor-pointer">Open</a>}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {result.best && result.best.total > result.mix.total && (
+                    <p className="text-[10px] font-bold text-emerald-700 mt-1.5">
+                      All at {result.best.seller}: {rupees(result.best.total)} — {rupees(result.best.total - result.mix.total)} more for a single stop.
+                    </p>
+                  )}
+                </div>
+              )}
               <p className="text-[11px] font-black text-slate-500 uppercase tracking-wide">Basket totals by store</p>
               {result.best && (
                 <div className="rounded-xl border-2 border-emerald-500 bg-emerald-50 px-3 py-2.5">
@@ -196,9 +228,9 @@ export const SmartCartDrawer: React.FC = () => {
                   No store returned: {result.notFound.join(', ')} — try a shorter product name.
                 </p>
               )}
-              {!result.best && (
+              {!result.best && result.verdict?.kind !== 'mix' && (
                 <p className="text-[10px] text-amber-700 font-bold">
-                  No single store carries the full basket right now — the partial totals above show what each store is missing.
+                  No store has priced every item yet — the totals above show what each store does and does not carry.
                 </p>
               )}
             </div>

@@ -1828,7 +1828,9 @@ async function finalizeLive(
   // accessories above the real Rs.1,64,900 phone. Live AND catalogue rows now pass
   // the same identity gate, so the same query always resolves to the same product
   // family instead of whatever the fastest source happened to return.
-  if (String(vertical) === 'ecommerce' && (String(input.query || '').trim().length >= 2)) {
+  // OWNER 1 Dec: grocery listings carry the same accessory problem (egg cartons for 'eggs', covers for 'milk'),
+  // so the same identity gate now runs on grocery rows too.
+  if ((String(vertical) === 'ecommerce' || String(vertical) === 'grocery') && (String(input.query || '').trim().length >= 2)) {
     const priceOfRow = (o: any) => Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.listPrice ?? 0) || 0;
     const dept = getEcomDepartment((input as any).browseDepartmentId);
     if (dept) {
@@ -1839,7 +1841,7 @@ async function finalizeLive(
       });
       combined = collapseSellerVariants(combined as any[], priceOfRow) as any;
     } else {
-    const gated = gateFeedProductRows(combined as any[], String(input.query), priceOfRow);
+    const gated = gateFeedProductRows(combined as any[], String(input.query), priceOfRow, { enforceNumbers: String(vertical) !== 'grocery' });
     if (gated.dropped.length) {
       log.info('Search', 'Withheld off-product e-commerce rows', {
         query: String(input.query).slice(0, 60),

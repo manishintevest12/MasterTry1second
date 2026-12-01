@@ -166,6 +166,9 @@ class _SmartCartScreenState extends State<SmartCartScreen> {
                             ),
                           )),
                       if (verdict != null) _verdictCard(verdict),
+                      // OWNER 1 Dec ("pura total kr ke kaha sasta mil raha hai"): the whole-basket total, item by
+                      // item, with the store named on every line.
+                      if ('${verdict?['kind'] ?? ''}' == 'mix') _mixCard(Map<String, dynamic>.from(_result!['mix'] as Map)),
                       if (bestIdx >= 0) _storeCard(stores[bestIdx], true, items.length),
                       ...partial.map((s) => _storeCard(s, false, items.length)),
                       if (_error.isNotEmpty || notFound.isNotEmpty)
@@ -209,10 +212,55 @@ class _SmartCartScreenState extends State<SmartCartScreen> {
     );
   }
 
+  /// Cheapest way to buy the WHOLE basket: one line per item, store named, full total.
+  Widget _mixCard(Map<String, dynamic> mix) {
+    final lines = List<Map<String, dynamic>>.from(
+        (mix['lines'] as List? ?? const []).map((x) => Map<String, dynamic>.from(x as Map)));
+    final total = (mix['total'] as num?)?.toDouble() ?? 0;
+    final stores = List<String>.from((mix['stores'] as List? ?? const []).map((x) => '$x'));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(
+          color: T1SColors.greenBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: T1SColors.green.withValues(alpha: 0.45), width: 1.5),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.emoji_events_rounded, size: 15, color: T1SColors.green),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(stores.length > 1 ? 'Cheapest split basket' : (stores.isNotEmpty ? stores.first : 'Cheapest total'),
+                  style: tx(context, 11.5, w: FontWeight.w900, color: T1SColors.green)),
+            ),
+            Text(_rupees(total), style: tx(context, 12.5, w: FontWeight.w900, color: T1SColors.green, mono: true)),
+          ]),
+          const SizedBox(height: 6),
+          ...lines.map((l) => Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('${l['qty']} x ${l['name']}  \u00B7  ${l['seller']}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tx(context, 10, w: FontWeight.w700, color: T1SColors.green)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(_rupees((l['price'] as num?)?.toDouble() ?? 0),
+                      style: tx(context, 10, w: FontWeight.w900, color: T1SColors.green, mono: true)),
+                ]),
+              )),
+        ]),
+      ),
+    );
+  }
+
   /// The server's one-sentence answer, printed verbatim (headline + detail).
   Widget _verdictCard(Map<String, dynamic> v) {
     final kind = '${v['kind']}';
-    final isBest = kind == 'complete';
+    final isBest = kind == 'complete' || kind == 'mix';
     final isPartial = kind == 'partial';
     final fg = isBest ? T1SColors.green : (isPartial ? T1SColors.amber500 : T1SColors.slate600);
     final bg = isBest ? T1SColors.greenBg : (isPartial ? const Color(0xFFFFFBEB) : T1SColors.slate100);

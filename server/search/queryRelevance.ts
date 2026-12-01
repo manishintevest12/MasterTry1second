@@ -83,7 +83,10 @@ function rowTokens(offer: {
  * accessory/supplement word, the row is NOT the product the user asked for.
  * The 'charging case' phrase is exempt: it is part of TWS earbud products.
  */
-const ACCESSORY_RE = /\b(stand|holder|case|cover|sleeve|skin|strap|band|tempered|protector|mount|armband|charger|charging|adapter|cable|pouch|sticker|guard|bag|backpack|dock|keyboard)\b/;
+// OWNER 1 Dec: 'Farm Eggs 6' answered with egg CARTONS, trays and storage boxes (Rs.299-5,317) instead of eggs,
+// and the Smart Cart totalled Rs.1,399 for six eggs. Containers/dispensers are accessories of the product, so
+// they join the same rule (a query that itself says 'egg tray' still keeps trays).
+const ACCESSORY_RE = /\b(stand|holder|case|cover|sleeve|skin|strap|band|tempered|protector|mount|armband|charger|charging|adapter|cable|pouch|sticker|guard|bag|backpack|dock|keyboard|carton|tray|dispenser|rack|organizer|organiser|storage)\b/;
 // NOTE: prefix match (no closing \b) so plural/mixed forms match too — 'Probiotics'
 // must be caught by 'probiotic' (owner 22 Oct live bug).
 const SUPPLEMENT_RE = /\b(multivitamin|supplement|capsule|effervescent|ashwagandha|probiotic|ayurvedic|vitamin|collagen|creatine|omega|glucosamine|melatonin|arnica|homeopath|magnesium|glutathione|biotin|calcium|whey|protein)/;
@@ -99,12 +102,16 @@ const PACKAGED_GOOD_RE = /\b\d+(?:\.\d+)?\s?(?:ml|l|ltr|litre|liter|g|gm|gms|kg|
 const PACKAGING_WORD_RE = /\b(pouch|packet|sachet|pack|bag|bottle|jar|tin|can)\b/g;
 
 export function isAccessoryOfQuery(title: string, rawQuery: string): boolean {
-  let t = String(title || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  // OWNER 1 Dec: 'Junaki Premium Fresh Farm White Eggs - 30 Eggs (1 Tray)' was withheld as a TRAY, but the tray is
+  // the shop's packaging note, not the product. Parentheticals are stripped BEFORE punctuation so the note can
+  // never decide whether a row is an accessory ('6 Egg Box with Lock | Paper Pulp Moulded Egg Carton' still is).
+  let t = String(title || '').replace(/\([^)]*\)/g, ' ').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
   if (!t.trim()) return false;
   // 'Charging Case' is part of the earbud product itself, not a detachable accessory.
   t = t.replace(CHARGING_CASE_RE, ' ');
   // Packaging of a packaged good is not an accessory (see PACKAGED_GOOD_RE above).
   if (PACKAGED_GOOD_RE.test(t)) t = t.replace(PACKAGING_WORD_RE, ' ');
+
   const q = String(rawQuery || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
   return (ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q)) || (SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q));
 }
