@@ -1535,6 +1535,21 @@ class GroupCard extends StatelessWidget {
                           _ChipSpecs(it: it, vertical: vertical),
                         ],
                       ),
+                      // MOVIE EXTRAS (owner 1 Dec 2026: "movie flutter app mai ye sb detail ni aa
+                      // raha"). The web card has carried trailer / IMDb / critics / "N shows today" /
+                      // the real theatre line since 22 Oct; the app card had only the price and the
+                      // venue line, so the same search looked like a thinner product on the phone.
+                      if (it.isMovie)
+                        _MovieExtras(
+                          it: it,
+                          onOpen: (url) => _openRedirect(
+                            context,
+                            sellerName: 'YouTube',
+                            title: it.title,
+                            goUrl: url,
+                            vertical: it.vertical,
+                          ),
+                        ),
                       if (it.isMovie)
                         _MovieShowtimes(
                           raw: it.spec('showtimes'),
@@ -1875,7 +1890,20 @@ class _MovieShowtimes extends StatelessWidget {
     } catch (_) {
       return const SizedBox.shrink();
     }
-    if (shows.isEmpty) return const SizedBox.shrink();
+    // A hall table can still be published when no individual show is printed (the server's
+    // theatre rows are aggregated from the same feed), so an empty show list must not take the
+    // table down with it — that is exactly how the card looked "detail-less" on the phone.
+    if (shows.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: _MovieTheatreTable(
+          raw: theatreRowsRaw,
+          shows: shows,
+          linkFor: (sh) => _linkFor(sh, null),
+          onOpenSeats: onOpenSeats,
+        ),
+      );
+    }
     // Owner 24 Oct EVENING revert (reference screenshot 3:44 AM): the card that
     // shipped BEFORE the grouped-by-theatre experiment — flat per-show rows:
     // [red time pill] theatre text [tier price boxes]. Both aliases
@@ -1986,6 +2014,136 @@ class _MovieShowtimes extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// MOVIE EXTRAS — trailer / IMDb / critics / "N shows today" / the real theatre line.
+///
+/// Byte-for-byte parity with the web card (src/components/ComparisonCard.tsx, "Movie extras"),
+/// same spec keys and same order, so the phone can never show less than the site for the same
+/// search. Every chip renders ONLY when the source published that value: no rating is invented,
+/// no show count is guessed, and the trailer opens through the tracked redirect like any other exit.
+class _MovieExtras extends StatelessWidget {
+  final CompareItem it;
+  final void Function(String url) onOpen;
+  const _MovieExtras({required this.it, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final trailer = it.spec('trailer url', 'trailer_url');
+    final imdb = it.spec('imdb rating', 'imdb_rating');
+    final critic = it.spec('critic rating', 'critic_rating');
+    final shows = it.spec('shows today', 'shows_today');
+    final all = it
+        .spec('theatres')
+        .split('|')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final criticHead = critic.isEmpty ? '' : critic.split('|').first.trim();
+    if (trailer.isEmpty && imdb.isEmpty && criticHead.isEmpty && shows.isEmpty && all.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              if (trailer.startsWith('http'))
+                _ExtraChip(
+                  icon: Icons.play_arrow_rounded,
+                  label: 'Watch Trailer',
+                  bg: T1SColors.red,
+                  fg: Colors.white,
+                  onTap: () => onOpen(trailer),
+                ),
+              if (imdb.isNotEmpty)
+                _ExtraChip(
+                  icon: Icons.star_rounded,
+                  label: 'IMDb ${imdb.split(' ').first}',
+                  bg: const Color(0xFFFFFBEB),
+                  fg: const Color(0xFF78350F),
+                ),
+              if (criticHead.isNotEmpty)
+                _ExtraChip(
+                  icon: Icons.thumb_up_alt_rounded,
+                  label: 'Critics ${criticHead.split(' (')[0]}',
+                  bg: T1SColors.slate50,
+                  fg: T1SColors.slate600,
+                ),
+              if (shows.isNotEmpty)
+                _ExtraChip(
+                  icon: Icons.schedule_rounded,
+                  label: '$shows shows today',
+                  bg: T1SColors.slate50,
+                  fg: T1SColors.slate600,
+                ),
+            ],
+          ),
+          if (all.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                children: [
+                  const Icon(Icons.place_rounded, size: 10, color: T1SColors.red),
+                  const SizedBox(width: 3),
+                  Expanded(
+                    child: Text(
+                      all.take(3).join(' · ') + (all.length > 3 ? ' and more' : ''),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tx(context, 8.5, color: muted(context)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One small labelled chip. Tappable only when a handler is given, so a trailer is a real exit
+/// and a rating is plain text.
+class _ExtraChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color bg;
+  final Color fg;
+  final VoidCallback? onTap;
+  const _ExtraChip({
+    required this.icon,
+    required this.label,
+    required this.bg,
+    required this.fg,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: onTap != null ? bg : border(context)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 10, color: fg),
+          const SizedBox(width: 2),
+          Text(label, style: tx(context, 8, w: FontWeight.w800, color: fg)),
+        ],
+      ),
+    );
+    if (onTap == null) return body;
+    return InkWell(borderRadius: BorderRadius.circular(5), onTap: onTap, child: body);
   }
 }
 

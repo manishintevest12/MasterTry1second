@@ -103,7 +103,9 @@ interface ComparisonCardProps {
 function MovieShowtimes({ raw, linksRaw, cheapestRaw, theatreRowsRaw, groupBestPrice, groupBestSeller }: { raw: unknown; linksRaw?: unknown; cheapestRaw?: unknown; theatreRowsRaw?: unknown; groupBestPrice?: number; groupBestSeller?: string }) {
   let shows: any[] = [];
   try { const v = JSON.parse(String(raw || '[]')); if (Array.isArray(v)) shows = v; } catch { return null; }
-  if (!shows.length) return null;
+  // A hall table can be published without a printed show list (both come from the same live
+  // feed), so an empty show list must not take the table down with it.
+  if (!shows.length) return theatreRowsRaw ? <MovieTheatreTable raw={theatreRowsRaw} /> : null;
   // Owner 28 Oct: each show links to ITS OWN seat map (sid/cid/mid/fid built server-side), so
   // the user books the cinema whose price they just read instead of hunting through a list.
   let links: Array<{ theatre?: string; time?: string; url?: string }> = [];
