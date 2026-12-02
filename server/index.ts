@@ -30,6 +30,7 @@ function agentLinkHeaderCached(): string {
   return agentLinkHeaderCache;
 }
 
+import { trafficTruth } from './growth/trafficTruth';
 import { securityHeaders, apiRateLimit, securityTxt } from './security/security';
 import { responseWall } from './httpServer';
 
@@ -41,6 +42,10 @@ export async function createApp(): Promise<express.Express> {
   // OWNER 21 Nov: nothing may hang. Mounted first so it also covers static files and any route added later.
   app.use(responseWall);
   app.use(securityHeaders);
+  // OWNER 2 Dec ("why visitor is more in united nation, when India is our priority"): the host's dashboard counts
+  // crawlers as visitors. These counters separate real people from search/AI/SEO/monitor traffic and record the
+  // edge's country header, so India-vs-US is answered from our own numbers.
+  app.use(trafficTruth);
   app.get('/.well-known/security.txt', (_req: any, res: any) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=86400');

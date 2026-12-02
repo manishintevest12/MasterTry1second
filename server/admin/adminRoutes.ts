@@ -1422,6 +1422,16 @@ adminRouter.get('/affiliate/conversions', async (_req, res) => {
 });
 
 // Real traffic: every number comes from the searches / affiliate_clicks MySQL tables.
+// OWNER 2 Dec: India vs the rest, humans vs crawlers, counted by this server (see growth/trafficTruth.ts).
+adminRouter.get('/traffic/geo', async (req, res) => {
+  try {
+    const { trafficSnapshot } = await import('../growth/trafficTruth');
+    res.json({ success: true, ...trafficSnapshot(Math.max(1, Math.min(Number(req.query.days) || 1, 14))) });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: e?.message || 'Traffic counters unavailable' });
+  }
+});
+
 adminRouter.get('/traffic/real', async (req, res) => {
   try {
     const store = getStore() as any;

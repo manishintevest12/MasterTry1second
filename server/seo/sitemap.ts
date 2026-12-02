@@ -19,6 +19,35 @@ export function robotsText(): string {
     // OWNER 10 Nov: "saare ai v humere site k bata paye" - name the crawlers instead of trusting a wildcard,
     // so every major assistant has an explicit allowance to read the site for answers (ai-input=yes) while
     // training stays declined by the Content-Signal below.
+
+    // OWNER 2 Dec ("why visitor is more in united nation"): these SEO audit crawlers run from US data centres,
+    // fetch thousands of pages and never send a shopper. They were most of the "United States" traffic while
+    // contributing nothing to rankings (Google and Bing do not use their index). Disallowed explicitly, and the
+    // real search engines plus the AI crawlers above stay allowed.
+    'User-agent: SemrushBot',
+    'Disallow: /',
+    '',
+    'User-agent: AhrefsBot',
+    'Disallow: /',
+    '',
+    'User-agent: MJ12bot',
+    'Disallow: /',
+    '',
+    'User-agent: DotBot',
+    'Disallow: /',
+    '',
+    'User-agent: DataForSeoBot',
+    'Disallow: /',
+    '',
+    'User-agent: BLEXBot',
+    'Disallow: /',
+    '',
+    'User-agent: Screaming Frog SEO Spider',
+    'Disallow: /',
+    '',
+    'User-agent: serpstatbot',
+    'Disallow: /',
+    '',
     'User-agent: GPTBot',
     'Allow: /',
     '',
