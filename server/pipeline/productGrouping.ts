@@ -88,8 +88,31 @@ export function sameProduct(a: ProductSig, b: ProductSig): boolean {
  * site as a seller (cheapest first when ticket prices are known, otherwise listing order).
  * Key = normalized title ("Drishyam: The Conclusion" == "Drishyam The Conclusion") + city.
  */
+/**
+ * OWNER 2 Dec 2026: Cinepolis lists a film once per FORMAT ("YEH PREM MOL LIYA" and
+ * "YEH PREM MOL LIYA (2D-ATMOS)"), and the fixed word list below did not cover "ATMOS", so the
+ * same film arrived as two cards. A parenthesised group is now dropped when EVERY word in it is a
+ * format/language descriptor — a real subtitle like "(Part 2)" keeps its own card, because "part"
+ * is not a descriptor word.
+ */
+const FORMAT_WORDS = new Set([
+  '2d', '3d', '4dx', 'mx4d', 'imax', 'atmos', 'dolby', 'dts', 'dtsx', 'epiq', 'ice', 'pxl', 'luxe',
+  'gold', 'screen', 'x', 'screenx', 'ms', 'infinity', 'vision', 'laser', '4k', '2k', 'hdr',
+  'hindi', 'english', 'tamil', 'telugu', 'malayalam', 'kannada', 'bengali', 'marathi', 'punjabi',
+  'gujarati', 'bhojpuri', 'eng', 'hin', 'tam', 'tel', 'mal', 'kan', 'ben', 'mar', 'pun', 'guj',
+  'ua', 'u', 'a', 's', 'and', 'with', 'in',
+]);
+
+function stripFormatGroups(lowered: string): string {
+  return lowered.replace(/\(([^)]*)\)/g, (whole, inner: string) => {
+    const words = String(inner || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (!words.length) return whole;
+    return words.every((w) => FORMAT_WORDS.has(w)) ? ' ' : whole;
+  });
+}
+
 export function movieKey(title: string, city?: string): string | null {
-  const t = String(title || '').toLowerCase()
+  const t = stripFormatGroups(String(title || '').toLowerCase())
     .replace(/\((?:hindi|english|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|gujarati|imax|3d|2d|4dx|dolby[^)]*|u\/?a?|a|s)\)/g, ' ')
     .replace(/\b(hindi|english|tamil|telugu|malayalam|kannada|3d|2d|imax|4dx)\b/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')

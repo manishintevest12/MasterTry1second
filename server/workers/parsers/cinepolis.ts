@@ -22,10 +22,26 @@
 import type { RawSourceItem, SourceConfig } from '../../types';
 import { newRawItem } from '../../sources/contract';
 import { matchesQuery } from './bookmyshow';
+import { cityVariants, slugOf } from '../../common/cityAlias';
 
 export const CINEPOLIS_BASE = 'https://cinepolisindia.com';
 export const CINEPOLIS_MOVIE_LIST_URL = `${CINEPOLIS_BASE}/movie-list/undefined`;
-export const CINEPOLIS_API_BASE = 'https://api_new.cinepolisindia.com/api';
+
+/**
+ * OWNER 2 Dec 2026: the offer used to deeplink to `/movie-list/undefined` — the route's own
+ * placeholder, which opens the chain's list with NO city selected. The site's route takes the city
+ * slug (`/movie-list/mumbai`, HTTP 200 verified), so the link now lands on the user's own city.
+ */
+export function cinepolisMovieListUrl(city: string | undefined): string {
+  const slug = slugOf(String(city || ''));
+  return slug ? `${CINEPOLIS_BASE}/movie-list/${slug}` : CINEPOLIS_MOVIE_LIST_URL;
+}
+// OWNER 2 Dec 2026 ("Cinepolis ... fix kro"): the guest API host this parser was built on
+// (api_new.cinepolisindia.com) is DNS-DEAD, so every city fell through to the SSR page, which
+// carries coming-soon titles only. The live host is api.cinepolisindia.com (verified 2 Dec 2026:
+// /api/movies/cities?all=all -> 43 cities, /api/movies/now-playing/?city_id=15 -> 17 Mumbai rows
+// with real sessions). Same paths, same guest headers, no auth.
+export const CINEPOLIS_API_BASE = 'https://api.cinepolisindia.com/api';
 
 /** Guest JSON API headers the Next.js client itself sends (live-verified 23 Oct). */
 export const CINEPOLIS_API_HEADERS: Record<string, string> = {
@@ -58,8 +74,17 @@ export function cinepolisCityIdFor(map: Map<string, number>, city: string | unde
   const c = normName(String(city || ''));
   if (!c) return null;
   if (map.has(c)) return map.get(c)!;
-  // tolerate suffixes like "new mumbai" -> "mumbai" handled below via contains match
-  for (const [name, id] of map) if (name.includes(c) || c.includes(name)) return id;
+  // Alias spellings only (bengaluru = bangalore, cochin = kochi ...), then a WHOLE-WORD suffix
+  // match ("new mumbai" -> "mumbai"). A loose substring match used to hand back a different
+  // city's shows, which is worse than an honest "not served here".
+  for (const variant of cityVariants(String(city || ''))) {
+    if (variant && map.has(variant)) return map.get(variant)!;
+  }
+  const words = c.split(' ').filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    const tail = words.slice(i).join(' ');
+    if (map.has(tail)) return map.get(tail)!;
+  }
   return null;
 }
 
@@ -162,7 +187,9 @@ export function parseCinepolisMovies(
   data: CinepolisPageData,
   source: SourceConfig,
   queryTerm: string,
+  city?: string,
 ): RawSourceItem[] {
+  const listUrl = cinepolisMovieListUrl(city);
   const out: RawSourceItem[] = [];
   const groups: Array<{ movies: CinepolisMovie[]; availability: string; note: string }> = [
     { movies: data.nowPlaying, availability: 'now_showing', note: 'Now-showing discovery from Cinepolis India; ticket price appears in the seat-selection flow' },
@@ -195,11 +222,11 @@ export function parseCinepolisMovies(
       out.push(newRawItem(source, {
         title: display,
         seller: 'Cinepolis India',
-        sellerUrl: CINEPOLIS_MOVIE_LIST_URL, // the site's own SSR-verified movie-list entry
+        sellerUrl: listUrl, // the site's own movie-list route for THIS city
         currency: 'INR',
         attributes: attrs,
         evidence: {
-          sourceUrl: CINEPOLIS_MOVIE_LIST_URL,
+          sourceUrl: listUrl,
           sourceReference: mv.movie_id ? String(mv.movie_id) : '',
           extractedFields: ['title', 'language', 'genres', 'duration', 'release_date', 'trailer', 'image'],
         },

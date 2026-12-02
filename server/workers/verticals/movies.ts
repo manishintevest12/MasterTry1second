@@ -8,6 +8,11 @@ import { registerVerticalWorker, type VerticalWorker } from '../verticalWorker';
 import { AcquisitionError } from '../../common/httpClient';
 import { getOverride, dynamicScannerEngine } from '../../acquisition/selfHeal';
 import { cffiFetch } from '../../common/curlCffiFetch';
+import {
+  PVR_API, PVR_HEADERS, pvrCityFor, pvrFilmInListing, mergePvrFilms, pvrOffer,
+  parsePvrCities as parsePvrCitiesJson, parsePvrCinemas as parsePvrCinemasJson,
+  type PvrCity, type PvrCinema,
+} from '../parsers/pvrinox';
 import {cityFromMovieQuery,  resolveBmsRegion, bmsDiscoverUrl, bmsDiscoverHeaders, parseMovieCards, normCity, extractMovieQuery, matchesQuery, effectiveMovieQuery , istTodayISO, bmsBuyTicketsUrl } from '../parsers/bookmyshow';
 import { ticketnewCityKeys, parseTicketNewMoviesPage, parseTicketNewMovies, TICKETNEW_BASE } from '../parsers/ticketnew';
 import {
@@ -505,17 +510,30 @@ export const moviesWorker: VerticalWorker = {
         // (live-verified). Falls back to the SSR scrape (coming-soon only) when
         // the API or the city lookup comes up empty — never invents movies.
         let data: { nowPlaying: any[]; comingSoon: any[] } | null = null;
+        // The chain's own city list is the authority on where it has cinemas (owner 2 Dec 2026).
+        // A city it does not list has NO Cinepolis screen, so the honest answer is "not here" —
+        // not a generic empty and not a coming-soon page from another city.
+        let cityId: number | null = null;
+        let cityListRead = false;
         try {
           const citiesRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/cities?all=all`, { timeoutMs: 15_000, impersonate: 'chrome', headers: CINEPOLIS_API_HEADERS });
           if (citiesRes.status === 200) {
             const ids = parseCinepolisCities(JSON.parse(citiesRes.body || '{}'));
-            const cityId = cinepolisCityIdFor(ids, city);
-            if (cityId) {
-              const npRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/now-playing/?city_id=${cityId}`, { timeoutMs: 20_000, impersonate: 'chrome', headers: { ...CINEPOLIS_API_HEADERS, city_id: String(cityId) } });
-              if (npRes.status === 200) {
-                const rows = JSON.parse(npRes.body || '{}')?.data || [];
-                if (Array.isArray(rows) && rows.length) data = splitNowPlaying(rows);
-              }
+            if (ids.size) {
+              cityListRead = true;
+              cityId = cinepolisCityIdFor(ids, city);
+            }
+          }
+        } catch { /* API hiccup -> SSR fallback below */ }
+        if (cityListRead && !cityId) {
+          throw new AcquisitionError('NOT_FOUND', `Cinepolis India has no cinema in "${city}" (its own city list does not include it)`);
+        }
+        try {
+          if (cityId) {
+            const npRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/now-playing/?city_id=${cityId}`, { timeoutMs: 20_000, impersonate: 'chrome', headers: { ...CINEPOLIS_API_HEADERS, city_id: String(cityId) } });
+            if (npRes.status === 200) {
+              const rows = JSON.parse(npRes.body || '{}')?.data || [];
+              if (Array.isArray(rows) && rows.length) data = splitNowPlaying(rows);
             }
           }
         } catch { /* API hiccup -> SSR fallback below */ }
@@ -531,7 +549,7 @@ export const moviesWorker: VerticalWorker = {
         if (!data || (data.nowPlaying.length === 0 && data.comingSoon.length === 0)) {
           throw new AcquisitionError('EMPTY_RESPONSE', 'Cinepolis page carried no parseable movies');
         }
-        const offers = parseCinepolisMovies(data, ctx.source, queryTerm);
+        const offers = parseCinepolisMovies(data, ctx.source, queryTerm, city);
         // REAL seat prices: the District/TicketNew gw mesh exposes city-level
         // area prices for the same movie (seller-agnostic). Same enrichment the
         // TicketNew worker applies; honest no-price when the mesh has no match.
@@ -544,17 +562,32 @@ export const moviesWorker: VerticalWorker = {
       },
     },
     {
-      // PVR INOX (mandatory source): pvrinox.com + inoxmovies.com edge-gate datacenter IPs
-      // (403 on every path); pvrx.io / m.inoxmovies.com / api.inoxmovies.com are DNS-dead.
-      // Registered so every movie search attempts it live and reports honestly; if the
-      // gate ever lifts, the HTML parsing work can begin on the returned page.
+      // PVR INOX (mandatory source, owner 2 Dec 2026: "pvr ... fix kro"). This used to be a bare
+      // probe: the chain's site edge-gates datacenter IPs, so it only reported "gate open, parsing
+      // pending" and contributed nothing. The site's data routes are PUBLIC JSON (no cookies, no
+      // token): city list -> cinema list -> per-cinema movie listing, and the listing's show rows
+      // carry the hall's real seat-class fares plus a bookingId. All of it is read live here and
+      // the card opens PVR INOX's own showtime page for the film (see parsers/pvrinox.ts).
       sourceId: 'w_movies_pvrinox',
-      name: 'Movies worker: PVR INOX (probe)',
+      name: 'Movies worker: PVR INOX own site (public city/cinema/showtime JSON, live seat fares)',
       priority: 8,
-      run: async () => {
-        const r = await cffiFetch('https://www.pvrinox.com/', { impersonate: 'chrome', timeoutMs: 12_000, headers: { Accept: 'text/html', 'Accept-Language': 'en-IN,en;q=0.9' } });
-        if (r.status === 200) throw new AcquisitionError('ACCESS_CHALLENGE', `PVR INOX gate unexpectedly open (HTTP 200) — parsing work needed, see docs/LIVE-ENDPOINTS.md`);
-        throw new AcquisitionError('ACCESS_CHALLENGE', `PVR INOX movies is edge-gated (HTTP ${r.status} on pvrinox.com; inoxmovies.com same gate, pvrx.io and m./api. hosts DNS-dead) — showtimes and seat prices are available only on the PVR INOX app.`);
+      maxPerMinute: 8,
+      timeoutMs: 45_000,
+      run: async (ctx) => {
+        const entity = String(ctx.query.entityName || '').trim();
+        const city = (await cityFromMovieQuery(String(ctx.query.rawQuery || ''), ctx.query.location?.city, fetchJsonNode)) || '';
+        if (!city) throw new AcquisitionError('EMPTY_RESPONSE', 'PVR INOX needs a city: this query names none, so no showtime can be priced');
+        const queryTerm = entity ? effectiveMovieQuery(extractMovieQuery(entity, (normCity(city)).split(' ').filter(Boolean))) : '';
+        if (!queryTerm) return []; // a city-only browse has no single film to price
+        const pvrCity = pvrCityFor(await pvrCities(), city);
+        if (!pvrCity) {
+          // PVR INOX's own city list is the authority: a city it does not list has no PVR INOX
+          // cinema, so an empty answer here is the truth, not a failure.
+          return [];
+        }
+        const film = await pvrFilmForCity(pvrCity, queryTerm);
+        if (!film) return [];
+        return [pvrOffer(film, ctx.source, pvrCity.cityName)];
       },
     },
 
@@ -635,6 +668,87 @@ export const moviesWorker: VerticalWorker = {
   ],
 };
 registerVerticalWorker(moviesWorker);
+
+// ── PVR INOX (own site) ───────────────────────────────────────────────────────────────────────
+// Three public JSON calls stand between a query and a real PVR INOX fare: the chain's city list
+// (rarely changes), its cinemas for that city (rarely changes), and one movie listing per cinema
+// (changes all day). Each layer is cached for exactly that reason, so a warm search costs one
+// listing round per cinema instead of four calls.
+const PVR_CITY_TTL_MS = 6 * 60 * 60 * 1000;
+const PVR_CINEMA_TTL_MS = 10 * 60 * 1000;
+const PVR_FILM_TTL_MS = 90 * 1000;
+/** How many cinemas a single search may read: the nearest ones, so a 20-cinema city still answers. */
+const PVR_MAX_CINEMAS = 10;
+const PVR_FETCH_BUDGET_MS = 9_000;
+
+let pvrCityCache: { at: number; cities: PvrCity[] } | null = null;
+const pvrCinemaCache = new Map<string, { at: number; cinemas: PvrCinema[] }>();
+const pvrFilmCache = new Map<string, { at: number; film: Awaited<ReturnType<typeof mergePvrFilms>> }>();
+
+async function pvrJson(url: string): Promise<any> {
+  const r = await cffiFetch(url, { impersonate: 'chrome', timeoutMs: 15_000, headers: PVR_HEADERS });
+  if (r.status === 403 || r.status === 429) {
+    throw new AcquisitionError(r.status === 403 ? 'FORBIDDEN' : 'RATE_LIMITED', `PVR INOX refused the request: HTTP ${r.status}`, r.status);
+  }
+  if (r.status !== 200) throw new AcquisitionError('SERVER_ERROR', `PVR INOX ${url.replace(/\?.*$/, '')} -> HTTP ${r.status}`, r.status);
+  try {
+    return JSON.parse(r.body || '{}');
+  } catch {
+    throw new AcquisitionError('EMPTY_RESPONSE', `PVR INOX ${url.replace(/\?.*$/, '')} answered with no JSON`);
+  }
+}
+
+/** The chain's own city list (with each city's centre, which the cinema call requires). */
+async function pvrCities(): Promise<PvrCity[]> {
+  const now = Date.now();
+  if (pvrCityCache && now - pvrCityCache.at < PVR_CITY_TTL_MS) return pvrCityCache.cities;
+  const cities = parsePvrCitiesJson(await pvrJson(PVR_API.cities));
+  if (cities.length) pvrCityCache = { at: now, cities };
+  return cities;
+}
+
+async function pvrCinemasFor(city: PvrCity): Promise<PvrCinema[]> {
+  const key = String(city.cityId);
+  const now = Date.now();
+  const hit = pvrCinemaCache.get(key);
+  if (hit && now - hit.at < PVR_CINEMA_TTL_MS) return hit.cinemas;
+  const lat = city.latitude ?? 0;
+  const long = city.longitude ?? 0;
+  const json = await pvrJson(
+    `${PVR_API.cinemas}?cityId=${city.cityId}&city=${city.cityId}&lat=${lat}&long=${long}&listingType=LIST_VIEW`,
+  );
+  const cinemas = parsePvrCinemasJson(json);
+  if (cinemas.length) pvrCinemaCache.set(key, { at: now, cinemas });
+  return cinemas;
+}
+
+/** The searched film across the city's nearest PVR INOX cinemas, with every priced show. */
+async function pvrFilmForCity(city: PvrCity, queryTerm: string) {
+  const key = `${city.cityId}|${queryTerm.toLowerCase()}`;
+  const now = Date.now();
+  const hit = pvrFilmCache.get(key);
+  if (hit && now - hit.at < PVR_FILM_TTL_MS) return hit.film;
+  const cinemas = (await pvrCinemasFor(city)).slice(0, PVR_MAX_CINEMAS);
+  if (!cinemas.length) return null;
+  const match = (title: string) => matchesQuery(title, queryTerm);
+  const deadline = now + PVR_FETCH_BUDGET_MS;
+  const settled = await Promise.all(
+    cinemas.map(async (cinema) => {
+      if (Date.now() > deadline) return null;
+      try {
+        const json = await pvrJson(`${PVR_API.listing}?city=${city.cityId}&cinemaId=${cinema.theatreId}`);
+        const film = pvrFilmInListing(json, cinema, match);
+        return film ? { cinema, film } : null;
+      } catch {
+        return null; // one cinema never fails the source
+      }
+    }),
+  );
+  const film = mergePvrFilms(settled.filter(Boolean) as any);
+  pvrFilmCache.set(key, { at: Date.now(), film });
+  if (pvrFilmCache.size > 200) pvrFilmCache.delete(pvrFilmCache.keys().next().value as string);
+  return film;
+}
 
 /** Warm the seat-price cache for India's biggest cities at boot (staggered, never blocking).
  * Owner rule: a first-ever movie search must not be the request that discovers prices. */

@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCinepolisPage, parseCinepolisMovies, cinepolisDisplayTitle } from '../server/workers/parsers/cinepolis';
+import {
+  parseCinepolisPage, parseCinepolisMovies, cinepolisDisplayTitle,
+  CINEPOLIS_API_BASE, cinepolisCityIdFor, cinepolisMovieListUrl, CINEPOLIS_MOVIE_LIST_URL,
+} from '../server/workers/parsers/cinepolis';
 
 const source: any = { id: 'w_movies_cinepolis', method: 'direct_http', vertical: 'movies' };
 
@@ -93,4 +96,34 @@ test('cinepolis now-playing: rows normalize and split by flag/release date', asy
   const enrichedAttrs = nowPlaying[0] as any;
   assert.ok(String(enrichedAttrs.movie_image_url_1).includes('api_new.cinepolisindia.com'), 'image URL carried');
   assert.equal(splitNowPlaying([], today).nowPlaying.length, 0, 'empty list stays empty');
+});
+
+// OWNER 2 Dec 2026 ("Cinepolis ... fix kro"): the guest API host this parser was built on
+// (api_new.cinepolisindia.com) is DNS-dead, so every city silently fell through to the SSR page
+// (coming-soon only). The live host is api.cinepolisindia.com — same paths, same guest headers.
+test('cinepolis: the API host is the one that answers today, not the dead api_new subdomain', () => {
+  assert.equal(CINEPOLIS_API_BASE, 'https://api.cinepolisindia.com/api');
+  assert.ok(!CINEPOLIS_API_BASE.includes('api_new'), 'api_new.cinepolisindia.com is DNS-dead');
+});
+
+test('cinepolis: a city it does not serve resolves to nothing instead of another city', () => {
+  const map = new Map<string, number>([['mumbai', 15], ['bengaluru', 17], ['navi mumbai', 51]]);
+  assert.equal(cinepolisCityIdFor(map, 'Mumbai'), 15);
+  assert.equal(cinepolisCityIdFor(map, 'Bangalore'), 17); // alias, not a substring guess
+  assert.equal(cinepolisCityIdFor(map, 'Navi Mumbai'), 51); // whole-word suffix match
+  assert.equal(cinepolisCityIdFor(map, 'Indore'), null); // Cinepolis has no Indore cinema
+});
+
+test('cinepolis: the offer opens the chain movie list for the user own city', () => {
+  assert.equal(cinepolisMovieListUrl('Mumbai'), 'https://cinepolisindia.com/movie-list/mumbai');
+  assert.equal(cinepolisMovieListUrl('Navi Mumbai'), 'https://cinepolisindia.com/movie-list/navi-mumbai');
+  assert.equal(cinepolisMovieListUrl(''), CINEPOLIS_MOVIE_LIST_URL);
+  const offer = parseCinepolisMovies(
+    { nowPlaying: [{ Title: 'Yeh Prem Mol Liya', movie_id: 'HO1', movie_lang: 'Hindi' } as any], comingSoon: [] },
+    { id: 'w_movies_cinepolis', name: 'Cinepolis India', domain: 'cinepolisindia.com', baseUrl: 'https://cinepolisindia.com', vertical: 'movies' } as any,
+    'yeh prem mol liya',
+    'Mumbai',
+  )[0];
+  assert.equal(offer.sellerUrl, 'https://cinepolisindia.com/movie-list/mumbai');
+  assert.ok(!String(offer.sellerUrl).includes('undefined'), 'the route placeholder must never be the deeplink');
 });
