@@ -55565,7 +55565,7 @@ function fallbackPlan(input, start) {
     days: input.days,
     nights,
     title: `${place} Getaway`,
-    summary: `A ${input.days}-day plan for ${place}. The AI planner was busy, so this is a simple outline you can customise. Compare live hotel and flight prices on Try1Second.`,
+    summary: `A ${input.days}-day plan for ${place}. The AI planner was not available, so this is a simple outline you can customise. Compare live hotel and flight prices on Try1Second.`,
     travellers: input.travellers || "2 Adults",
     createdOn: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
     stays: [{ place, nights }],
@@ -55583,7 +55583,13 @@ function fallbackPlan(input, start) {
 }
 async function planTrip(input) {
   const start = startDateOf(input);
-  if (!settings.aiAssistEnabled || !settings.geminiApiKey) return fallbackPlan(input, start);
+  if (!settings.aiAssistEnabled || !settings.geminiApiKey) {
+    if (!globalThis.__t1sTripNoKeyLogged) {
+      globalThis.__t1sTripNoKeyLogged = true;
+      console.warn(JSON.stringify({ level: "WARN", module: "Trip", message: "GEMINI_API_KEY is not set (or AI_ASSIST=false): Plan My Trip is returning the generic outline" }));
+    }
+    return fallbackPlan(input, start);
+  }
   try {
     const { GoogleGenAI } = await import("@google/genai");
     const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });

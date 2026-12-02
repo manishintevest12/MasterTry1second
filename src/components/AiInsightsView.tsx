@@ -653,7 +653,7 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
               <div className="text-xs text-emerald-100">
                 <div className="font-extrabold text-sm text-white">{tripResult.title}</div>
                 <div>{tripResult.days} days in {tripResult.destination}, estimated {'\u20B9'}{Number(tripResult.total).toLocaleString('en-IN')}</div>
-                {tripResult.source === 'fallback' && <div className="text-amber-200 mt-0.5">Our AI was busy, so this is a simple outline.</div>}
+                {tripResult.source === 'fallback' && <div className="text-amber-200 mt-0.5">The AI planner is not available right now, so this is a simple outline you can customise.</div>}
               </div>
               <button
                 type="button"
