@@ -126,6 +126,16 @@ class AppState extends ChangeNotifier {
     final p = await store.pincode();
     if (c.isNotEmpty) city = c;
     if (p.isNotEmpty) pincode = p;
+    // OWNER 2 Dec 2026 ("location chip use my current location deta hai, city nahi"): a location
+    // saved by an older build can be the GPS place rather than the city ("Tillore Khurd",
+    // "Juni Indore Tahsil"), and every search is sent with it. The server names the city from its
+    // own vocabulary, so the stored label repairs itself on the next open instead of waiting for
+    // the user to pick a location again. A failure changes nothing.
+    final fixedCity = await api.canonicalCity(city).timeout(const Duration(seconds: 5), onTimeout: () => '');
+    if (fixedCity.isNotEmpty && fixedCity != city) {
+      city = fixedCity;
+      await store.saveSettings(city: city, pincode: pincode);
+    }
     AuthService.instance.addListener(_onAuth);
     await AuthService.instance.restore(api);
     unawaited(refreshBadges());

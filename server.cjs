@@ -432,6 +432,9 @@ function cityVariants(city) {
   }
   return out;
 }
+function isKnownCity(raw) {
+  return KNOWN_CITIES.has(norm2(raw || ""));
+}
 function knownCityInText(text) {
   const tokens3 = norm2(text || "").split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
   for (let len = Math.min(3, tokens3.length); len >= 1; len--) {
@@ -457,6 +460,7 @@ function canonicalCity(raw) {
       if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
     }
   }
+  if (tokens3.length <= 2) return titleCity(tokens3.join(" "));
   return titleCity(tokens3[tokens3.length - 1]);
 }
 var ALIAS_GROUPS, norm2, slugOf, NOISE_TOKENS, KNOWN_CITIES;
@@ -22368,6 +22372,18 @@ async function geoSearch(q3, limit = 6) {
   if (!Array.isArray(rows)) return [];
   return rows.filter((r) => r.lat && r.lon).map((r) => ({ lat: Number(r.lat), lng: Number(r.lon), label: String(r.display_name || "").slice(0, 200) }));
 }
+function resolveCity(candidates, hierarchy) {
+  for (const c of candidates) {
+    const t = String(c || "").trim();
+    if (!t) continue;
+    const canon = canonicalCity(t);
+    if (canon && isKnownCity(canon)) return canon;
+  }
+  const found = knownCityInText(hierarchy);
+  if (found) return found;
+  const first = candidates.map((c) => String(c || "").trim()).find(Boolean) || "";
+  return canonicalCity(first) || first;
+}
 async function geoReverse(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const la = lat.toFixed(6), lo = lng.toFixed(6);
@@ -22376,7 +22392,11 @@ async function geoReverse(lat, lng) {
   const a = row?.address;
   if (!row || !a) return null;
   const locality = a.road || a.pedestrian || a.neighbourhood || a.suburb || a.hamlet || a.quarter || "";
-  const city = a.city || a.town || a.village || a.county || a.state_district || "";
+  const hierarchy = String(row.display_name || "");
+  const city = resolveCity(
+    [a.city, a.town, a.municipality, a.city_district, a.village, a.hamlet, a.county, a.state_district],
+    `${hierarchy} ${a.state || ""}`
+  );
   return {
     lat,
     lng,
@@ -22446,7 +22466,10 @@ function photonFeatureToPlace(f, near) {
   const name = String(p.name || "").trim();
   const street = String(p.street || "").trim() || void 0;
   const colony = String(p.district || "").trim() || String(p.locality || "").trim() || String(p.suburb || "").trim() || String(p.neighbourhood || "").trim() || void 0;
-  const city = String(p.city || p.county || "").trim() || void 0;
+  const city = resolveCity(
+    [p.city, p.town, p.municipality, p.city_district, p.county],
+    [p.name, p.street, p.district, p.locality, p.suburb, p.neighbourhood, p.city, p.county, p.state].filter(Boolean).join(" ")
+  ) || void 0;
   const state = String(p.state || "").trim() || void 0;
   const pincode = /^\d{6}$/.test(String(p.postcode || "")) ? String(p.postcode) : void 0;
   const hn = String(p.housenumber || "").trim();
@@ -22498,6 +22521,7 @@ var UA3, NOMINATIM, cache6, CACHE_MS, CACHE_MAX, lastCallAt, MIN_INTERVAL_MS, PH
 var init_geoProxy = __esm({
   "server/common/geoProxy.ts"() {
     init_logger();
+    init_cityAlias();
     UA3 = "Try1SecondBot/1.0 (https://www.try1second.com; independent metasearch)";
     NOMINATIM = "https://nominatim.openstreetmap.org";
     cache6 = /* @__PURE__ */ new Map();
@@ -41080,7 +41104,7 @@ function queryCityOf(input) {
   const explicit = String(input?.city || "").trim();
   const named = knownCityInText(String(input?.query || ""));
   if (named) return named;
-  if (explicit) return explicit;
+  if (explicit) return canonicalCity(explicit) || explicit;
   const raw = String(input?.query || "");
   const cleaned = raw.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?\b/g, " ").replace(/\b(hotels?|stays?|rooms?|resorts?|hostels?|villas?|in|near|at|for|book|booking|cheap|best|budget|luxury|tonight|night|nights|today|tomorrow|this|next|weekend|under|price|from|to|compare|search|find|show|get|see|and|with|the)\b/gi, " ").replace(/[^a-zA-Z\s]/g, " ").replace(/\s+/g, " ").trim();
   const city = cleaned.split(" ").filter((t) => t.length >= 3).slice(0, 3).join(" ").trim();
@@ -56756,6 +56780,7 @@ var init_routes = __esm({
     init_verticalEngine();
     init_routeGate();
     init_geoProxy();
+    init_cityAlias();
     init_productGrouping();
     init_health();
     init_authService();
@@ -57135,6 +57160,13 @@ var init_routes = __esm({
       }
       const place = await geoReverse(lat, lng);
       res.json({ place, city: place?.city || place?.locality || "", pincode: place?.pincode || "" });
+    });
+    apiRouter.get("/geo/city", async (req, res) => {
+      const raw = String(req.query.q || req.query.city || "").trim().slice(0, 120);
+      if (!raw) return res.status(400).json({ error: "q is required" });
+      const canon = canonicalCity(raw);
+      const city = canon && isKnownCity(canon) ? canon : raw;
+      res.json({ city, input: raw, known: isKnownCity(city) });
     });
     QUICK_APP_ALLOW_DOMAINS = /* @__PURE__ */ new Set([
       "cred.club",

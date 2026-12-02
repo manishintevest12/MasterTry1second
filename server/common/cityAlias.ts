@@ -115,5 +115,10 @@ export function canonicalCity(raw: string | null | undefined): string {
     }
   }
   // 4) No known city: the last surviving token is the place name in Indian address order.
+  //    A SHORT string is a name, not an address, and its first word belongs to it:
+  //    "Tillore Khurd" is a village ("khurd"/"kalan" are size qualifiers), so trimming it to
+  //    "Khurd" would mint a place that does not exist. Only long address-like strings fall back
+  //    to the last token.
+  if (tokens.length <= 2) return titleCity(tokens.join(' '));
   return titleCity(tokens[tokens.length - 1]);
 }

@@ -2055,6 +2055,23 @@ class Try1SecondApi {
     ];
   }
 
+  /// GET /api/geo/city — the CITY for a saved location string (owner 2 Dec 2026: the chip showed
+  /// the GPS place, "Tillore Khurd" / "Juni Indore Tahsil", instead of "Indore"). The server owns the
+  /// city vocabulary, so an installed build repairs its own stored label without duplicating the list
+  /// in Dart. Returns '' when the server cannot place the string — the caller keeps what it had.
+  Future<String> canonicalCity(String q) async {
+    final raw = q.trim();
+    if (raw.isEmpty) return '';
+    try {
+      final res = await _get('/api/geo/city?q=${Uri.encodeQueryComponent(raw)}')
+          .timeout(const Duration(seconds: 4));
+      final city = '${res['city'] ?? ''}'.trim();
+      return city;
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// GET /api/geo/reverse — name a dropped pin; null when the map has no name (never invented).
   Future<Map<String, dynamic>?> geoReverse(double lat, double lng) async {
     final res = await _get(

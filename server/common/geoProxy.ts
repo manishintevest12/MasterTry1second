@@ -9,6 +9,7 @@
  * what Nominatim does not know is returned as-is (nulls included).
  */
 import { log } from './logger';
+import { canonicalCity, isKnownCity, knownCityInText } from './cityAlias';
 
 const UA = 'Try1SecondBot/1.0 (https://www.try1second.com; independent metasearch)';
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
@@ -70,6 +71,29 @@ export interface GeoReverse {
   pincode?: string;
 }
 
+/**
+ * The CITY a coordinate belongs to, never the revenue village Nominatim happens to name.
+ *
+ * Owner 2 Dec 2026: "location chip use my current location deta hai, city nahi". A fix inside Indore
+ * district resolved to `village: "Tillore Khurd"`, so the app chip (and the city every search was
+ * sent with) read "Tillore Khurd" instead of "Indore" - while the address line right next to it said
+ * "... Bhicholi Hapsi Tahsil, Indore, Madhya Pradesh". A village/hamlet/county is an administrative
+ * unit, not a shopper's city: city-level fields win, and when none is present the real city is read
+ * out of the address hierarchy with the shared city vocabulary.
+ */
+function resolveCity(candidates: Array<string | undefined>, hierarchy: string): string {
+  for (const c of candidates) {
+    const t = String(c || '').trim();
+    if (!t) continue;
+    const canon = canonicalCity(t);
+    if (canon && isKnownCity(canon)) return canon;
+  }
+  const found = knownCityInText(hierarchy);
+  if (found) return found;
+  const first = candidates.map((c) => String(c || '').trim()).find(Boolean) || '';
+  return canonicalCity(first) || first;
+}
+
 export async function geoReverse(lat: number, lng: number): Promise<GeoReverse | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const la = lat.toFixed(6), lo = lng.toFixed(6);
@@ -78,7 +102,11 @@ export async function geoReverse(lat: number, lng: number): Promise<GeoReverse |
   const a = row?.address;
   if (!row || !a) return null;
   const locality = a.road || a.pedestrian || a.neighbourhood || a.suburb || a.hamlet || a.quarter || '';
-  const city = a.city || a.town || a.village || a.county || a.state_district || '';
+  const hierarchy = String(row.display_name || '');
+  const city = resolveCity(
+    [a.city, a.town, a.municipality, a.city_district, a.village, a.hamlet, a.county, a.state_district],
+    `${hierarchy} ${a.state || ''}`,
+  );
   return {
     lat, lng,
     address: String(row.display_name || `${locality} ${city}`.trim()).slice(0, 220),
@@ -173,7 +201,11 @@ export function photonFeatureToPlace(f: any, near?: { lat: number; lng: number }
   const name = String(p.name || '').trim();
   const street = String(p.street || '').trim() || undefined;
   const colony = String(p.district || '').trim() || String(p.locality || '').trim() || String(p.suburb || '').trim() || String(p.neighbourhood || '').trim() || undefined;
-  const city = String(p.city || p.county || '').trim() || undefined;
+  // Same rule as geoReverse: a village/county in the suggestion is not the city the search needs.
+  const city = resolveCity(
+    [p.city, p.town, p.municipality, p.city_district, p.county],
+    [p.name, p.street, p.district, p.locality, p.suburb, p.neighbourhood, p.city, p.county, p.state].filter(Boolean).join(' '),
+  ) || undefined;
   const state = String(p.state || '').trim() || undefined;
   const pincode = /^\d{6}$/.test(String(p.postcode || '')) ? String(p.postcode) : undefined;
   const hn = String(p.housenumber || '').trim();

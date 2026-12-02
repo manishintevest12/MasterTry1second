@@ -34,6 +34,7 @@ import { sourcesStatusReport } from '../sources/registry';
 import { parseRouteQuery, resolveCabQuery } from '../verticals/verticalEngine';
 import { enforceRequestedRoute } from '../search/routeGate';
 import { geoSearch, geoReverse, geoSuggest } from '../common/geoProxy';
+import { canonicalCity, isKnownCity } from '../common/cityAlias';
 import { groupSameProduct } from '../pipeline/productGrouping';
 import { getAllHealth } from '../sources/health';
 import { authMiddleware, requireAuth, requireAdmin, loginUser, registerUser, SESSION_TTL_SEC, issueSessionToken } from '../auth/authService';
@@ -569,6 +570,22 @@ apiRouter.get(['/geo/reverse', '/find-location'], async (req, res) => {
   const place = await geoReverse(lat, lng);
   // place: null when Nominatim has no answer — never invented
   res.json({ place, city: place?.city || place?.locality || '', pincode: place?.pincode || '' });
+});
+
+// OWNER 2 Dec 2026 ("location chip use my current location deta hai, city nahi"): an installed app
+// keeps whatever city string it saved last time, and that string can be an address ("Juni Indore
+// Tahsil", "Tillore Khurd") because the reverse lookup used to prefer the revenue village. This
+// names the CITY for any such saved value, from the shared city vocabulary, so a client can repair
+// its own stored label without a rebuild. Pure string work: no external call, nothing invented.
+apiRouter.get('/geo/city', async (req, res) => {
+  const raw = String(req.query.q || req.query.city || '').trim().slice(0, 120);
+  if (!raw) return res.status(400).json({ error: 'q is required' });
+  const canon = canonicalCity(raw);
+  // Only a result the vocabulary actually knows is a repair ("Juni Indore Tahsil" -> "Indore").
+  // A string it cannot place is handed back untouched: a half-stripped fragment ("Khurd") is not
+  // a city, and naming one would be inventing it.
+  const city = canon && isKnownCity(canon) ? canon : raw;
+  res.json({ city, input: raw, known: isKnownCity(city) });
 });
 
 // QUICK APPS (owner 22 Oct): the hub listed only ~29 curated companies and

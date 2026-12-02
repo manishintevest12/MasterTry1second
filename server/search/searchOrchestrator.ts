@@ -14,7 +14,7 @@
  *  - Slow sources never block verified results (progressive, bounded parallel acquisition).
  */
 import type { AdapterResult, NormalizedOffer, ParsedQuery, SearchResponse, SearchStateFlags, SourceConfig } from '../types';
-import { knownCityInText } from '../common/cityAlias';
+import { canonicalCity, knownCityInText } from '../common/cityAlias';
 import { recordSourcePrices, enrichFailedWithLastPrice } from '../common/lastPrice';
 import { buildCacheKey, cacheGet, cachePut, cacheDel, revalidateInBackground } from '../common/cache';
 import { log } from '../common/logger';
@@ -1594,7 +1594,11 @@ function queryCityOf(input: any): string | undefined {
   // ("hotels in goa") still wins; otherwise the city the caller supplied is the truth.
   const named = knownCityInText(String(input?.query || ''));
   if (named) return named;
-  if (explicit) return explicit;
+  // OWNER 2 Dec 2026: an installed app can still carry a saved city that is really an address
+  // ("Juni Indore Tahsil", "Tillore Khurd"), because that is what the geocoder handed it before the
+  // reverse lookup was fixed. The city every worker is asked for is normalised here, so a stale
+  // client keeps searching the right place without a new build.
+  if (explicit) return canonicalCity(explicit) || explicit;
   const raw = String(input?.query || '');
   const cleaned = raw
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
