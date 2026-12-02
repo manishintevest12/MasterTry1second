@@ -20,6 +20,7 @@ import { ANSWER_STATES } from './answerStates';
 import { CITY_STATE, INDIAN_CITIES } from './cityCorpus';
 import { pricePathsNow } from './pricePages';
 import { MOVIE_CITY_CONTENT } from './movieCities';
+import { filmsForCity } from './filmIndex';
 import { listNearbyPaths, isKnownThinNearbyPath, isRichNearbyPath } from '../nearby/seo';
 
 export interface SeoFaq { q: string; a: string }
@@ -800,6 +801,9 @@ export function resolveSeoPage(path: string): SeoPage | null {
         ...(stateForCity(c) ? [{ label: `Best ${vmeta.label.toLowerCase()} in ${stateForCity(c)!.name}`, href: `/best/${head}/${stateForCity(c)!.slug}` }] : []),
         { label: `Best ${vmeta.label.toLowerCase()} in India`, href: `/best/${head}` },
         ...(head === 'hotels' ? [{ label: `${c} flights search`, href: '/flights' }] : []),
+        // OWNER 2 Dec: films we have really priced in this city get their own page; linking them from the city page
+        // is what lets a crawler find them without a sitemap entry (and gives the city page fresh, unique links).
+        ...(head === 'movies' ? filmsForCity(tail).slice(0, 8).map((f) => ({ label: `${f.film} ticket price`, href: f.path })) : []),
       ],
     };
   }

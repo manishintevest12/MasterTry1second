@@ -5,6 +5,7 @@
  */
 import { Response } from 'express';
 import { listSeoPaths, SEO_HOST } from './data';
+import { cachedFilmPaths } from './filmIndex';
 import { privacyHtml, aboutHtml } from './staticPages';
 
 export function robotsText(): string {
@@ -187,7 +188,10 @@ function buildDocuments(paths: string[]): { index: string; buckets: Record<Sitem
 
 async function buildWarm(): Promise<string> {
   const extras = await productSitemapPaths().catch(() => [] as string[]);
-  const docs = buildDocuments([...listSeoPaths(), ...extras]);
+  // Film × city pages: only the ones we have really priced (see filmIndex.ts), so the sitemap never advertises a page
+  // that would answer with no price.
+  const filmPaths = cachedFilmPaths().map((f) => f.path);
+  const docs = buildDocuments([...listSeoPaths(), ...extras, ...filmPaths]);
   warm = { xml: docs.index, at: Date.now(), buckets: docs.buckets, counts: docs.counts };
   writeWarmFile(docs.index);
   return docs.index;

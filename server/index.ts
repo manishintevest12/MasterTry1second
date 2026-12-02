@@ -476,6 +476,28 @@ export async function createApp(): Promise<express.Express> {
     void GUIDE_SLUGS;
   }
 
+  // FILM × CITY PAGES (owner 2 Dec "ab next level seo kr do"): the long tail is "«film» ticket price «city»" —
+  // exactly what a person types the evening they want to book. Rendered from the same live movie sources as the app,
+  // cached 10 minutes, and only served when at least one platform really priced the film (never a thin page).
+  {
+    const { renderFilmPage } = await import('./seo/filmPages');
+    app.get('/movies/:city/:film', async (req: Request, res: Response) => {
+      const citySlug = String(req.params.city || '');
+      try {
+        const page = await renderFilmPage(citySlug, String(req.params.film || ''));
+        if (!page) {
+          res.redirect(302, `/movies/${encodeURIComponent(citySlug.toLowerCase())}`);
+          return;
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=900');
+        res.send(page);
+      } catch {
+        res.redirect(302, `/movies/${encodeURIComponent(citySlug.toLowerCase())}`);
+      }
+    });
+  }
+
   // CRAWLABLE LEGAL / SUPPORT PAGES (owner 2 Nov: AdSense "Needs attention - Low value content").
   // These paths used to fall through to the SPA shell, which answers 200 with ~27 words and the
   // homepage title - a reviewer reads that as "no privacy policy, no terms, no contact page".
