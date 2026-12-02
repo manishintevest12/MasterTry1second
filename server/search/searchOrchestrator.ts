@@ -1099,6 +1099,21 @@ async function runSearchPipeline(input: SearchInput): Promise<SearchResponse> {
       v.results = cachePriced.kept as any;
       if (!v.results.length) cacheDel(cacheKey);
     }
+    // OWNER 1 Dec 2026 ("Indore ki movie search Mumbai / NCR / Udaipur ke rows de rahi thi"):
+    // the price and date gates both run on the way OUT of the cache, but the CITY gate only ever
+    // ran on a fresh answer - so a replayed movie snapshot could still carry another city's
+    // cinemas and fares. A film row names its city in its own URL, so the same gate is applied to
+    // the replay; when it empties the snapshot the cache entry is dropped and the live paths below
+    // answer instead of a wrong-city page.
+    const cacheCity = enforceRequestedCity(v.results as any[], String(vertical), queryCityOf(input));
+    if (cacheCity.dropped > 0) {
+      log.info('Search', 'movies city gate dropped rows for another city (cache replay)', {
+        vertical: String(vertical), city: queryCityOf(input),
+        dropped: cacheCity.dropped, kept: cacheCity.kept.length, droppedCities: cacheCity.droppedCities,
+      });
+      v.results = cacheCity.kept as any;
+      if (!v.results.length) cacheDel(cacheKey);
+    }
     if (cacheGate.dropped > 0) {
       log.info('Search', 'cached rows dropped for answering a different travel date', {
         vertical: String(vertical), asked: normalizeTravelDate(parsed.travelDates?.depart) || '',

@@ -39062,10 +39062,16 @@ function movieCityNamed(o) {
     o?.location?.city
   ].map((v) => String(v ?? "").trim()).filter(Boolean)[0];
   if (direct) return direct.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const urls = [bag["booking url"], bag["booking_url"], o?.sellerUrl, o?.seller_url].map((v) => String(v ?? "")).filter((u) => /^https?:\/\//.test(u));
+  const urls = [bag["booking url"], bag["booking_url"], bag["movie page url"], bag["movie_page_url"], o?.sellerUrl, o?.seller_url].map((v) => String(v ?? "")).filter((u) => /^https?:\/\//.test(u));
   for (const u of urls) {
-    const m = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/buytickets/i);
-    if (m) return m[1].replace(/-/g, " ").trim();
+    const bms = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/(?:buytickets|movie)/i) || u.match(/\/movies\/([a-z][a-z-]{2,})\/[a-z0-9-]+\/ET\d+/i);
+    if (bms) return bms[1].replace(/-/g, " ").trim();
+    try {
+      const path21 = new URL(u).pathname.replace(/[-/]+/g, " ");
+      const hit = knownCityInText(path21);
+      if (hit) return hit.toLowerCase();
+    } catch {
+    }
   }
   return "";
 }
@@ -39181,6 +39187,7 @@ function reconcileVerifiedSources(rows, sourcesSucceeded) {
 var DATE_ANSWERING_VERTICALS, iso2, DATE_KEYS, CITY_ALIAS_GROUPS, NO_PRICE_VERTICALS, MOVIE_VERTICALS, SOURCE_ALIASES;
 var init_travelDateGate = __esm({
   "server/search/travelDateGate.ts"() {
+    init_cityAlias();
     DATE_ANSWERING_VERTICALS = ["flights", "hotels", "bus"];
     iso2 = (y, m, d) => {
       if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return "";
@@ -40721,6 +40728,18 @@ async function runSearchPipeline(input) {
     if (cachePriced.dropped) {
       log.info("Search", "cached price-less rows withheld", { vertical: String(vertical), dropped: cachePriced.dropped, kept: cachePriced.kept.length });
       v.results = cachePriced.kept;
+      if (!v.results.length) cacheDel(cacheKey2);
+    }
+    const cacheCity = enforceRequestedCity(v.results, String(vertical), queryCityOf(input));
+    if (cacheCity.dropped > 0) {
+      log.info("Search", "movies city gate dropped rows for another city (cache replay)", {
+        vertical: String(vertical),
+        city: queryCityOf(input),
+        dropped: cacheCity.dropped,
+        kept: cacheCity.kept.length,
+        droppedCities: cacheCity.droppedCities
+      });
+      v.results = cacheCity.kept;
       if (!v.results.length) cacheDel(cacheKey2);
     }
     if (cacheGate.dropped > 0) {

@@ -70,3 +70,37 @@ test('hotels keep their existing gate', () => {
   const r = enforceRequestedCity(rows as any, 'hotels', 'Indore');
   assert.equal(r.kept.length, 0);
 });
+
+// Owner 1 Dec 2026: BookMyShow's listing ships rows for every city, so an Indore movie search
+// answered with Mumbai / NCR / Udaipur cinemas. Every publisher names its city in the row's own
+// URL; the shared city vocabulary is what reads it, not a hand-written regex per publisher.
+test('a TicketNew row selling in another city is dropped, its Indore sibling is kept', () => {
+  const rows = [
+    { title: 'Film', sellerUrl: 'https://www.ticketnew.com/indore/movies/film/tickets/123' },
+    { title: 'Film', sellerUrl: 'https://www.ticketnew.com/chennai/movies/film/tickets/123' },
+  ];
+  const r = enforceRequestedCity(rows as any, 'movies', 'Indore');
+  assert.equal(r.kept.length, 1);
+  assert.match(String((r.kept[0] as any).sellerUrl), /indore/);
+  assert.equal(r.droppedCities['chennai'], 1);
+});
+
+test('NCR / Udaipur rows cannot reach an Indore film answer', () => {
+  const rows = [
+    { title: 'A', attributes: { 'booking url': 'https://in.bookmyshow.com/movies/NCR/delhi/buytickets/ET1/20261202' } },
+    { title: 'B', attributes: { 'booking url': 'https://in.bookmyshow.com/movies/UJN/udaipur/buytickets/ET2/20261202' } },
+    { title: 'C', attributes: { 'booking url': 'https://in.bookmyshow.com/movies/IND/indore/buytickets/ET3/20261202' } },
+  ];
+  const r = enforceRequestedCity(rows as any, 'movies', 'Indore');
+  assert.equal(r.kept.length, 1);
+  assert.equal((r.kept[0] as any).title, 'C');
+  assert.equal(r.dropped, 2);
+});
+
+test('a film page URL (no buytickets segment) is read for its city too', () => {
+  const rows = [
+    { title: 'Film', attributes: { 'movie page url': 'https://in.bookmyshow.com/movies/indore/film/ET00496261' } },
+    { title: 'Film', attributes: { 'movie page url': 'https://in.bookmyshow.com/movies/udaipur/film/ET00496261' } },
+  ];
+  assert.equal(enforceRequestedCity(rows as any, 'movies', 'Indore').kept.length, 1);
+});

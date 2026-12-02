@@ -24,6 +24,8 @@
  *  - A return trip accepts a row dated on the outbound OR the return date, never a third date.
  */
 
+import { knownCityInText } from '../common/cityAlias';
+
 /** Verticals whose result rows answer a specific date. */
 // OWNER 3 Nov: "movies result ni de raha app mai usko fix kro". Root cause measured on production:
 // the Flutter app sends travelDates.depart for movies (api.dart lists movies as dateSensitive), and
@@ -283,12 +285,22 @@ function movieCityNamed(o: any): string {
     bag['city'], bag['location city'], o?.city, o?.location?.city,
   ].map((v) => String(v ?? '').trim()).filter(Boolean)[0];
   if (direct) return direct.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const urls = [bag['booking url'], bag['booking_url'], o?.sellerUrl, o?.seller_url]
+  const urls = [bag['booking url'], bag['booking_url'], bag['movie page url'], bag['movie_page_url'], o?.sellerUrl, o?.seller_url]
     .map((v) => String(v ?? '')).filter((u) => /^https?:\/\//.test(u));
   for (const u of urls) {
-    // https://in.bookmyshow.com/movies/IND/indore/buytickets/ET00452908/20261201
-    const m = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/buytickets/i);
-    if (m) return m[1].replace(/-/g, ' ').trim();
+    // BookMyShow: https://in.bookmyshow.com/movies/IND/indore/buytickets/ET00452908/20261201
+    // and its movie page: https://in.bookmyshow.com/movies/indore/yeh-prem-mol-liya/ET00496261
+    const bms = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/(?:buytickets|movie)/i)
+      || u.match(/\/movies\/([a-z][a-z-]{2,})\/[a-z0-9-]+\/ET\d+/i);
+    if (bms) return bms[1].replace(/-/g, ' ').trim();
+    // TicketNew and the other publishers put the city in the path:
+    //   https://www.ticketnew.com/indore/movies/...  ,  .../chennai/movies/...
+    // The shared city vocabulary decides, so an unknown word is never mistaken for a place.
+    try {
+      const path = new URL(u).pathname.replace(/[-/]+/g, ' ');
+      const hit = knownCityInText(path);
+      if (hit) return hit.toLowerCase();
+    } catch { /* not a parseable URL: no city claim */ }
   }
   return '';
 }
