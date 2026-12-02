@@ -1629,6 +1629,14 @@ class Try1SecondApi {
 
   Future<Map<String, dynamic>> getJsonPublic(String path) => _get(path);
 
+  /// Plan My Trip (owner 2 Dec): start a background job and poll it. Plain POST/GET, uncached, because a job
+  /// status changes every few seconds and the offline cache must never replay an old "building".
+  Future<Map<String, dynamic>> startTripPlan(String destination, int days) =>
+      _post('/api/trip/plan', {'destination': destination, 'days': days});
+
+  Future<Map<String, dynamic>> tripPlanStatus(String jobId) =>
+      getJsonPublic('/api/trip/plan/${Uri.encodeComponent(jobId)}');
+
   Future<AppLinks> appLinks() async =>
       AppLinks.fromJson(await _get('/api/app-links'));
 

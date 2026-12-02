@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles,
   TrendingDown,
@@ -121,7 +121,12 @@ export const AiInsightsView: React.FC = () => {
   const [tripDays, setTripDays] = useState<string>('');
   const [isPlanningTrip, setIsPlanningTrip] = useState<boolean>(false);
   const [tripError, setTripError] = useState<string>('');
+  const [tripNotice, setTripNotice] = useState<string>('');
   const [tripResult, setTripResult] = useState<null | { fileName: string; title: string; destination: string; days: number; total: number; source: string; pdfBase64: string }>(null);
+  // OWNER 2 Dec: the PDF builds in the background, so the UI tracks a job: it polls, shows how long the job
+  // has been running, reveals the download button when it is ready, and raises a notification then.
+  const [tripJob, setTripJob] = useState<null | { jobId: string; status: string; etaSec: number; elapsedSec: number }>(null);
+  const tripPollRef = useRef<number | null>(null);
 
   const downloadTripPdf = (r: { fileName: string; pdfBase64: string }) => {
     const bytes = Uint8Array.from(atob(r.pdfBase64), (c) => c.charCodeAt(0));
@@ -135,32 +140,82 @@ export const AiInsightsView: React.FC = () => {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
+  const stopTripPolling = () => {
+    if (tripPollRef.current !== null) { window.clearInterval(tripPollRef.current); tripPollRef.current = null; }
+  };
+
+  /** Tell the customer the document is ready: a system notification when allowed, plus the in-page state. */
+  const notifyTripReady = (title: string, destination: string, days: number) => {
+    setTripNotice(`Your ${days}-day ${destination} plan is ready. Download it below.`);
+    try {
+      if (typeof Notification !== 'undefined') {
+        if (Notification.permission === 'granted') {
+          new Notification('Your trip plan is ready', { body: `${title} - ${days} days in ${destination}. Open Try1Second to download the PDF.`, icon: '/logo-icon.png' });
+        } else if (Notification.permission === 'default') {
+          Notification.requestPermission().then((p) => {
+            if (p === 'granted') new Notification('Your trip plan is ready', { body: `${title} - ${days} days in ${destination}.`, icon: '/logo-icon.png' });
+          }).catch(() => {});
+        }
+      }
+    } catch { /* notifications are a bonus, never a dependency */ }
+  };
+
+  const pollTripJob = (jobId: string) => {
+    stopTripPolling();
+    tripPollRef.current = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/trip/plan/${encodeURIComponent(jobId)}`);
+        const data = await res.json().catch(() => null);
+        if (!data?.success) return;
+        setTripJob({ jobId, status: data.status, etaSec: data.etaSec || 300, elapsedSec: data.elapsedSec || 0 });
+        if (data.status === 'ready') {
+          stopTripPolling();
+          setIsPlanningTrip(false);
+          const result = { fileName: data.fileName, title: data.title, destination: data.destination, days: data.days, total: data.total, source: data.source, pdfBase64: data.pdfBase64 };
+          setTripResult(result);
+          setTripNotice('');
+          notifyTripReady(data.title, data.destination, data.days);
+        } else if (data.status === 'failed') {
+          stopTripPolling();
+          setIsPlanningTrip(false);
+          setTripError(data.error || 'The plan could not be built. Please try again.');
+        }
+      } catch { /* a dropped poll is retried by the next tick */ }
+    }, 4000);
+  };
+
+  useEffect(() => () => stopTripPolling(), []);
+
   const handlePlanTrip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isPlanningTrip) return;
     const destination = tripDestination.trim();
     const days = Math.round(Number(tripDays));
     setTripError('');
+    setTripNotice('');
     setTripResult(null);
+    setTripJob(null);
     if (destination.length < 2) { setTripError('Where do you want to go?'); return; }
     if (!Number.isFinite(days) || days < 2 || days > 14) { setTripError('Enter the number of days, between 2 and 14.'); return; }
     setIsPlanningTrip(true);
     try {
+      // Ask for notification permission while the click is still fresh, so the "ready" ping can actually fire.
+      try { if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission(); } catch { /* optional */ }
       const res = await fetch('/api/trip/plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ destination, days }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not plan your trip right now. Please try again.');
-      setTripResult(data);
-      downloadTripPdf(data);
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not start your trip plan. Please try again.');
+      setTripJob({ jobId: data.jobId, status: data.status, etaSec: data.etaSec || 300, elapsedSec: 0 });
+      setTripNotice(data.message || 'Your plan is being built. This can take up to 5 minutes.');
+      pollTripJob(data.jobId);
     } catch (err: any) {
-      setTripError(String(err?.message || 'Could not plan your trip right now. Please try again.'));
-    } finally {
+      setTripError(String(err?.message || 'Could not start your trip plan. Please try again.'));
       setIsPlanningTrip(false);
     }
-  };
+  };;
   const [selectedFilter, setSelectedFilter] = useState<string>('ALL');
   const [activeScan, setActiveScan] = useState<ScannerResult | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
@@ -648,6 +703,21 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
           </form>
 
           {tripError && <p role="alert" className="text-xs font-semibold text-rose-300">{tripError}</p>}
+
+          {/* While the job runs: the honest 5-minute promise, real elapsed time, and no fake progress bar. */}
+          {isPlanningTrip && tripJob && (
+            <div className="max-w-3xl bg-white/10 border border-white/20 rounded-2xl px-4 py-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span>Building your plan in the background</span>
+                <span className="text-slate-300 font-medium">({Math.max(0, tripJob.elapsedSec)}s)</span>
+              </div>
+              <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                {tripNotice || 'This can take up to 5 minutes.'} You can keep using the site; we will show the download button here and notify you when it is ready.
+              </p>
+            </div>
+          )}
+
           {tripResult && (
             <div className="max-w-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-500/10 border border-emerald-400/30 rounded-2xl px-4 py-3">
               <div className="text-xs text-emerald-100">

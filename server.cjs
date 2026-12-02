@@ -6295,6 +6295,15 @@ var init_loans = __esm({
 });
 
 // server/workers/parsers/osmTravel.ts
+var osmTravel_exports = {};
+__export(osmTravel_exports, {
+  cityForPlace: () => cityForPlace,
+  cityFromRouteText: () => cityFromRouteText,
+  geocodePlace: () => geocodePlace,
+  overpassHotelQuery: () => overpassHotelQuery,
+  parseOverpassHotels: () => parseOverpassHotels,
+  photonGeocode: () => photonGeocode
+});
 async function photonGeocode(name) {
   const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
   if (!res.ok) return null;
@@ -6314,9 +6323,9 @@ function cityFromRouteText(place) {
   return (parts.length ? parts[parts.length - 1] : noPin.replace(/\s+/g, " ").trim()) || place.trim();
 }
 async function cityForPlace(place) {
-  const clean4 = cityFromRouteText(place);
+  const clean5 = cityFromRouteText(place);
   const pin = place.match(/\((\d{6})\)/)?.[1];
-  if (!pin) return clean4 || null;
+  if (!pin) return clean5 || null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
@@ -6346,7 +6355,7 @@ async function cityForPlace(place) {
     }
   } catch {
   }
-  return clean4 || null;
+  return clean5 || null;
 }
 async function geocodePlace(name) {
   const a = await photonGeocode(name);
@@ -19040,9 +19049,9 @@ function routeFromQuery(raw) {
   const m = raw.match(/([a-zA-Z][a-zA-Z\s.]{1,28}?(?:\s*\([A-Za-z]{3}\))?)\s+(?:to|→|->|-)\s+([a-zA-Z][a-zA-Z\s.]{1,28}(?:\s*\([A-Za-z]{3}\))?)/);
   if (!m) return null;
   const codeOf = (s) => s.match(/\(([A-Za-z]{3})\)/)?.[1]?.toUpperCase();
-  const clean4 = (s) => s.replace(/\([^)]*\)/g, " ").replace(/\b(flight|flights|ticket|tickets|air|fly|from|cheapest|cheap|direct|return|one-way|oneway|round trip|airport)\b/gi, " ").replace(/\b(on|for|tomorrow|today|tonight|night|morning|evening|at)\b.*$/i, " ").replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b.*$/i, " ").replace(/\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b.*$/, " ").replace(/,.*$/, "").replace(/\s+/g, " ").trim();
-  const from = expandCityToken(clean4(m[1]));
-  const to = expandCityToken(clean4(m[2]));
+  const clean5 = (s) => s.replace(/\([^)]*\)/g, " ").replace(/\b(flight|flights|ticket|tickets|air|fly|from|cheapest|cheap|direct|return|one-way|oneway|round trip|airport)\b/gi, " ").replace(/\b(on|for|tomorrow|today|tonight|night|morning|evening|at)\b.*$/i, " ").replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b.*$/i, " ").replace(/\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b.*$/, " ").replace(/,.*$/, "").replace(/\s+/g, " ").trim();
+  const from = expandCityToken(clean5(m[1]));
+  const to = expandCityToken(clean5(m[2]));
   if (!from || !to) return null;
   const codeFor = (raw2, city) => codeOf(raw2) || Object.keys(CITY_BY_CODE).find((c) => CITY_BY_CODE[c].toLowerCase() === city.toLowerCase());
   return { from, to, fromCode: codeFor(m[1], from), toCode: codeFor(m[2], to) };
@@ -22243,8 +22252,8 @@ function parseBharatTaxiCabs(html2, source, pageUrl, from, to) {
     for (const row of rows) {
       const cells = row.match(/<td[^>]*>([\s\S]*?)<\/td>/g) ?? [];
       if (cells.length < 2) continue;
-      const clean4 = (s) => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
-      parsed.push({ car: clean4(cells[0] ?? ""), price: clean4(cells[1] ?? "") });
+      const clean5 = (s) => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+      parsed.push({ car: clean5(cells[0] ?? ""), price: clean5(cells[1] ?? "") });
     }
     const isFlat = parsed.length > 0 && parsed.every((p) => /^[₹rs\.]*\s?[\d,]{3,6}$/i.test(p.price)) && parsed.every((p) => !/km/i.test(p.price));
     if (isFlat) {
@@ -22466,9 +22475,9 @@ async function throttledNominatim(path22) {
   }
 }
 async function geoSearch(q3, limit = 6) {
-  const clean4 = q3.trim().slice(0, 120);
-  if (clean4.length < 2) return [];
-  const path22 = `/search?q=${encodeURIComponent(clean4)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
+  const clean5 = q3.trim().slice(0, 120);
+  if (clean5.length < 2) return [];
+  const path22 = `/search?q=${encodeURIComponent(clean5)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
   const rows = await throttledNominatim(path22);
   if (!Array.isArray(rows)) return [];
   return rows.filter((r) => r.lat && r.lon).map((r) => ({ lat: Number(r.lat), lng: Number(r.lon), label: String(r.display_name || "").slice(0, 200) }));
@@ -22609,11 +22618,11 @@ function photonFeatureToPlace(f, near) {
   return place;
 }
 async function geoSuggest(q3, opts = {}) {
-  const clean4 = q3.trim().slice(0, 120);
-  if (clean4.length < 2) return [];
+  const clean5 = q3.trim().slice(0, 120);
+  if (clean5.length < 2) return [];
   const limit = Math.min(Math.max(opts.limit ?? 8, 1), 10);
   const bias = Number.isFinite(opts.lat) && Number.isFinite(opts.lng) && Math.abs(opts.lat) <= 90 ? `&lat=${opts.lat.toFixed(5)}&lon=${opts.lng.toFixed(5)}` : "";
-  const data = await throttledPhoton(`?q=${encodeURIComponent(clean4)}&limit=${limit}&lang=en${bias}`);
+  const data = await throttledPhoton(`?q=${encodeURIComponent(clean5)}&limit=${limit}&lang=en${bias}`);
   const feats = Array.isArray(data?.features) ? data.features : [];
   const near = Number.isFinite(opts.lat) && Number.isFinite(opts.lng) ? { lat: opts.lat, lng: opts.lng } : void 0;
   return feats.map((f) => photonFeatureToPlace(f, near)).filter((p) => p !== null).slice(0, limit);
@@ -25710,7 +25719,7 @@ function parseUberProductSelectionResponse(body) {
   const products = j?.data?.products ?? j?.products;
   if (products && !Array.isArray(products) && Array.isArray(products.tiers)) return parseUberProductsResponse(body);
   if (!Array.isArray(products)) return [];
-  const money4 = (v) => {
+  const money5 = (v) => {
     const nums = (String(v ?? "").match(/[\d,.]+/g) || []).map((x) => Number(x.replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
     if (!nums.length) return null;
     return Math.round(nums.length >= 2 ? (nums[0] + nums[1]) / 2 : nums[0]);
@@ -25729,7 +25738,7 @@ function parseUberProductSelectionResponse(body) {
       capacity: p?.capacity != null ? Number(p.capacity) : null,
       isAvailable: p?.isAvailable !== false,
       productUuid: String(p?.productUuid || p?.id || ""),
-      fare: money4(p?.fareString ?? p?.fare ?? p?.priceString ?? p?.price),
+      fare: money5(p?.fareString ?? p?.fare ?? p?.priceString ?? p?.price),
       etaMinutes: Number.isFinite(eta) && eta > 0 ? eta : null
     });
   }
@@ -25779,13 +25788,13 @@ function ctxCity(ctx) {
   return c || void 0;
 }
 async function geocodePudo(name, city) {
-  const clean4 = String(name || "").trim();
-  if (!clean4) return null;
-  if (city && !clean4.toLowerCase().includes(city.toLowerCase())) {
-    const biased = await photonGeocode(`${clean4}, ${city}`);
+  const clean5 = String(name || "").trim();
+  if (!clean5) return null;
+  if (city && !clean5.toLowerCase().includes(city.toLowerCase())) {
+    const biased = await photonGeocode(`${clean5}, ${city}`);
     if (biased) return biased;
   }
-  return geocodePlace(clean4);
+  return geocodePlace(clean5);
 }
 function cabRoute(ctx) {
   const p = ctx?.query?.pudo;
@@ -27935,8 +27944,8 @@ async function cityFromMovieQuery(raw, fallback, fetchJson) {
   return fallback;
 }
 function extractMovieQuery(entity, cityTokens) {
-  const clean4 = entity.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !cityTokens.includes(w) && !["movie", "movies", "tickets", "ticket", "show", "shows", "today", "now", "showing", "near", "in", "the", "latest", "current"].includes(w));
-  return clean4.join(" ");
+  const clean5 = entity.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !cityTokens.includes(w) && !["movie", "movies", "tickets", "ticket", "show", "shows", "today", "now", "showing", "near", "in", "the", "latest", "current"].includes(w));
+  return clean5.join(" ");
 }
 function isExperienceOnlyQuery(q3) {
   const toks2 = normCity(q3).split(" ").filter(Boolean);
@@ -28662,10 +28671,10 @@ function parseCinepolisPage(body) {
     return { nowPlaying: [], comingSoon: [] };
   }
   const pp = d?.props?.pageProps || {};
-  const clean4 = (arr) => Array.isArray(arr) ? arr.filter((mv) => mv && typeof mv.Title === "string" && mv.Title.length > 0) : [];
+  const clean5 = (arr) => Array.isArray(arr) ? arr.filter((mv) => mv && typeof mv.Title === "string" && mv.Title.length > 0) : [];
   const np = pp.nowPlayingMoviesData;
-  const nowPlaying = np && typeof np === "object" && !Array.isArray(np) ? clean4(Object.values(np)) : clean4(np);
-  return { nowPlaying, comingSoon: clean4(pp.comingSoonMoviesData) };
+  const nowPlaying = np && typeof np === "object" && !Array.isArray(np) ? clean5(Object.values(np)) : clean5(np);
+  return { nowPlaying, comingSoon: clean5(pp.comingSoonMoviesData) };
 }
 function cinepolisDisplayTitle(title) {
   return title.replace(/\s*\((?:[A-Z]{2,8}(?:\s+WI\s+[A-Z]{2,8})?(?:\s+\([^)]*\))?(?:\s+\(\d+D\))?)?\)\s*$/i, "").trim() || title;
@@ -30065,19 +30074,19 @@ async function enrichWithGw(o, aggs, gwHost, forSite, cityForLinks) {
       })).filter((x) => x.url);
       if (links.length) o.attributes["theatre_links"] = JSON.stringify(links);
     }
-    const cheapest2 = cheapestShow(agg.shows, {
+    const cheapest3 = cheapestShow(agg.shows, {
       host: gwHost,
       city: cityName2,
       dateISO: showDate,
       contentId: agg.contentId
     });
-    if (cheapest2) {
-      o.attributes["cheapest_show"] = JSON.stringify(cheapest2);
+    if (cheapest3) {
+      o.attributes["cheapest_show"] = JSON.stringify(cheapest3);
       o.evidence.extractedFields = [...o.evidence.extractedFields || [], "cheapest_show"];
-      if (cheapest2.url) {
-        o.attributes["seat_url"] = cheapest2.url;
-        o.attributes["book_platform"] = cheapest2.platform;
-        o.attributes["book_note"] = `Seat map for the cheapest show: ${cheapest2.theatre} ${cheapest2.time} \xB7 ${cheapest2.seatClass} \u20B9${cheapest2.price} (opens on ${cheapest2.platform})`;
+      if (cheapest3.url) {
+        o.attributes["seat_url"] = cheapest3.url;
+        o.attributes["book_platform"] = cheapest3.platform;
+        o.attributes["book_note"] = `Seat map for the cheapest show: ${cheapest3.theatre} ${cheapest3.time} \xB7 ${cheapest3.seatClass} \u20B9${cheapest3.price} (opens on ${cheapest3.platform})`;
       }
     }
     o.attributes["data_note"] = forSite ? `Seat prices (\u20B9${agg.minPrice}\u2013\u20B9${agg.maxPrice}) observed in live ${gwHost === "district" ? "District" : "TicketNew"} sessions across ${agg.theatres.length} theatres for this movie in this city. Exact fare on ${forSite} is shown at seat selection.` : `Real area-level seat prices (\u20B9${agg.minPrice}\u2013\u20B9${agg.maxPrice}) observed in live sessions across ${agg.theatres.length} theatres via District/TicketNew's public sessions gateway`;
@@ -30234,7 +30243,7 @@ var init_movies = __esm({
             const gwBundle = gwCity ? await cachedGwAggregates(gwCity, GW_COLD_WAIT_MS, queryTerm) : null;
             const aggs = gwBundle?.aggs || null;
             const host = gwBundle?.host || "district";
-            const keyOf2 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
+            const keyOf3 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
             for (const o of cards.slice(0, 14)) {
               try {
                 const agg = matchAgg(aggs, String(o.title || ""));
@@ -30258,9 +30267,9 @@ var init_movies = __esm({
                   delete o.attributes["seat_url"];
                   delete o.attributes["book_note"];
                   o.evidence.extractedFields = [...o.evidence.extractedFields || [], "price_min", "price_max", "theatres", "shows_today"];
-                  bmsLastPrice.set(keyOf2(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
+                  bmsLastPrice.set(keyOf3(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
                 } else {
-                  const last = bmsLastPrice.get(keyOf2(o));
+                  const last = bmsLastPrice.get(keyOf3(o));
                   if (last && Date.now() - last.at < 24 * 36e5) {
                     o.price = last.price;
                     o.attributes = o.attributes || {};
@@ -30285,8 +30294,8 @@ var init_movies = __esm({
                 const title = String(harvestCard?.title || "");
                 if (live?.ok && live.theatreRows.length) {
                   const rows = live.theatreRows;
-                  const cheapest2 = rows.find((r) => r.from != null) || null;
-                  const top = rows.reduce((m, r) => Math.max(m, r.to ?? 0), cheapest2?.from ?? 0);
+                  const cheapest3 = rows.find((r) => r.from != null) || null;
+                  const top = rows.reduce((m, r) => Math.max(m, r.to ?? 0), cheapest3?.from ?? 0);
                   for (const o of cards) {
                     if (String(o.title || "") !== title) continue;
                     o.attributes = o.attributes || {};
@@ -30294,11 +30303,11 @@ var init_movies = __esm({
                     o.attributes["theatre_rows"] = JSON.stringify(bmsRows);
                     o.attributes["theatre_count"] = rows.length;
                     o.attributes["shows_today"] = live.shows.length;
-                    if (cheapest2?.from != null) {
-                      o.price = cheapest2.from;
-                      o.attributes["price_band"] = top > cheapest2.from ? `\u20B9${cheapest2.from}\u2013\u20B9${top}` : `\u20B9${cheapest2.from}`;
+                    if (cheapest3?.from != null) {
+                      o.price = cheapest3.from;
+                      o.attributes["price_band"] = top > cheapest3.from ? `\u20B9${cheapest3.from}\u2013\u20B9${top}` : `\u20B9${cheapest3.from}`;
                       o.attributes["price_origin"] = "BookMyShow live seat prices";
-                      o.attributes["data_note"] = `BookMyShow's own fares, read live from its showtime endpoint: \u20B9${cheapest2.from}\u2013\u20B9${top} across ${rows.length} theatres in ${region.regionName} today.`;
+                      o.attributes["data_note"] = `BookMyShow's own fares, read live from its showtime endpoint: \u20B9${cheapest3.from}\u2013\u20B9${top} across ${rows.length} theatres in ${region.regionName} today.`;
                       o.evidence.extractedFields = [...o.evidence.extractedFields || [], "price_min", "price_max", "theatre_rows"];
                     }
                   }
@@ -31183,9 +31192,9 @@ function routeFromQuery3(raw) {
   const cleaned = raw.replace(/\b(bus|buses|volvo|sleeper|ticket|tickets|book|redbus|fare|price|for|travel)\b/gi, " ").replace(/\b(today|tonight|tomorrow|day after tomorrow|this week|this weekend|next week|next day)\b/gi, " ").replace(/\b(?:on|at)\s+(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)day\b/gi, " ").replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/gi, " ").replace(/\b\d{4}-\d{2}-\d{2}\b/gi, " ").replace(/\s*(?:→|->|–|—)\s*/g, " to ").replace(/\s+/g, " ").trim();
   const m = cleaned.match(/(.{2,40}?)\s+(?:to|from)\s+(.{2,40})/);
   if (!m) return null;
-  const clean4 = (t) => t.replace(/\([^)]*\)/g, " ").replace(/[→>|]/g, " ").replace(/[^A-Za-z\s.'-]/g, " ").replace(/\s+/g, " ").trim().split(" ").map((w) => w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w).join(" ");
-  const from = clean4(m[1]);
-  const to = clean4(m[2]);
+  const clean5 = (t) => t.replace(/\([^)]*\)/g, " ").replace(/[→>|]/g, " ").replace(/[^A-Za-z\s.'-]/g, " ").replace(/\s+/g, " ").trim().split(" ").map((w) => w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w).join(" ");
+  const from = clean5(m[1]);
+  const to = clean5(m[2]);
   if (!from || !to) return null;
   return { from, to };
 }
@@ -43539,12 +43548,12 @@ function computeStoreTotals(items) {
   const missing = [];
   for (const it of items) {
     const q3 = it.qty > 0 ? it.qty : 1;
-    const cheapest2 = it.unitPrices[0];
-    if (!cheapest2) {
+    const cheapest3 = it.unitPrices[0];
+    if (!cheapest3) {
       missing.push(it.name);
       continue;
     }
-    lines.push({ name: it.name, qty: q3, seller: cheapest2.seller, unitPrice: cheapest2.price, price: cheapest2.price * q3, url: cheapest2.url });
+    lines.push({ name: it.name, qty: q3, seller: cheapest3.seller, unitPrice: cheapest3.price, price: cheapest3.price * q3, url: cheapest3.url });
   }
   const spend = /* @__PURE__ */ new Map();
   for (const l of lines) spend.set(l.seller, (spend.get(l.seller) || 0) + l.price);
@@ -44523,30 +44532,30 @@ async function isEligibleAdmin(email) {
   return rows.length > 0 && rows[0].role === "admin";
 }
 async function requestAdminOtp(email) {
-  const clean4 = String(email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean4)) return { ok: false, sent: false, error: "A valid email address is required" };
+  const clean5 = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean5)) return { ok: false, sent: false, error: "A valid email address is required" };
   const store7 = getStore();
-  const recent = await store7.query("SELECT created_at, expires_at FROM otp_codes WHERE email = ?", [clean4]);
+  const recent = await store7.query("SELECT created_at, expires_at FROM otp_codes WHERE email = ?", [clean5]);
   const now = Date.now();
   const hourAgo = now - 60 * 60 * 1e3;
   const lastHour = recent.filter((r) => parseDbUtc(r.created_at) > hourAgo);
   if (lastHour.length >= HOURLY_CAP) return { ok: false, sent: false, error: "Too many codes requested. Try again later." };
   const lastCreated = Math.max(0, ...lastHour.map((r) => parseDbUtc(r.created_at) || 0));
   if (now - lastCreated < RESEND_COOLDOWN_MS) return { ok: false, sent: false, error: "A code was just sent. Please wait a minute before requesting another." };
-  await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean4]);
+  await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean5]);
   const code = String(import_crypto27.default.randomInt(0, 1e6)).padStart(6, "0");
   const expiresAt = new Date(now + OTP_TTL_MS).toISOString().slice(0, 19).replace("T", " ");
   await store7.execute(
     "INSERT INTO otp_codes (email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, ?, ?)",
-    [clean4, hashOtp(code), expiresAt, 0, nowIso2()]
+    [clean5, hashOtp(code), expiresAt, 0, nowIso2()]
   );
-  const eligible = await isEligibleAdmin(clean4);
+  const eligible = await isEligibleAdmin(clean5);
   if (!eligible) {
     log.info("Otp", `OTP requested for non-admin email (no mail sent)`);
     return { ok: true, sent: false };
   }
   const mail = await sendEmail(
-    clean4,
+    clean5,
     "Your Try1Second admin login code",
     `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto">
        <h2>Try1Second Admin Login</h2>
@@ -44557,22 +44566,22 @@ async function requestAdminOtp(email) {
     `Your Try1Second admin login code: ${code} (expires in 10 minutes)`
   );
   if (!mail.ok) {
-    await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean4]);
+    await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean5]);
     log.warn("Otp", `OTP email delivery failed for admin: ${mail.error}`);
     const recovery = settings.adminRecoveryCode ? " You can sign in with your admin recovery code instead." : " (Set RESEND_API_KEY + a verified MAIL_FROM, or ADMIN_RECOVERY_CODE for break-glass access.)";
     const why = /not configured/i.test(String(mail.error || "")) ? "Email delivery is not configured on the server" : "Could not send the login code right now";
     return { ok: false, sent: false, error: `${why}: ${mail.error}.${recovery}`, deliveryError: mail.error };
   }
-  log.info("Otp", `Admin OTP sent to ${clean4}`);
+  log.info("Otp", `Admin OTP sent to ${clean5}`);
   return { ok: true, sent: true };
 }
 async function verifyAdminRecovery(email, code) {
-  const clean4 = String(email || "").trim().toLowerCase();
+  const clean5 = String(email || "").trim().toLowerCase();
   const given = String(code || "").trim();
   const expected = settings.adminRecoveryCode;
   if (!expected) return { ok: false, error: "Recovery code is not configured on the server" };
   if (given.length < 12) return { ok: false, error: "Recovery code is too short" };
-  if (!await isEligibleAdmin(clean4)) return { ok: false, error: "Not an admin account" };
+  if (!await isEligibleAdmin(clean5)) return { ok: false, error: "Not an admin account" };
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
   const same = a.length === b.length && import_crypto27.default.timingSafeEqual(a, b);
@@ -44581,34 +44590,34 @@ async function verifyAdminRecovery(email, code) {
     return { ok: false, error: "Invalid recovery code" };
   }
   log.info("Otp", "Admin signed in with the recovery code");
-  return { ok: true, email: clean4 };
+  return { ok: true, email: clean5 };
 }
 async function verifyAdminOtp(email, code) {
-  const clean4 = String(email || "").trim().toLowerCase();
+  const clean5 = String(email || "").trim().toLowerCase();
   const otp = String(code || "").replace(/\D/g, "");
-  if (!clean4 || otp.length !== 6) return { ok: false, error: "Enter the 6-digit code sent to your email" };
+  if (!clean5 || otp.length !== 6) return { ok: false, error: "Enter the 6-digit code sent to your email" };
   const store7 = getStore();
-  const rows = await store7.query("SELECT id, code_hash, expires_at, attempts FROM otp_codes WHERE email = ?", [clean4]);
+  const rows = await store7.query("SELECT id, code_hash, expires_at, attempts FROM otp_codes WHERE email = ?", [clean5]);
   if (rows.length === 0) return { ok: false, error: "No active code. Request a new one." };
   const row = rows[rows.length - 1];
   if (Number(row.attempts || 0) >= MAX_VERIFY_ATTEMPTS) {
-    await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean4]);
+    await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean5]);
     return { ok: false, error: "Too many incorrect attempts. Request a new code." };
   }
   const exp = parseDbUtc(row.expires_at);
   if (!Number.isFinite(exp) || exp < Date.now()) {
-    await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean4]);
+    await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean5]);
     return { ok: false, error: "Code expired. Request a new one." };
   }
   if (!verifyOtpHash(otp, row.code_hash)) {
     await store7.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?", [row.id]);
     return { ok: false, error: "Incorrect code" };
   }
-  await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean4]);
-  const eligible = await isEligibleAdmin(clean4);
+  await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean5]);
+  const eligible = await isEligibleAdmin(clean5);
   if (!eligible) return { ok: false, error: "Invalid code" };
-  log.info("Otp", `Admin OTP verified for ${clean4}`);
-  return { ok: true, email: clean4 };
+  log.info("Otp", `Admin OTP verified for ${clean5}`);
+  return { ok: true, email: clean5 };
 }
 var import_crypto27, OTP_TTL_MS, RESEND_COOLDOWN_MS, HOURLY_CAP, MAX_VERIFY_ATTEMPTS;
 var init_otpService = __esm({
@@ -46303,11 +46312,11 @@ function techCategoryOf(title) {
   for (const [rx, c] of TECH_CATS) if (rx.test(s)) return c;
   return "gadget";
 }
-function roundRobinSpread(items, keyOf2, maxPerKey, target) {
+function roundRobinSpread(items, keyOf3, maxPerKey, target) {
   const byKey = /* @__PURE__ */ new Map();
   const order = [];
   for (const it of items) {
-    const k = keyOf2(it);
+    const k = keyOf3(it);
     if (!byKey.has(k)) {
       byKey.set(k, []);
       order.push(k);
@@ -46430,8 +46439,8 @@ function destinationItem(d, flights, hotels, liveUrls) {
     const c = String(r.location_city || "").toLowerCase();
     return d.keys.some((k) => t.includes(k) || c.includes(k)) || (iataRx ? iataRx.test(t) : false);
   };
-  const cheapest2 = (rows) => [...rows].sort((a, b) => priceOf2(a) - priceOf2(b))[0];
-  const fare = cheapest2(flights.filter((r) => servableRow(r, 14) && matches(r))) ?? cheapest2(flights.filter((r) => servableRow(r, 45) && matches(r))) ?? null;
+  const cheapest3 = (rows) => [...rows].sort((a, b) => priceOf2(a) - priceOf2(b))[0];
+  const fare = cheapest3(flights.filter((r) => servableRow(r, 14) && matches(r))) ?? cheapest3(flights.filter((r) => servableRow(r, 45) && matches(r))) ?? null;
   if (!fare) return null;
   const hotel = hotels.find((r) => ageDays(r) <= 60 && matches(r) && imageFromAttributes(r.attributes) && (!liveUrls || liveUrls.has(imageFromAttributes(r.attributes))));
   if (!hotel) return null;
@@ -48896,9 +48905,9 @@ function extractRoute(text) {
   const t = text.toLowerCase().replace(/[?.!,]/g, " ");
   const pair = t.match(/\b([a-z][a-z .]{1,24}?)\s+(?:to|se|\u2192|->)\s+([a-z][a-z .]{1,24}?)(?=\s+(?:flight|flights|bus|buses|ka|ki|ke|rate|price|fare|cab|taxi|kal|tomorrow|today|aaj|on|for)\b|\s*$)/i);
   if (!pair) return null;
-  const clean4 = (s) => s.replace(FILLER, " ").replace(/\s+/g, " ").trim();
-  const a = clean4(pair[1]);
-  const b = clean4(pair[2]);
+  const clean5 = (s) => s.replace(FILLER, " ").replace(/\s+/g, " ").trim();
+  const a = clean5(pair[1]);
+  const b = clean5(pair[2]);
   if (!a || !b) return null;
   const title = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   return `${title(a)} to ${title(b)}`;
@@ -50208,15 +50217,15 @@ function shapeFollowUpAnswer(kind, query, rows, opts = {}) {
     return `Still about ${quoted}: ${opts.sellersLastTime?.length ? `only ${opts.sellersLastTime.join(", ")} had it. ` : ""}${tail}`;
   }
   const list = breakdown.slice(0, 8).map((b) => `${b.provider} ${inr2(b.price)}`).join(", ");
-  const cheapest2 = breakdown[0];
+  const cheapest3 = breakdown[0];
   if (breakdown.length === 1) {
     const pendingOne = opts.pending ? " The other sites are still scanning; their prices appear here as they answer." : " No other site answered for it this time.";
-    return `So far only ${cheapest2.provider} has ${quoted} at ${inr2(cheapest2.price)}.${pendingOne}`.replace(/\s+/g, " ").trim();
+    return `So far only ${cheapest3.provider} has ${quoted} at ${inr2(cheapest3.price)}.${pendingOne}`.replace(/\s+/g, " ").trim();
   }
   const where = opts.alsoShopping ? " (grocery apps + shopping sites)" : "";
   const more = breakdown.length > 8 ? ` and ${breakdown.length - 8} more` : "";
-  const kindLine = kind === "cheaper" ? `Cheapest for ${quoted}: ${cheapest2.provider} at ${inr2(cheapest2.price)}.` : kind === "detail" ? `About ${quoted}: ${breakdown[0].title || query} - ${cheapest2.provider} has it at ${inr2(cheapest2.price)}.` : `${breakdown.length} site${breakdown.length === 1 ? "" : "s"}${where} have ${quoted}: ${list}${more}.`;
-  const cheapestLine = kind === "cheaper" ? "" : ` Cheapest is ${cheapest2.provider} at ${inr2(cheapest2.price)}.`;
+  const kindLine = kind === "cheaper" ? `Cheapest for ${quoted}: ${cheapest3.provider} at ${inr2(cheapest3.price)}.` : kind === "detail" ? `About ${quoted}: ${breakdown[0].title || query} - ${cheapest3.provider} has it at ${inr2(cheapest3.price)}.` : `${breakdown.length} site${breakdown.length === 1 ? "" : "s"}${where} have ${quoted}: ${list}${more}.`;
+  const cheapestLine = kind === "cheaper" ? "" : ` Cheapest is ${cheapest3.provider} at ${inr2(cheapest3.price)}.`;
   const pendingLine = opts.pending ? " The remaining sites are still scanning; their prices appear here as they answer." : "";
   return `${kindLine}${cheapestLine}${pendingLine}`.replace(/\s+/g, " ").trim();
 }
@@ -50609,7 +50618,7 @@ async function rememberAnswer(k, answer) {
   const rows = answer.rows || [];
   if (!rows.length) return;
   const sellers = new Set(answer.sellers || []);
-  const cheapest2 = {};
+  const cheapest3 = {};
   for (const r of rows) {
     const seller = String(r?.seller || r?.vendor || r?.provider || "").trim();
     if (!seller) continue;
@@ -50618,7 +50627,7 @@ async function rememberAnswer(k, answer) {
       r?.prices?.effectivePrice ?? r?.prices?.mandatoryTotal ?? r?.price ?? r?.prices?.listPrice ?? 0
     );
     if (Number.isFinite(price2) && price2 > 0) {
-      cheapest2[seller] = Math.min(cheapest2[seller] || Infinity, price2);
+      cheapest3[seller] = Math.min(cheapest3[seller] || Infinity, price2);
     }
   }
   const key = memoryKey(k);
@@ -50641,7 +50650,7 @@ async function rememberAnswer(k, answer) {
         String(k.depart || "").slice(0, 10),
         JSON.stringify([...sellers]),
         rows.length,
-        JSON.stringify(cheapest2),
+        JSON.stringify(cheapest3),
         at
       ]
     );
@@ -55434,10 +55443,209 @@ var init_tilePng = __esm({
   }
 });
 
+// server/trip/tripQuotes.ts
+function pickRows(results, limit = MAX_PER_KIND, allowUnpriced = false) {
+  const seen = /* @__PURE__ */ new Set();
+  const rows = [];
+  for (const r of results || []) {
+    const price2 = money3(r?.prices?.effectivePrice ?? r?.prices?.mandatoryTotal ?? r?.primaryPrice);
+    if (!price2 && !allowUnpriced) continue;
+    const seller = String(r?.seller || r?.provider || r?.source || "").trim();
+    const title = String(r?.title || "").trim();
+    if (!title) continue;
+    const key = `${seller}|${price2}|${title.slice(0, 40)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const specs = r?.specs || {};
+    const detailParts = [
+      specs["airline"] || specs["flight number"],
+      specs["departure"] && specs["arrival"] ? `${specs["departure"]} - ${specs["arrival"]}` : "",
+      specs["duration"] || specs["duration text"],
+      specs["room"] || specs["room type"],
+      specs["rating"] ? `${specs["rating"]} rated` : "",
+      specs["car"] || specs["vehicle"]
+    ].filter(Boolean).map((x) => String(x).slice(0, 40));
+    rows.push({
+      seller: seller || "Partner",
+      title: title.slice(0, 90),
+      price: price2,
+      currency: String(r?.prices?.currency || "INR"),
+      url: typeof r?.sellerUrl === "string" && /^https?:\/\//.test(r.exitUrl || r.sellerUrl) ? String(r.exitUrl || r.sellerUrl) : void 0,
+      detail: detailParts.join("  |  ") || void 0
+    });
+  }
+  rows.sort((a, b) => a.price - b.price);
+  return rows.slice(0, limit);
+}
+async function resolveOriginCity(city) {
+  const name = String(city || "").trim();
+  if (!name) return "Delhi";
+  if (/airport/i.test(name)) return name;
+  try {
+    const { photonGeocode: photonGeocode2 } = await Promise.resolve().then(() => (init_osmTravel(), osmTravel_exports));
+    const hit = await Promise.race([
+      photonGeocode2(`${name} airport`),
+      new Promise((r) => setTimeout(() => r(null), 3e3))
+    ]);
+    return hit ? `${name} airport` : name;
+  } catch {
+    return name;
+  }
+}
+function withHardTimeout(work, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    work.then((v) => {
+      clearTimeout(timer);
+      resolve(v);
+    }).catch(() => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+}
+async function one(input, perMs = PER_SEARCH_MS) {
+  try {
+    const res = await withHardTimeout(runSearchPolled({ ...input, coldDeadlineMs: 6e3 }, perMs), perMs + 2e3);
+    const rows = Array.isArray(res?.results) ? res.results : [];
+    if (rows.length || Date.now() > budgetDeadline) return rows;
+    const retry = await withHardTimeout(runSearchPolled({ ...input, coldDeadlineMs: 5e3 }, perMs), perMs + 2e3);
+    return Array.isArray(retry?.results) ? retry.results : rows;
+  } catch {
+    return null;
+  }
+}
+async function fetchLiveQuotes(city, startDate, originCity) {
+  const place = String(city || "").trim();
+  const checkin = String(startDate || "").slice(0, 10);
+  const checkout = (() => {
+    const d = /* @__PURE__ */ new Date(`${checkin}T00:00:00Z`);
+    if (!Number.isFinite(d.getTime())) return "";
+    d.setUTCDate(d.getUTCDate() + 2);
+    return d.toISOString().slice(0, 10);
+  })();
+  const from = await resolveOriginCity(String(originCity || "").trim() || "Delhi");
+  const cabFrom = `${place} Airport`;
+  const cabTo = place;
+  budgetDeadline = Date.now() + TOTAL_BUDGET_MS;
+  const [hotels, flights, cabs] = await Promise.all([
+    one({ query: `hotels in ${place}`, vertical: "hotels", city: place, travelDates: { depart: checkin, return: checkout } }),
+    // "<city> airport" is what makes the flight sources answer for an international route; the domestic
+    // workers understand the bare city, and both forms are accepted.
+    one({ query: `flights from ${from} to ${place} airport`, vertical: "flights", city: place, travelDates: { depart: checkin } }, FLIGHT_SEARCH_MS),
+    one({ query: `cab from ${cabFrom} to ${cabTo}`, vertical: "cab", city: place, from: cabFrom, to: cabTo })
+  ]);
+  const status = (rows, kind) => rows === null ? `${kind}: the sources did not answer in time` : rows.length ? "" : `${kind}: no live price right now`;
+  return {
+    city: place,
+    origin: from,
+    readAt: (/* @__PURE__ */ new Date()).toISOString(),
+    hotels: pickRows(hotels || []),
+    flights: pickRows(flights || []),
+    cabs: pickRows(cabs || [], MAX_PER_KIND, true),
+    status: {
+      hotels: status(hotels, "Hotels"),
+      flights: status(flights, "Flights"),
+      cabs: status(cabs, "Cabs")
+    }
+  };
+}
+function cheapest2(q3) {
+  return q3.length ? q3[0].price : 0;
+}
+var MAX_PER_KIND, PER_SEARCH_MS, FLIGHT_SEARCH_MS, TOTAL_BUDGET_MS, budgetDeadline, money3;
+var init_tripQuotes = __esm({
+  "server/trip/tripQuotes.ts"() {
+    init_searchOrchestrator();
+    MAX_PER_KIND = 3;
+    PER_SEARCH_MS = 9e3;
+    FLIGHT_SEARCH_MS = 16e3;
+    TOTAL_BUDGET_MS = 32e3;
+    budgetDeadline = Number.POSITIVE_INFINITY;
+    money3 = (x) => {
+      const v = Math.round(Number(x));
+      return Number.isFinite(v) && v > 0 ? v : 0;
+    };
+  }
+});
+
+// server/trip/destination.ts
+function resolveDestination(raw) {
+  const label = clean4(raw);
+  const key = label.toLowerCase().replace(/[^a-z\s]/g, "").trim();
+  const hit = GATEWAYS[key];
+  if (!hit) return { label, priceCity: label, viaGateway: false };
+  const country = label.replace(/\b\w/g, (c) => c.toUpperCase());
+  return {
+    label: country,
+    priceCity: hit.city,
+    viaGateway: true,
+    note: hit.areas?.length ? `${country} is priced from ${hit.city}, its main gateway. A typical ${country} trip covers ${hit.areas.slice(0, 4).join(", ")}.` : `${country} is priced from ${hit.city}, its main gateway.`
+  };
+}
+function areasFor(label) {
+  const key = clean4(label).toLowerCase().replace(/[^a-z\s]/g, "").trim();
+  return GATEWAYS[key]?.areas || null;
+}
+var GATEWAYS, clean4;
+var init_destination = __esm({
+  "server/trip/destination.ts"() {
+    GATEWAYS = {
+      thailand: { city: "Bangkok", areas: ["Bangkok", "Phuket", "Krabi", "Phi Phi Island", "Pattaya", "Chiang Mai"] },
+      bali: { city: "Denpasar", areas: ["Seminyak", "Ubud", "Nusa Penida", "Kuta"] },
+      indonesia: { city: "Jakarta", areas: ["Jakarta", "Bali", "Yogyakarta"] },
+      vietnam: { city: "Hanoi", areas: ["Hanoi", "Da Nang", "Ho Chi Minh City", "Ha Long"] },
+      singapore: { city: "Singapore" },
+      malaysia: { city: "Kuala Lumpur", areas: ["Kuala Lumpur", "Langkawi", "Penang"] },
+      dubai: { city: "Dubai" },
+      uae: { city: "Dubai", areas: ["Dubai", "Abu Dhabi", "Sharjah"] },
+      "united arab emirates": { city: "Dubai", areas: ["Dubai", "Abu Dhabi", "Sharjah"] },
+      srilanka: { city: "Colombo", areas: ["Colombo", "Kandy", "Galle"] },
+      "sri lanka": { city: "Colombo", areas: ["Colombo", "Kandy", "Galle"] },
+      maldives: { city: "Male" },
+      nepal: { city: "Kathmandu", areas: ["Kathmandu", "Pokhara", "Chitwan"] },
+      bhutan: { city: "Thimphu", areas: ["Thimphu", "Paro", "Punakha"] },
+      japan: { city: "Tokyo", areas: ["Tokyo", "Kyoto", "Osaka"] },
+      korea: { city: "Seoul", areas: ["Seoul", "Busan", "Jeju"] },
+      "south korea": { city: "Seoul", areas: ["Seoul", "Busan", "Jeju"] },
+      europe: { city: "Paris", areas: ["Paris", "Rome", "Amsterdam", "Switzerland"] },
+      france: { city: "Paris" },
+      italy: { city: "Rome", areas: ["Rome", "Venice", "Florence"] },
+      spain: { city: "Barcelona", areas: ["Barcelona", "Madrid"] },
+      switzerland: { city: "Zurich", areas: ["Zurich", "Lucerne", "Interlaken"] },
+      germany: { city: "Berlin", areas: ["Berlin", "Munich", "Frankfurt"] },
+      uk: { city: "London", areas: ["London", "Edinburgh", "Manchester"] },
+      "united kingdom": { city: "London", areas: ["London", "Edinburgh", "Manchester"] },
+      england: { city: "London" },
+      usa: { city: "New York", areas: ["New York", "Las Vegas", "Los Angeles", "San Francisco"] },
+      "united states": { city: "New York" },
+      canada: { city: "Toronto", areas: ["Toronto", "Vancouver"] },
+      australia: { city: "Sydney", areas: ["Sydney", "Melbourne", "Gold Coast"] },
+      turkey: { city: "Istanbul", areas: ["Istanbul", "Cappadocia", "Antalya"] },
+      egypt: { city: "Cairo", areas: ["Cairo", "Luxor", "Sharm El Sheikh"] },
+      mauritius: { city: "Port Louis" },
+      "hong kong": { city: "Hong Kong" },
+      china: { city: "Shanghai", areas: ["Shanghai", "Beijing", "Guangzhou"] },
+      russia: { city: "Moscow", areas: ["Moscow", "Saint Petersburg"] },
+      georgia: { city: "Tbilisi" },
+      azerbaijan: { city: "Baku" },
+      kazakhstan: { city: "Almaty" },
+      qatar: { city: "Doha" },
+      oman: { city: "Muscat" },
+      bahrain: { city: "Manama" },
+      kenya: { city: "Nairobi" },
+      southafrica: { city: "Johannesburg" },
+      "south africa": { city: "Johannesburg", areas: ["Johannesburg", "Cape Town"] }
+    };
+    clean4 = (x) => String(x || "").replace(/\s+/g, " ").trim();
+  }
+});
+
 // server/trip/tripPlanner.ts
 var tripPlanner_exports = {};
 __export(tripPlanner_exports, {
   fallbackPlan: () => fallbackPlan,
+  groundPlanInLivePrices: () => groundPlanInLivePrices,
   normalizeTripInput: () => normalizeTripInput,
   planTrip: () => planTrip
 });
@@ -55463,7 +55671,10 @@ function normalizeTripInput(raw) {
   };
 }
 function prompt(input, start) {
-  return `Plan a ${input.days}-day trip (${input.days - 1} nights) to "${input.destination}" for ${input.travellers}, starting ${start}.
+  const areas = areasFor(input.destination);
+  const areaLine = areas?.length ? `
+This is a country: build the route across a realistic subset of these areas, in a sensible order - ${areas.join(", ")}. Do not try to cover all of them.` : "";
+  return `Plan a ${input.days}-day trip (${input.days - 1} nights) to "${input.destination}" for ${input.travellers}, starting ${start}.${areaLine}
 Return JSON exactly in this shape:
 {
  "title": "short catchy trip name, e.g. Memorable Thailand Holiday",
@@ -55519,7 +55730,7 @@ function validate(raw, input, start) {
     });
   }
   const b = raw.budget || {};
-  const stay = money3(b.stay), activities = money3(b.activities), transport2 = money3(b.transport), food = money3(b.food);
+  const stay = money4(b.stay), activities = money4(b.activities), transport2 = money4(b.transport), food = money4(b.food);
   const sum = stay + activities + transport2 + food;
   if (!(sum > 0)) return null;
   const tipList = (x) => (Array.isArray(x) ? x : []).map((t) => str3(t, 220)).filter(Boolean).slice(0, 5);
@@ -55535,7 +55746,7 @@ function validate(raw, input, start) {
     stays,
     itinerary,
     activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
-    budget: { stay, activities, transport: transport2, food, total: sum, note: str3(b.note, 240) || "Estimate for the whole group." },
+    budget: { stay, activities, transport: transport2, food, total: sum, note: str3(b.note, 240) || "Estimate for the whole group.", basis: { stay: "estimate", transport: "estimate" } },
     tips: { bestTime: str3(tips.bestTime, 240) || "Check the season before you book.", visa: tipList(tips.visa), money: tipList(tips.money), safety: tipList(tips.safety) },
     source: "ai"
   };
@@ -55571,7 +55782,7 @@ function fallbackPlan(input, start) {
     stays: [{ place, nights }],
     itinerary,
     activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
-    budget: { stay, activities, transport: transport2, food, total: stay + activities + transport2 + food, note: "Generic mid-range estimate for the whole group." },
+    budget: { stay, activities, transport: transport2, food, total: stay + activities + transport2 + food, note: "Generic mid-range estimate for the whole group.", basis: { stay: "estimate", transport: "estimate" } },
     tips: {
       bestTime: "Check the weather for your dates before you book.",
       visa: ["Check entry rules and visa needs for your passport before booking."],
@@ -55581,7 +55792,42 @@ function fallbackPlan(input, start) {
     source: "fallback"
   };
 }
+function groundPlanInLivePrices(plan, quotes) {
+  const hotelNight = cheapest2(quotes.hotels);
+  const cabDay = cheapest2(quotes.cabs);
+  const basis = { ...plan.budget.basis };
+  let { stay, transport: transport2, food, activities, note } = plan.budget;
+  if (hotelNight > 0) {
+    stay = hotelNight * plan.nights;
+    basis.stay = "live";
+  }
+  if (cabDay > 0) {
+    transport2 = cabDay * plan.days;
+    basis.transport = "live";
+  }
+  const total = stay + activities + transport2 + food;
+  const parts = [];
+  parts.push(basis.stay === "live" ? `Stay priced from the cheapest live hotel row (\u20B9 ${hotelNight.toLocaleString("en-IN")} per night x ${plan.nights} nights).` : "Stay is an AI estimate (no live hotel price came back).");
+  parts.push(basis.transport === "live" ? `Local transport priced from the cheapest live cab row (\u20B9 ${cabDay.toLocaleString("en-IN")} per day x ${plan.days} days).` : "Local transport is an AI estimate.");
+  if (quotes.flights.length) parts.push("Flight options are listed separately and are not part of this total.");
+  return {
+    ...plan,
+    quotes,
+    budget: { stay, activities, transport: transport2, food, total, note: parts.join(" "), basis }
+  };
+}
 async function planTrip(input) {
+  const plan = await planTripCore(input);
+  try {
+    const dest = resolveDestination(input.destination);
+    const quotes = await fetchLiveQuotes(dest.priceCity, startDateOf(input));
+    const grounded = groundPlanInLivePrices(plan, quotes);
+    return dest.viaGateway ? { ...grounded, summary: `${grounded.summary} ${dest.note}`.trim(), gatewayNote: dest.note } : grounded;
+  } catch {
+    return plan;
+  }
+}
+async function planTripCore(input) {
   const start = startDateOf(input);
   if (!settings.aiAssistEnabled || !settings.geminiApiKey) {
     if (!globalThis.__t1sTripNoKeyLogged) {
@@ -55614,17 +55860,19 @@ async function planTrip(input) {
     return fallbackPlan(input, start);
   }
 }
-var clampInt, str3, money3, SYSTEM;
+var clampInt, str3, money4, SYSTEM;
 var init_tripPlanner = __esm({
   "server/trip/tripPlanner.ts"() {
     init_settings();
     init_masterPrompt();
+    init_tripQuotes();
+    init_destination();
     clampInt = (n, lo, hi, d) => {
       const v = Math.round(Number(n));
       return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
     };
     str3 = (x, max) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-    money3 = (x) => {
+    money4 = (x) => {
       const v = Math.round(Number(x));
       return Number.isFinite(v) && v > 0 ? Math.min(v, 5e6) : 0;
     };
@@ -55640,10 +55888,6 @@ Rules:
 });
 
 // server/trip/tripPdf.ts
-var tripPdf_exports = {};
-__export(tripPdf_exports, {
-  renderTripPdf: () => renderTripPdf
-});
 function findRoot() {
   const here = typeof __dirname === "string" ? __dirname : process.cwd();
   const cands = [process.cwd(), here, import_path9.default.resolve(here, ".."), import_path9.default.resolve(here, "..", "..")];
@@ -55651,6 +55895,11 @@ function findRoot() {
     if (import_fs9.default.existsSync(import_path9.default.join(c, "server", "assets", "fonts", "NotoSans-Regular.ttf"))) return c;
   }
   return process.cwd();
+}
+function readAtLabel(iso3) {
+  const d = new Date(iso3);
+  if (!Number.isFinite(d.getTime())) return "";
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 function fmtDate(iso3) {
   const d = /* @__PURE__ */ new Date(`${iso3}T00:00:00Z`);
@@ -55746,6 +55995,23 @@ function renderTripPdf(plan) {
     doc.font("B").fontSize(26).fillColor(BLUE).text(inr3(plan.budget.total), M + 16, ty + 84, { continued: true });
     doc.font("B").fontSize(10).fillColor(GREY).text(`   for ${plan.travellers}`, { continued: false });
     doc.y = ty + 146;
+    if (plan.quotes) {
+      room(86);
+      const qy = doc.y + 10;
+      const cards = [
+        ["Hotel", plan.quotes.hotels.length ? `${inr3(plan.quotes.hotels[0].price)}` : "-", plan.quotes.hotels.length ? `per night, ${plan.quotes.hotels[0].seller}` : "no live price now"],
+        ["Flight", plan.quotes.flights.length ? `${inr3(plan.quotes.flights[0].price)}` : "-", plan.quotes.flights.length ? `per person, ${plan.quotes.flights[0].seller}` : "no live price now"],
+        ["Cab", plan.quotes.cabs.length ? `${inr3(plan.quotes.cabs[0].price)}` : "-", plan.quotes.cabs.length ? `cheapest, ${plan.quotes.cabs[0].seller}` : "no live price now"]
+      ];
+      cards.forEach(([label, value, sub], i) => {
+        const x = M + i * (W2 / 3);
+        doc.roundedRect(x + 2, qy, W2 / 3 - 8, 66, 8).fillAndStroke("#ffffff", LINE);
+        doc.font("B").fontSize(9).fillColor(GREY).text(label.toUpperCase(), x + 12, qy + 10);
+        doc.font("B").fontSize(17).fillColor(BLUE).text(value, x + 12, qy + 24, { width: W2 / 3 - 26 });
+        doc.font("R").fontSize(7.5).fillColor(GREY).text(sub, x + 12, qy + 48, { width: W2 / 3 - 26, lineBreak: false, ellipsis: true });
+      });
+      doc.y = qy + 82;
+    }
     doc.font("R").fontSize(9).fillColor(GREY).text("Please think twice before printing. Save paper, it is good for the environment.", M, doc.y);
     doc.addPage();
     doc.font("B").fontSize(18).fillColor(BLUE).text("Your Itinerary", M, M);
@@ -55836,6 +56102,58 @@ function renderTripPdf(plan) {
       doc.moveTo(M, doc.y).lineTo(M + W2, doc.y).strokeColor(LINE).lineWidth(0.8).stroke();
       doc.moveDown(0.3);
     }
+    const q3 = plan.quotes;
+    if (q3) {
+      doc.addPage();
+      doc.font("B").fontSize(18).fillColor(BLUE).text("Live Prices Right Now", M, M);
+      doc.font("R").fontSize(9.5).fillColor(GREY).text(
+        `Real prices for ${q3.city}, read ${readAtLabel(q3.readAt)} IST from the sellers below. Fares and room rates move through the day, so confirm on the seller's page before you pay.`,
+        M,
+        doc.y + 2,
+        { width: W2, lineGap: 2 }
+      );
+      doc.moveDown(0.8);
+      const group = (label, rows2, status, per) => {
+        room(120);
+        doc.moveDown(0.5);
+        doc.font("B").fontSize(13).fillColor(INK).text(label, M, doc.y);
+        doc.moveDown(0.25);
+        if (!rows2.length) {
+          doc.font("R").fontSize(10).fillColor(GREY).text(status || `No live ${label.toLowerCase()} price right now.`, M, doc.y, { width: W2 });
+          doc.moveDown(0.6);
+          return;
+        }
+        const hy3 = doc.y;
+        doc.rect(M, hy3, W2, 22).fill(SOFT);
+        doc.font("B").fontSize(9).fillColor(INK).text("Seller and option", M + 8, hy3 + 7, { width: W2 - 150 });
+        doc.font("B").fontSize(9).fillColor(INK).text(per, M + W2 - 142, hy3 + 7, { width: 134, align: "right" });
+        doc.y = hy3 + 24;
+        for (const r of rows2) {
+          const detailH = r.detail ? 12 : 0;
+          const rowH = 30 + detailH;
+          room(rowH + 6);
+          const y = doc.y;
+          doc.rect(M, y, W2, rowH).strokeColor("#e5e7eb").lineWidth(0.8).stroke();
+          doc.font("B").fontSize(9).fillColor(BLUE).text(r.seller, M + 8, y + 6, { width: 90 });
+          doc.font("B").fontSize(9.5).fillColor(INK).text(r.title, M + 100, y + 6, { width: W2 - 250, lineBreak: false, ellipsis: true });
+          if (r.detail) doc.font("R").fontSize(8).fillColor(GREY).text(r.detail, M + 100, y + 19, { width: W2 - 250, lineBreak: false, ellipsis: true });
+          doc.font("B").fontSize(11).fillColor(INK).text(inr3(r.price), M + W2 - 142, y + 8, { width: 134, align: "right" });
+          doc.y = y + rowH + 2;
+        }
+        doc.moveDown(0.5);
+      };
+      group("Hotels", q3.hotels, q3.status.hotels, "per night");
+      group(`Flights from ${q3.origin}`, q3.flights, q3.status.flights, "per person");
+      group("Cabs and transfers", q3.cabs, q3.status.cabs, "per trip/day");
+      room(60);
+      doc.moveDown(0.4);
+      doc.font("R").fontSize(9).fillColor(GREY).text(
+        "Every row above is the cheapest real listing we could read for this destination at the time shown. Compare the full list, including other dates, on try1second.com.",
+        M,
+        doc.y,
+        { width: W2, lineGap: 2 }
+      );
+    }
     doc.addPage();
     doc.font("B").fontSize(18).fillColor(BLUE).text("Estimated Budget", M, M);
     doc.font("R").fontSize(9.5).fillColor(GREY).text(
@@ -55845,11 +56163,12 @@ function renderTripPdf(plan) {
       { width: W2 }
     );
     doc.moveDown(0.8);
+    const tag = (live) => live ? "  (live price)" : "  (AI estimate)";
     const rows = [
-      ["Stay", plan.budget.stay],
-      ["Activities and tours", plan.budget.activities],
-      ["Local transfers and transport", plan.budget.transport],
-      ["Food (beyond included breakfast)", plan.budget.food]
+      [`Stay${tag(plan.budget.basis.stay === "live")}`, plan.budget.stay],
+      ["Activities and tours  (AI estimate)", plan.budget.activities],
+      [`Local transfers and transport${tag(plan.budget.basis.transport === "live")}`, plan.budget.transport],
+      ["Food (beyond included breakfast)  (AI estimate)", plan.budget.food]
     ];
     const hy2 = doc.y;
     doc.rect(M, hy2, W2, 24).fill(SOFT);
@@ -55930,6 +56249,85 @@ var init_tripPdf = __esm({
     M = 40;
     W2 = PAGE_W - M * 2;
     inr3 = (n) => `\u20B9 ${Math.round(n).toLocaleString("en-IN")}`;
+  }
+});
+
+// server/trip/tripJobs.ts
+var tripJobs_exports = {};
+__export(tripJobs_exports, {
+  readTripJob: () => readTripJob,
+  startTripJob: () => startTripJob
+});
+function idOf() {
+  return `tj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+function view(r) {
+  const elapsedSec = Math.max(0, Math.round(((r.finishedAt || Date.now()) - r.startedAt) / 1e3));
+  return {
+    jobId: r.jobId,
+    status: r.status,
+    etaSec: ETA_SEC,
+    elapsedSec,
+    destination: r.destination,
+    days: r.days,
+    ...r.status === "ready" ? { fileName: r.fileName, title: r.title, total: r.total, source: r.source, pdfBase64: r.pdfBase64 } : {},
+    ...r.status === "failed" ? { error: r.error || "The plan could not be built." } : {}
+  };
+}
+async function save(rec) {
+  cachePut(keyOf2(rec.jobId), rec, JOB_TTL_SEC, JOB_TTL_SEC);
+}
+async function startTripJob(input) {
+  const rec = {
+    jobId: idOf(),
+    status: "building",
+    startedAt: Date.now(),
+    destination: input.destination,
+    days: input.days
+  };
+  await save(rec);
+  void (async () => {
+    try {
+      const plan = await planTrip(input);
+      const pdf = await renderTripPdf(plan);
+      const safeName = `Try1Second-${input.destination.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Trip"}-${input.days}D.pdf`;
+      const done = {
+        ...rec,
+        status: "ready",
+        finishedAt: Date.now(),
+        fileName: safeName,
+        title: plan.title,
+        total: plan.budget.total,
+        source: plan.source,
+        pdfBase64: pdf.toString("base64")
+      };
+      await save(done);
+      log.info("Trip", "job ready", { jobId: rec.jobId, ms: Date.now() - rec.startedAt, bytes: pdf.length });
+    } catch (e2) {
+      const failed = { ...rec, status: "failed", finishedAt: Date.now(), error: "The plan could not be built. Please try again." };
+      await save(failed);
+      log.warn("Trip", "job failed", { jobId: rec.jobId, error: String(e2?.message || e2).slice(0, 160) });
+    }
+  })();
+  return view(rec);
+}
+async function readTripJob(jobId) {
+  const id = String(jobId || "").trim();
+  if (!/^tj_[a-z0-9_]{4,40}$/.test(id)) return null;
+  const { value } = await cacheGet(keyOf2(id));
+  if (!value) return { jobId: id, status: "building", etaSec: ETA_SEC, elapsedSec: 0, destination: "", days: 0 };
+  return view(value);
+}
+var JOB_TTL_SEC, ETA_SEC, keyOf2;
+var init_tripJobs = __esm({
+  "server/trip/tripJobs.ts"() {
+    init_cache();
+    init_logger();
+    init_tripPlanner();
+    init_tripPdf();
+    JOB_TTL_SEC = 45 * 60;
+    ETA_SEC = 300;
+    keyOf2 = (id) => `trip:job:${id}`;
   }
 });
 
@@ -58048,7 +58446,7 @@ async function bootstrapBackend() {
   log.info("Bootstrap", `Sources loaded (db: ${loaded.dbKind}, overlay rows: ${loaded.loaded})`);
   await initCache();
 }
-var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, PLACE_IN_QUERY_VERTICALS, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, tripPlanHits, tripPlanCache, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
+var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, PLACE_IN_QUERY_VERTICALS, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, tripPlanHits, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
 var init_routes = __esm({
   "server/api/routes.ts"() {
     import_promises2 = require("node:fs/promises");
@@ -59484,38 +59882,34 @@ var init_routes = __esm({
       });
     });
     tripPlanHits = /* @__PURE__ */ new Map();
-    tripPlanCache = /* @__PURE__ */ new Map();
     apiRouter.post("/trip/plan", async (req, res) => {
       try {
-        const { normalizeTripInput: normalizeTripInput2, planTrip: planTrip2 } = await Promise.resolve().then(() => (init_tripPlanner(), tripPlanner_exports));
-        const { renderTripPdf: renderTripPdf2 } = await Promise.resolve().then(() => (init_tripPdf(), tripPdf_exports));
+        const { normalizeTripInput: normalizeTripInput2 } = await Promise.resolve().then(() => (init_tripPlanner(), tripPlanner_exports));
+        const { startTripJob: startTripJob2 } = await Promise.resolve().then(() => (init_tripJobs(), tripJobs_exports));
         const input = normalizeTripInput2(req.body || {});
         if (!input) return res.status(400).json({ success: false, error: "Tell me where you want to go and for how many days (2 to 14)." });
         const key = String(req.ip || sessionKeyOf(req) || "anon");
-        const cacheKey2 = `${input.destination.toLowerCase()}|${input.days}|${input.startDate || ""}|${input.travellers || ""}`;
-        let hit = tripPlanCache.get(cacheKey2);
-        if (!hit || Date.now() - hit.at > 20 * 6e4) {
-          if (!tripPlanAllowed(key)) return res.status(429).json({ success: false, error: "You have planned a few trips just now. Please try again in a few minutes." });
-          const plan = await planTrip2(input);
-          hit = { at: Date.now(), plan };
-          tripPlanCache.set(cacheKey2, hit);
-          if (tripPlanCache.size > 200) tripPlanCache.delete(tripPlanCache.keys().next().value);
-        }
-        const pdf = await renderTripPdf2(hit.plan);
-        const safeName = `Try1Second-${input.destination.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Trip"}-${input.days}D.pdf`;
+        if (!tripPlanAllowed(key)) return res.status(429).json({ success: false, error: "You have planned a few trips just now. Please try again in a few minutes." });
+        const job = await startTripJob2(input);
         return res.json({
           success: true,
-          fileName: safeName,
-          source: hit.plan.source,
-          title: hit.plan.title,
-          destination: hit.plan.destination,
-          days: hit.plan.days,
-          total: hit.plan.budget.total,
-          pdfBase64: pdf.toString("base64")
+          ...job,
+          message: `Your ${input.days}-day ${input.destination} plan is being built. This can take up to 5 minutes; the download button appears here as soon as it is ready.`
         });
       } catch (e2) {
-        log.warn("Trip", "plan failed", { error: String(e2?.message || e2).slice(0, 160) });
-        return res.status(500).json({ success: false, error: "Could not build your trip plan right now. Please try again." });
+        log.warn("Trip", "plan start failed", { error: String(e2?.message || e2).slice(0, 160) });
+        return res.status(500).json({ success: false, error: "Could not start your trip plan right now. Please try again." });
+      }
+    });
+    apiRouter.get("/trip/plan/:jobId", async (req, res) => {
+      try {
+        const { readTripJob: readTripJob2 } = await Promise.resolve().then(() => (init_tripJobs(), tripJobs_exports));
+        const job = await readTripJob2(String(req.params.jobId || ""));
+        if (!job) return res.status(404).json({ success: false, error: "That plan is no longer available. Please plan again." });
+        return res.json({ success: true, ...job });
+      } catch (e2) {
+        log.warn("Trip", "plan poll failed", { error: String(e2?.message || e2).slice(0, 160) });
+        return res.status(500).json({ success: false, error: "Could not check your plan right now." });
       }
     });
     apiRouter.post("/lens", async (req, res) => {
@@ -59862,7 +60256,7 @@ var init_routes = __esm({
           closestOnly = true;
         }
       }
-      const cheapest2 = offers[0] || null;
+      const cheapest3 = offers[0] || null;
       const seen = new Set(offers.map((r) => r.title.toLowerCase()));
       const relatedPool = all.filter((x) => !isSameProduct(lensQuery, String(x.o.title || ""), matchMode)).map(toRow).filter((r) => r.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase())).slice(0, 90);
       const photoMemo = globalThis.__t1sPhotoMemo ??= /* @__PURE__ */ new Map();
@@ -59893,12 +60287,12 @@ var init_routes = __esm({
             if (!row) break;
             try {
               const url2 = await resolveCatalogueImage(String(row.title || ""), "ecommerce");
-              const clean4 = url2 && url2.startsWith("https://") ? url2 : null;
-              photoMemo.set(String(row.title || "").toLowerCase(), { url: clean4, at: Date.now() });
+              const clean5 = url2 && url2.startsWith("https://") ? url2 : null;
+              photoMemo.set(String(row.title || "").toLowerCase(), { url: clean5, at: Date.now() });
               if (photoMemo.size > 800) photoMemo.delete(photoMemo.keys().next().value);
-              if (clean4) {
-                row.image = clean4;
-                row.images = [clean4, ...Array.isArray(row.images) ? row.images : []].slice(0, 8);
+              if (clean5) {
+                row.image = clean5;
+                row.images = [clean5, ...Array.isArray(row.images) ? row.images : []].slice(0, 8);
               }
             } catch {
             }
@@ -59968,10 +60362,10 @@ var init_routes = __esm({
           })).finally(() => deepRefreshInFlight.delete(key));
         }
       }
-      const currentPrice = cheapest2?.price ?? product.pagePrice ?? 0;
-      const deal = analyseDeal(currentPrice, history, cheapest2?.price ?? null);
-      const pageVsCheapest = product.pagePrice && cheapest2 ? { pagePrice: product.pagePrice, cheapest: cheapest2.price, saving: Math.max(0, product.pagePrice - cheapest2.price) } : null;
-      const images = Array.from(new Set([product.image, cheapest2?.image, ...cheapest2?.images || [], ...offers.map((o) => o.image)].filter((u) => typeof u === "string" && u.startsWith("https://")))).slice(0, 8);
+      const currentPrice = cheapest3?.price ?? product.pagePrice ?? 0;
+      const deal = analyseDeal(currentPrice, history, cheapest3?.price ?? null);
+      const pageVsCheapest = product.pagePrice && cheapest3 ? { pagePrice: product.pagePrice, cheapest: cheapest3.price, saving: Math.max(0, product.pagePrice - cheapest3.price) } : null;
+      const images = Array.from(new Set([product.image, cheapest3?.image, ...cheapest3?.images || [], ...offers.map((o) => o.image)].filter((u) => typeof u === "string" && u.startsWith("https://")))).slice(0, 8);
       if (images.length === 0 && offers.length > 0) {
         const askVertical = String(req.body?.vertical || "").toLowerCase();
         const verticalOrder = Array.from(new Set([
@@ -59999,7 +60393,7 @@ var init_routes = __esm({
         spellingCorrected: Boolean(spellingFix?.corrected),
         spellingFixes: spellingFix?.fixes || [],
         staleSeconds,
-        cheapest: cheapest2,
+        cheapest: cheapest3,
         offers,
         related,
         series,
@@ -61441,7 +61835,7 @@ function validateProfile(i) {
   if (!domain || !domain.includes(".")) return { ok: false, error: "Company domain is required (e.g. flipkart.com)" };
   if (!AFFILIATE_NETWORKS.includes(network)) return { ok: false, error: "Unknown network" };
   if (!template) {
-    const clean4 = {
+    const clean5 = {
       slug: slug5,
       company_domain: domain,
       network: AFFILIATE_NETWORKS.includes(network) ? network : "direct",
@@ -61454,7 +61848,7 @@ function validateProfile(i) {
       display_name: String(i.display_name ?? "").trim().slice(0, 120) || null,
       active: i.active === false ? 0 : 1
     };
-    return { ok: true, clean: clean4 };
+    return { ok: true, clean: clean5 };
   }
   if (!template.includes("{url}") && !template.includes("{url2}")) return { ok: false, error: "Template must contain {url} (or {url2}) where the merchant page goes" };
   let probe;
@@ -67365,11 +67759,11 @@ function asOf(ms) {
 }
 function renderPriceHtml(entry, siblings, origin2) {
   const fresh = isPriceFresh(entry);
-  const cheapest2 = entry.vendors[0];
+  const cheapest3 = entry.vendors[0];
   const dearest = entry.vendors[entry.vendors.length - 1];
-  const save = entry.high - entry.low;
-  const title = `${entry.product} price in ${entry.city} - ${inr4(entry.low)} at ${cheapest2.vendor}${entry.vendors[1] ? ` vs ${inr4(entry.vendors[1].price)} at ${entry.vendors[1].vendor}` : ""}`;
-  const desc = `${entry.product} price in ${entry.city} today: cheapest is ${inr4(entry.low)} at ${cheapest2.vendor}${save > 0 ? `, ${inr4(save)} less than ${dearest.vendor} at ${inr4(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores, checked ${asOf(entry.checkedAt)}.`;
+  const save2 = entry.high - entry.low;
+  const title = `${entry.product} price in ${entry.city} - ${inr4(entry.low)} at ${cheapest3.vendor}${entry.vendors[1] ? ` vs ${inr4(entry.vendors[1].price)} at ${entry.vendors[1].vendor}` : ""}`;
+  const desc = `${entry.product} price in ${entry.city} today: cheapest is ${inr4(entry.low)} at ${cheapest3.vendor}${save2 > 0 ? `, ${inr4(save2)} less than ${dearest.vendor} at ${inr4(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores, checked ${asOf(entry.checkedAt)}.`;
   const canonical = `${origin2}${entry.path}`;
   const rows = entry.vendors.map((v, i) => `
       <tr${i === 0 ? ' class="best"' : ""}>
@@ -67383,11 +67777,11 @@ function renderPriceHtml(entry, siblings, origin2) {
   const faqs = [
     [
       `What is the price of ${entry.product} in ${entry.city} today?`,
-      `${inr4(entry.low)} at ${cheapest2.vendor}${save > 0 ? `, the lowest of ${entry.vendors.length} stores we checked` : ""}. The same item is ${inr4(entry.high)} at ${dearest.vendor}. Prices checked ${asOf(entry.checkedAt)}.`
+      `${inr4(entry.low)} at ${cheapest3.vendor}${save2 > 0 ? `, the lowest of ${entry.vendors.length} stores we checked` : ""}. The same item is ${inr4(entry.high)} at ${dearest.vendor}. Prices checked ${asOf(entry.checkedAt)}.`
     ],
     [
       `Where is ${entry.product} cheapest in ${entry.city}?`,
-      `${cheapest2.vendor} shows ${inr4(cheapest2.price)}, which is ${save > 0 ? `${inr4(save)} below the highest price we found` : "the only price we could verify"}.`
+      `${cheapest3.vendor} shows ${inr4(cheapest3.price)}, which is ${save2 > 0 ? `${inr4(save2)} below the highest price we found` : "the only price we could verify"}.`
     ],
     [
       "How often are these prices updated?",
@@ -67450,7 +67844,7 @@ ${ld}
 <main>
 <nav class="crumbs"><a href="/">Try1Second</a> / <a href="/price">Price comparisons</a> / ${esc5(entry.product)} in ${esc5(entry.city)}</nav>
 <h1>${esc5(entry.product)} price in ${esc5(entry.city)}</h1>
-<p class="lede">Cheapest today: <b>${inr4(entry.low)}</b> at ${esc5(cheapest2.vendor)}${save > 0 ? `, ${inr4(save)} less than ${esc5(dearest.vendor)} at ${inr4(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores.</p>
+<p class="lede">Cheapest today: <b>${inr4(entry.low)}</b> at ${esc5(cheapest3.vendor)}${save2 > 0 ? `, ${inr4(save2)} less than ${esc5(dearest.vendor)} at ${inr4(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores.</p>
 <p class="stamp">Prices last verified ${asOf(entry.checkedAt)} IST.${fresh ? "" : " This comparison is due for a refresh and is not offered for indexing until it is."}</p>
 <table>
 <thead><tr><th>Store</th><th>Price</th><th>Buy</th><th>Checked</th></tr></thead>
@@ -67458,7 +67852,7 @@ ${ld}
 </tbody></table>
 <p class="muted">Prices and stock change through the day; the store's own checkout is the price you pay. We do not add a markup or invent a discount.</p>
 <h2>${esc5(entry.product)} price in ${esc5(entry.city)}: what the numbers mean</h2>
-<p>The table lists every seller we could verify for ${esc5(entry.product)} in ${esc5(entry.city)}. The spread between the cheapest and the dearest of them is ${inr4(save)}${save > 0 ? `, about ${Math.round(save / entry.high * 100)}% of the highest price` : ""}. Delivery fees, surge and membership offers are applied at the store's checkout, so the best total can differ from the best sticker price when your basket is small.</p>
+<p>The table lists every seller we could verify for ${esc5(entry.product)} in ${esc5(entry.city)}. The spread between the cheapest and the dearest of them is ${inr4(save2)}${save2 > 0 ? `, about ${Math.round(save2 / entry.high * 100)}% of the highest price` : ""}. Delivery fees, surge and membership offers are applied at the store's checkout, so the best total can differ from the best sticker price when your basket is small.</p>
 ${faqHtml}
 ${linkList(otherCities, `${esc5(entry.product)} in other cities`)}
 ${linkList(sameCity, `Other price comparisons in ${esc5(entry.city)}`)}
@@ -68203,8 +68597,8 @@ function resolveAppRoute(path22) {
   return { vertical: vid };
 }
 function resolveSeoPage(path22) {
-  let clean4 = path22.split("?")[0].replace(/\/+$/, "") || "/";
-  if (clean4 === BRAND_PAGE_PATH) return brandPage();
+  let clean5 = path22.split("?")[0].replace(/\/+$/, "") || "/";
+  if (clean5 === BRAND_PAGE_PATH) return brandPage();
   const ALIAS = {
     movie: "movies",
     cab: "cabs",
@@ -68213,14 +68607,14 @@ function resolveSeoPage(path22) {
     ecom: "ecommerce",
     grocery10: "grocery"
   };
-  const aliasSeg = clean4.split("/").filter(Boolean);
-  if (aliasSeg.length && ALIAS[aliasSeg[0]]) clean4 = "/" + [ALIAS[aliasSeg[0]], ...aliasSeg.slice(1)].join("/");
-  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(clean4);
+  const aliasSeg = clean5.split("/").filter(Boolean);
+  if (aliasSeg.length && ALIAS[aliasSeg[0]]) clean5 = "/" + [ALIAS[aliasSeg[0]], ...aliasSeg.slice(1)].join("/");
+  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(clean5);
   if (prod) {
     const words3 = prod[1].split("-").filter((w) => w.length > 1);
     const label = words3.map((w) => /^[0-9]+$/.test(w) ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
     return {
-      path: clean4,
+      path: clean5,
       title: `${label} \u2014 Live Prices From Every Store | Try1Second`,
       description: `Compare live prices for ${label} across Amazon, Flipkart, Croma, Reliance Digital, Tata CLiQ, JioMart and quick-commerce stores. Lowest verified price first, updated continuously.`,
       h1: `${label} \u2014 compare live prices`,
@@ -68228,7 +68622,7 @@ function resolveSeoPage(path22) {
         `Try1Second scans every store that sells ${label} and ranks the offers by the price you actually pay, including delivery fees where the seller publishes them.`,
         `Prices on this page come from our own verified catalogue, so the list below is a real snapshot rather than an estimate. Open the live page to watch it update while the scan runs.`
       ],
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Shopping", path: "/ecommerce" }, { name: label, path: clean4 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Shopping", path: "/ecommerce" }, { name: label, path: clean5 }],
       faqs: [
         { q: `Where is ${label} cheapest?`, a: `Try1Second compares Amazon, Flipkart, Croma, Reliance Digital, Tata CLiQ, JioMart and the 10-minute stores, then shows the lowest verified price first. It changes by the hour, so the page is refreshed continuously.` },
         { q: `Are these prices live?`, a: `The snapshot on this page is our last verified read and is stamped with the time it was captured. The live comparison page re-checks every source each time it opens.` }
@@ -68239,10 +68633,10 @@ function resolveSeoPage(path22) {
       ]
     };
   }
-  if (clean4 === "/about" || clean4 === "/privacy") {
-    const isAbout = clean4 === "/about";
+  if (clean5 === "/about" || clean5 === "/privacy") {
+    const isAbout = clean5 === "/about";
     return {
-      path: clean4,
+      path: clean5,
       title: isAbout ? "About Us \u2014 Try1Second" : "Privacy Policy \u2014 Try1Second",
       description: isAbout ? "Try1Second is an independent Indian metasearch engine comparing live prices across 13 verticals \u2014 travel, shopping, everyday and finance." : "How Try1Second collects, uses and protects your data: account info, search and location data, cookies, advertising and your rights.",
       h1: isAbout ? "About Try1Second" : "Privacy Policy",
@@ -68254,13 +68648,13 @@ function resolveSeoPage(path22) {
         { q: "What data does Try1Second collect?", a: "Account info when you sign in with Google, your search queries, approximate location for local searches, and basic technical data to keep the service fast and safe." },
         { q: "How do I delete my data?", a: "Email info@try1second.com and we will delete your account and associated data within a reasonable period." }
       ],
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: isAbout ? "About" : "Privacy", path: clean4 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: isAbout ? "About" : "Privacy", path: clean5 }],
       links: [{ label: isAbout ? "Privacy Policy" : "About Us", href: isAbout ? "/privacy" : "/about" }]
     };
   }
-  const app = resolveAppRoute(clean4);
-  if (clean4 !== "/" && !app) return null;
-  if (clean4 === "/") {
+  const app = resolveAppRoute(clean5);
+  if (clean5 !== "/" && !app) return null;
+  if (clean5 === "/") {
     return {
       path: "/",
       // OWNER 9 Nov: the old title/H1 said "Compare Anything. One Second Is All It Takes." - pure
@@ -68301,20 +68695,20 @@ function resolveSeoPage(path22) {
       ]
     };
   }
-  const seg = clean4.split("/").filter(Boolean);
+  const seg = clean5.split("/").filter(Boolean);
   const head3 = seg[0];
   const tail = seg[1];
   const meta = verticalBySlug(head3);
   if (!meta) return null;
   if (!tail) {
     return {
-      path: clean4,
+      path: clean5,
       title: meta.title,
       description: meta.description,
       h1: meta.h1,
       intro: meta.intro,
       faqs: meta.faqs,
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: meta.label, path: clean4 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: meta.label, path: clean5 }],
       // OWNER 10 Nov: the vertical hub is the page the homepage links, so it must hand that equity on to
       // the answer layer: its own "best in India" page, the state answers that already name real cities,
       // and the answers index. Order matters - hub first, then states, then the index.
@@ -68325,7 +68719,7 @@ function resolveSeoPage(path22) {
           href: `/best/${head3}/${st.slug}`
         })),
         ...intentLinksFor(head3),
-        ...seoLinksFor(clean4),
+        ...seoLinksFor(clean5),
         { label: "Best prices in every state", href: "/answers" }
       ]
     };
@@ -68340,7 +68734,7 @@ function resolveSeoPage(path22) {
       const listPhrase = others.slice(0, 4).join(", ");
       const noun = isFlights ? "flights" : "buses";
       return {
-        path: clean4,
+        path: clean5,
         title: isFlights ? `Flights from ${C} \u2014 Compare Live Airfares to ${others.length} Cities | Try1Second` : `Bus Tickets from ${C} \u2014 Compare Live Fares to ${others.length} Cities | Try1Second`,
         description: isFlights ? `Compare live ${noun} from ${C} to ${listPhrase} and ${others.length - 4 > 0 ? `${others.length - 4} more` : "more"} cities across airlines and OTAs. Every fare ranked lowest first, direct booking links included.` : `Compare live bus fares from ${C} to ${listPhrase} and more across redBus, zingbus, AbhiBus and state carriers. Every operator and price on one screen, cheapest seat first.`,
         h1: isFlights ? `Flights from ${C} \u2014 Live Fare Comparison` : `Bus from ${C} \u2014 Live Fare Comparison`,
@@ -68359,7 +68753,7 @@ function resolveSeoPage(path22) {
         breadcrumbs: [
           { name: "Home", path: "/" },
           { name: isFlights ? "Flights" : "Bus", path: isFlights ? "/flights" : "/bus" },
-          { name: `${isFlights ? "Flights" : "Bus"} from ${C}`, path: clean4 }
+          { name: `${isFlights ? "Flights" : "Bus"} from ${C}`, path: clean5 }
         ],
         links: [
           { label: isFlights ? "All flight routes" : "All bus routes", href: isFlights ? "/flights" : "/bus" },
@@ -68382,7 +68776,7 @@ function resolveSeoPage(path22) {
     const routeName = `${A} to ${B}`;
     const codeSuffix = aI && bI ? ` (${aI}\u2013${bI})` : "";
     return {
-      path: clean4,
+      path: clean5,
       title: `${A} to ${B} Flights \u2014 Compare Live Airfares${codeSuffix} | Try1Second`,
       description: `Compare live ${A} to ${B} flight fares across 16+ airlines and OTAs. Every ${routeName} airfare ranked lowest first, direct booking links included.`,
       h1: `${A} to ${B} Flights \u2014 Live Fare Comparison`,
@@ -68396,7 +68790,7 @@ function resolveSeoPage(path22) {
         { q: "Do you add any booking fee?", a: "No. You book on the airline or OTA site at their price \u2014 Try1Second only finds and ranks the fares." },
         { q: `Can I book ${A} to ${B} flights from outside India?`, a: `Yes. NRIs and travellers in Dubai, Singapore, London, New York and the Gulf see the same live INR fares for ${routeName} and pay on the airline or OTA checkout from any country.` }
       ],
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Flights", path: "/flights" }, { name: `${A} to ${B}`, path: clean4 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Flights", path: "/flights" }, { name: `${A} to ${B}`, path: clean5 }],
       links: [
         { label: "All flight routes", href: "/flights" },
         ...FLIGHT_ROUTES.filter(([a, b]) => a === m[1] || b === m[2]).slice(0, 5).map(([a, b]) => ({ label: `${cityName(a)} to ${cityName(b)} flights`, href: `/flights/${routeSlug(a, b, "flights")}` })),
@@ -68410,7 +68804,7 @@ function resolveSeoPage(path22) {
     const m = /^([a-z]+(?:-[a-z]+)*?)-to-([a-z]+(?:-[a-z]+)*?)-bus$/.exec(tail);
     const A = cityName(m[1]), B = cityName(m[2]);
     return {
-      path: clean4,
+      path: clean5,
       title: `${A} to ${B} Bus Tickets \u2014 Compare Live Fares & Operators | Try1Second`,
       description: `Compare live ${A} to ${B} bus fares across redBus, zingbus, AbhiBus and state carriers. Every operator and price on one screen, cheapest seat first.`,
       h1: `${A} to ${B} Bus \u2014 Fare and Operator Comparison`,
@@ -68422,7 +68816,7 @@ function resolveSeoPage(path22) {
         { q: `Which operators run ${A} to ${B} buses?`, a: `The comparison on this page lists every operator our sources return live for the route \u2014 typically private carriers plus state road transport buses.` },
         { q: "Are bus fares live?", a: "Fares are fetched live at search time from the booking platforms we query. Confirm the final fare on the booking page." }
       ],
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Bus", path: "/bus" }, { name: `${A} to ${B}`, path: clean4 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Bus", path: "/bus" }, { name: `${A} to ${B}`, path: clean5 }],
       links: [
         { label: "All bus routes", href: "/bus" },
         { label: `${A} to ${B} flights`, href: `/flights/${routeSlug(m[1], m[2], "flights")}` },
@@ -68466,14 +68860,14 @@ function resolveSeoPage(path22) {
     const elsewhere = CITIES.filter((x) => x.slug !== tail && (!stateOfThisCity || CITY_STATE[x.name.toLowerCase()] !== stateOfThisCity));
     const others = [...sameState.slice(0, 4), ...elsewhere.slice(0, 6)].slice(0, 6);
     return {
-      path: clean4,
+      path: clean5,
       title: head3 === "movies" && movie ? `Movie Ticket Prices in ${c} \u2014 Compare Every Platform | Try1Second` : `${vmeta.label} in ${c} \u2014 Compare Live Prices | Try1Second`,
       description: head3 === "movies" && movie ? `Compare movie ticket prices in ${c} across every booking platform, per show. Cinemas screening ${movie.languages.slice(0, 3).join(", ")} releases, seat classes and fees compared live.` : `Compare live ${noun} in ${c} across every major provider in one second. All of ${c}\u2019s prices side by side, lowest first.`,
       h1: head3 === "movies" && movie ? `Movie Ticket Price Comparison in ${c}` : `${vmeta.label} in ${c} \u2014 Live Price Comparison`,
       intro: movieIntro,
       ...movie ? { body: [`Before you pay in ${c}: ${movie.checks.join(" ")}`] } : {},
       faqs: movieFaqs,
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: vmeta.label, path: `/${head3}` }, { name: c, path: clean4 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: vmeta.label, path: `/${head3}` }, { name: c, path: clean5 }],
       links: [
         { label: `${vmeta.label} home`, href: `/${head3}` },
         ...others.map((x) => ({ label: `${vmeta.label} in ${x.name}`, href: `/${head3}/${x.slug}` })),
@@ -68502,7 +68896,7 @@ function resolveSeoPage(path22) {
     const label = t.label;
     const isEcom = head3 === "ecommerce";
     return {
-      path: clean4,
+      path: clean5,
       title: isEcom ? `Compare ${label} Prices Across Amazon, Flipkart & More | Try1Second` : `Compare ${label} \u2014 Live Rates & Offers Across India | Try1Second`,
       description: isEcom ? `Compare live ${label.toLowerCase()} prices across Amazon, Flipkart, Myntra and more in one second. Every store\u2019s price for the same product, lowest first.` : `Compare live ${label.toLowerCase()} rates and offers across Indian providers in one second. Real numbers, ranked, with direct apply links.`,
       h1: isEcom ? `${label} Price Comparison \u2014 Every Store, One List` : `${label} Comparison \u2014 Live Rates Side by Side`,
@@ -68517,7 +68911,7 @@ function resolveSeoPage(path22) {
         { q: `How fresh are the ${label.toLowerCase()} results?`, a: "Every number is scanned live from provider sources at search time \u2014 the page never shows stale manual listings." },
         { q: "Is this comparison free?", a: "Yes. Comparison is always free; we may earn a commission when you complete a purchase or application on the provider\u2019s site." }
       ],
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: meta.label, path: `/${head3}` }, { name: label, path: clean4 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: meta.label, path: `/${head3}` }, { name: label, path: clean5 }],
       links: [
         { label: `${meta.label} home`, href: `/${head3}` },
         ...table[head3].filter((x) => x.slug !== tail).slice(0, 6).map((x) => ({ label: x.label, href: `/${head3}/${x.slug}` }))
@@ -69737,8 +70131,8 @@ __export(agentReady_exports, {
   serverCard: () => serverCard
 });
 function isSecretPortalPath(path22) {
-  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
-  return SECRET_PORTAL_PATHS.has(clean4);
+  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
+  return SECRET_PORTAL_PATHS.has(clean5);
 }
 function knownPaths() {
   if (knownCache && Date.now() - knownCache.at < 5 * 6e4) return knownCache.set;
@@ -69751,16 +70145,16 @@ function knownPaths() {
   return set;
 }
 function isKnownPath(path22) {
-  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
-  if (clean4 === "/") return true;
-  if (clean4 === "/llms.txt" || clean4 === "/llms-full.txt" || clean4 === "/mcp") return true;
-  if (clean4.startsWith("/.well-known/")) return true;
-  if (knownPaths().has(clean4)) return true;
-  return APP_PREFIXES.some((p) => clean4.startsWith(p));
+  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+  if (clean5 === "/") return true;
+  if (clean5 === "/llms.txt" || clean5 === "/llms-full.txt" || clean5 === "/mcp") return true;
+  if (clean5.startsWith("/.well-known/")) return true;
+  if (knownPaths().has(clean5)) return true;
+  return APP_PREFIXES.some((p) => clean5.startsWith(p));
 }
 function origin(path22) {
-  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "");
-  return `${SEO_HOST}${clean4 || "/"}`;
+  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "");
+  return `${SEO_HOST}${clean5 || "/"}`;
 }
 function keyPages() {
   const rows = [
@@ -69839,18 +70233,18 @@ function llmsFullText() {
   return lines.join("\n");
 }
 function markdownForPath(path22) {
-  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
-  const page = resolveSeoPage(clean4);
-  const title = page?.title || (clean4 === "/" ? `${BRAND} \u2014 one second price comparison` : clean4);
+  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+  const page = resolveSeoPage(clean5);
+  const title = page?.title || (clean5 === "/" ? `${BRAND} \u2014 one second price comparison` : clean5);
   const description = page?.description || SUMMARY;
   const lines = [];
   lines.push(`# ${title}`);
   lines.push("");
   lines.push(`> ${description}`);
   lines.push("");
-  lines.push(`Canonical: ${origin(clean4)}`);
+  lines.push(`Canonical: ${origin(clean5)}`);
   lines.push("");
-  if (clean4 === "/") {
+  if (clean5 === "/") {
     lines.push("## What this site does");
     lines.push("");
     lines.push(SUMMARY);
@@ -70555,9 +70949,9 @@ function hubPage() {
   };
 }
 function resolveAnswerPage(path22) {
-  const clean4 = ("/" + String(path22 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
-  if (clean4 === "/answers" || clean4 === "/best") return hubPage();
-  const m = /^\/best\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(clean4);
+  const clean5 = ("/" + String(path22 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
+  if (clean5 === "/answers" || clean5 === "/best") return hubPage();
+  const m = /^\/best\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(clean5);
   if (!m) return null;
   const slug5 = m[1];
   if (!m[2]) return verticalPage(slug5);
@@ -70767,10 +71161,10 @@ __export(liveSnapshot_exports, {
   snapshotJsonLd: () => snapshotJsonLd
 });
 function pagePlacement(path22) {
-  const clean4 = (path22 || "/").replace(/\/+$/, "");
-  if (clean4 === "" || clean4 === "/") return {};
-  if (/^\/(product|best|guides|answers)\b/.test(clean4)) return {};
-  const segs = clean4.split("/").filter(Boolean);
+  const clean5 = (path22 || "/").replace(/\/+$/, "");
+  if (clean5 === "" || clean5 === "/") return {};
+  if (/^\/(product|best|guides|answers)\b/.test(clean5)) return {};
+  const segs = clean5.split("/").filter(Boolean);
   if (segs.length !== 2) return {};
   const tail = decodeURIComponent(segs[1]);
   if (/-to-/.test(tail) || /-bus$/.test(tail)) {
@@ -71252,7 +71646,7 @@ async function fetchFilm(citySlug2, filmSlug) {
 function html(d) {
   const path22 = `/movies/${d.citySlug}/${d.filmSlug}`;
   const canonical = `${ORIGIN2}${path22}`;
-  const cheapest2 = d.cheapest;
+  const cheapest3 = d.cheapest;
   const sellerNames = d.rows.map((r) => r.seller);
   const showBlocks = d.rows.filter((r) => r.shows.length).map((r) => `
       <section class="card">
@@ -71262,15 +71656,15 @@ function html(d) {
         </ul>
         ${r.url ? `<a class="cta" href="${esc10(r.url)}" rel="nofollow sponsored noopener">Book on ${esc10(r.seller)}</a>` : ""}
       </section>`).join("");
-  const allSame = d.dearest === cheapest2.price;
+  const allSame = d.dearest === cheapest3.price;
   const faqs = [
     {
       q: `Where is ${d.film} cheapest in ${d.city} right now?`,
-      a: `${cheapest2.seller} shows the lowest price we can read for ${d.film} in ${d.city}: ${rupees5(cheapest2.price)}. ` + (d.rows.length === 1 ? "No other platform returned a live price for this film in this city at the time of this reading." : allSame ? `Every platform we compared (${sellerNames.join(", ")}) lists it at the same price right now.` : `The other platform we compared, ${sellerNames.slice(1).join(", ")}, is priced up to ${rupees5(d.dearest)} for the same film.`)
+      a: `${cheapest3.seller} shows the lowest price we can read for ${d.film} in ${d.city}: ${rupees5(cheapest3.price)}. ` + (d.rows.length === 1 ? "No other platform returned a live price for this film in this city at the time of this reading." : allSame ? `Every platform we compared (${sellerNames.join(", ")}) lists it at the same price right now.` : `The other platform we compared, ${sellerNames.slice(1).join(", ")}, is priced up to ${rupees5(d.dearest)} for the same film.`)
     },
     {
       q: `How much are ${d.film} ticket prices in ${d.city}?`,
-      a: (allSame ? `Every platform we read lists ${d.film} at ${rupees5(cheapest2.price)} in ${d.city} right now. ` : `The prices we read range from ${rupees5(cheapest2.price)} to ${rupees5(d.dearest)} depending on the platform, the cinema and the seat class. `) + `Seat classes are priced separately inside the same hall, so compare the exact class you want, not the cinema's "from" price.`
+      a: (allSame ? `Every platform we read lists ${d.film} at ${rupees5(cheapest3.price)} in ${d.city} right now. ` : `The prices we read range from ${rupees5(cheapest3.price)} to ${rupees5(d.dearest)} depending on the platform, the cinema and the seat class. `) + `Seat classes are priced separately inside the same hall, so compare the exact class you want, not the cinema's "from" price.`
     },
     {
       q: `Which seat classes are available for ${d.film} in ${d.city}?`,
@@ -71296,7 +71690,7 @@ function html(d) {
       aggregateOffer: {
         "@type": "AggregateOffer",
         priceCurrency: "INR",
-        lowPrice: cheapest2.price,
+        lowPrice: cheapest3.price,
         highPrice: d.dearest,
         offerCount: d.rows.length,
         availability: "https://schema.org/InStock"
@@ -71322,8 +71716,8 @@ function html(d) {
       }))
     }
   ];
-  const title = `${d.film} Ticket Price in ${d.city} \u2014 ${rupees5(cheapest2.price)} on ${cheapest2.seller} | Try1Second`;
-  const description = `${d.film} ticket prices in ${d.city} compared live across ${sellerNames.join(", ")}. Cheapest right now ${rupees5(cheapest2.price)} on ${cheapest2.seller}, showtimes and seat classes included.`;
+  const title = `${d.film} Ticket Price in ${d.city} \u2014 ${rupees5(cheapest3.price)} on ${cheapest3.seller} | Try1Second`;
+  const description = `${d.film} ticket prices in ${d.city} compared live across ${sellerNames.join(", ")}. Cheapest right now ${rupees5(cheapest3.price)} on ${cheapest3.seller}, showtimes and seat classes included.`;
   return `<!doctype html>
 <html lang="en-IN">
 <head>
@@ -71382,10 +71776,10 @@ footer a{color:var(--muted);margin-right:10px}
   <p class="lead">Live price comparison \xB7 ${esc10(d.city)}</p>
   <h1>${esc10(d.film)} ticket price in ${esc10(d.city)}</h1>
   <div class="hero">
-    <div class="big">${rupees5(cheapest2.price)}</div>
-    <div class="who">cheapest ticket we can read right now \xB7 ${esc10(cheapest2.seller)}${d.rows.length > 1 ? ` \xB7 ${d.rows.length} platforms compared` : ""}</div>
+    <div class="big">${rupees5(cheapest3.price)}</div>
+    <div class="who">cheapest ticket we can read right now \xB7 ${esc10(cheapest3.seller)}${d.rows.length > 1 ? ` \xB7 ${d.rows.length} platforms compared` : ""}</div>
   </div>
-  <p class="lead">We ask every booking platform that sells ${esc10(d.film)} in ${esc10(d.city)} at the same moment and list what each one charges. ${esc10(d.film)} is listed at ${rupees5(cheapest2.price)} on ${esc10(cheapest2.seller)}${d.rows.length > 1 ? d.dearest === cheapest2.price ? `, the same price on every platform we compared` : `, against ${rupees5(d.dearest)} on ${esc10(d.rows[d.rows.length - 1].seller)}` : ""}.</p>
+  <p class="lead">We ask every booking platform that sells ${esc10(d.film)} in ${esc10(d.city)} at the same moment and list what each one charges. ${esc10(d.film)} is listed at ${rupees5(cheapest3.price)} on ${esc10(cheapest3.seller)}${d.rows.length > 1 ? d.dearest === cheapest3.price ? `, the same price on every platform we compared` : `, against ${rupees5(d.dearest)} on ${esc10(d.rows[d.rows.length - 1].seller)}` : ""}.</p>
 
   <h2>Platform prices for ${esc10(d.film)} in ${esc10(d.city)}</h2>
   <table>
@@ -71671,10 +72065,10 @@ init_badRequestLog();
 var JSONISH = /^(application\/json|application\/[a-z0-9.+-]*\+json|text\/plain|text\/json)/i;
 var PASSTHROUGH = /^(multipart\/form-data|application\/octet-stream|application\/x-www-form-urlencoded)/i;
 function parseLenientJson(text) {
-  const clean4 = text.replace(/^\uFEFF/, "").trim();
-  if (!clean4) return { value: {}, repaired: true };
+  const clean5 = text.replace(/^\uFEFF/, "").trim();
+  if (!clean5) return { value: {}, repaired: true };
   try {
-    return { value: JSON.parse(clean4), repaired: false };
+    return { value: JSON.parse(clean5), repaired: false };
   } catch (_) {
   }
   const dropTrailingCommas = (s) => s.replace(/,\s*([}\]])/g, "$1");
@@ -71682,13 +72076,13 @@ function parseLenientJson(text) {
   const quoteBareKeys = (s) => s.replace(/([{,]\s*)([A-Za-z_$][\w$]*)(\s*:)/g, '$1"$2"$3');
   const singleToDouble = (s) => s.replace(/'/g, '"');
   const attempts = [
-    dropTrailingCommas(clean4),
-    quotJsTokens(clean4),
-    quoteBareKeys(clean4),
-    singleToDouble(clean4),
-    singleToDouble(quoteBareKeys(quotJsTokens(dropTrailingCommas(clean4)))),
+    dropTrailingCommas(clean5),
+    quotJsTokens(clean5),
+    quoteBareKeys(clean5),
+    singleToDouble(clean5),
+    singleToDouble(quoteBareKeys(quotJsTokens(dropTrailingCommas(clean5)))),
     // "…=value&…" pasted into a JSON slot
-    clean4
+    clean5
   ];
   for (const attempt of attempts) {
     try {
@@ -71697,9 +72091,9 @@ function parseLenientJson(text) {
     } catch (_) {
     }
   }
-  if (clean4.includes("=")) {
+  if (clean5.includes("=")) {
     try {
-      const params = new URLSearchParams(clean4);
+      const params = new URLSearchParams(clean5);
       const obj = {};
       params.forEach((v, k) => {
         obj[k] = v;

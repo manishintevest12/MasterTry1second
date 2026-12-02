@@ -1546,7 +1546,10 @@ class GroupCard extends StatelessWidget {
                             context,
                             sellerName: row.site,
                             title: it.title,
-                            goUrl: row.item.url,
+                            // main was broken here: CompareItem has no `url`; the link lives on the seller
+                            // quote (/api/out masking pointer), with the app link beside it.
+                            goUrl: row.item.bestQuote?.url ?? row.item.appBookUrl ?? '',
+                            appBookUrl: row.item.appBookUrl,
                             vertical: it.vertical,
                           ),
                         ),

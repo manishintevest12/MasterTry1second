@@ -13,6 +13,7 @@ import path from 'path';
 import fs from 'fs';
 import PDFDocument from 'pdfkit';
 import type { TripPlan } from './tripPlanner';
+import type { LiveQuote } from './tripQuotes';
 
 // server.cjs is one esbuild bundle at the repo root, so __dirname there is the root itself and '../..' would
 // leave the project. Walk up from wherever we are until the bundled font exists, which works from source
@@ -45,6 +46,12 @@ const M = 40;
 const W = PAGE_W - M * 2;
 
 const inr = (n: number) => `\u20B9 ${Math.round(n).toLocaleString('en-IN')}`;
+/** When the live rows in this document were read, in the reader's own clock (IST for this product). */
+function readAtLabel(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return '';
+  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
 
 function fmtDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -145,6 +152,25 @@ export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
     doc.font('B').fontSize(26).fillColor(BLUE).text(inr(plan.budget.total), M + 16, ty + 84, { continued: true });
     doc.font('B').fontSize(10).fillColor(GREY).text(`   for ${plan.travellers}`, { continued: false });
     doc.y = ty + 146;
+    // The three numbers the owner asked to see on the quotation itself (owner 2 Dec): cheapest live hotel
+    // night, cheapest live flight, cheapest live cab - or an honest dash when nothing came back.
+    if (plan.quotes) {
+      room(86);
+      const qy = doc.y + 10;
+      const cards: Array<[string, string, string]> = [
+        ['Hotel', plan.quotes.hotels.length ? `${inr(plan.quotes.hotels[0].price)}` : '-', plan.quotes.hotels.length ? `per night, ${plan.quotes.hotels[0].seller}` : 'no live price now'],
+        ['Flight', plan.quotes.flights.length ? `${inr(plan.quotes.flights[0].price)}` : '-', plan.quotes.flights.length ? `per person, ${plan.quotes.flights[0].seller}` : 'no live price now'],
+        ['Cab', plan.quotes.cabs.length ? `${inr(plan.quotes.cabs[0].price)}` : '-', plan.quotes.cabs.length ? `cheapest, ${plan.quotes.cabs[0].seller}` : 'no live price now'],
+      ];
+      cards.forEach(([label, value, sub], i) => {
+        const x = M + i * (W / 3);
+        doc.roundedRect(x + 2, qy, W / 3 - 8, 66, 8).fillAndStroke('#ffffff', LINE);
+        doc.font('B').fontSize(9).fillColor(GREY).text(label.toUpperCase(), x + 12, qy + 10);
+        doc.font('B').fontSize(17).fillColor(BLUE).text(value, x + 12, qy + 24, { width: W / 3 - 26 });
+        doc.font('R').fontSize(7.5).fillColor(GREY).text(sub, x + 12, qy + 48, { width: W / 3 - 26, lineBreak: false, ellipsis: true });
+      });
+      doc.y = qy + 82;
+    }
     doc.font('R').fontSize(9).fillColor(GREY).text('Please think twice before printing. Save paper, it is good for the environment.', M, doc.y);
 
     // ---------------------------------------------------------------- itinerary table
@@ -237,6 +263,58 @@ export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
       doc.moveDown(0.3);
     }
 
+    // ---------------------------------------------------------------- live prices
+    // OWNER 2 Dec: "hotel, flight, car price in this quotation needs to be mentioned". These are real rows
+    // read from the same metasearch the site runs, for THIS destination, with the seller and the read time.
+    const q = plan.quotes;
+    if (q) {
+      doc.addPage();
+      doc.font('B').fontSize(18).fillColor(BLUE).text('Live Prices Right Now', M, M);
+      doc.font('R').fontSize(9.5).fillColor(GREY).text(
+        `Real prices for ${q.city}, read ${readAtLabel(q.readAt)} IST from the sellers below. Fares and room rates move through the day, so confirm on the seller's page before you pay.`,
+        M, doc.y + 2, { width: W, lineGap: 2 },
+      );
+      doc.moveDown(0.8);
+      const group = (label: string, rows: LiveQuote[], status: string, per: string) => {
+        room(120);
+        doc.moveDown(0.5);
+        doc.font('B').fontSize(13).fillColor(INK).text(label, M, doc.y);
+        doc.moveDown(0.25);
+        if (!rows.length) {
+          doc.font('R').fontSize(10).fillColor(GREY).text(status || `No live ${label.toLowerCase()} price right now.`, M, doc.y, { width: W });
+          doc.moveDown(0.6);
+          return;
+        }
+        const hy = doc.y;
+        doc.rect(M, hy, W, 22).fill(SOFT);
+        doc.font('B').fontSize(9).fillColor(INK).text('Seller and option', M + 8, hy + 7, { width: W - 150 });
+        doc.font('B').fontSize(9).fillColor(INK).text(per, M + W - 142, hy + 7, { width: 134, align: 'right' });
+        doc.y = hy + 24;
+        for (const r of rows) {
+          const detailH = r.detail ? 12 : 0;
+          const rowH = 30 + detailH;
+          room(rowH + 6);
+          const y = doc.y;
+          doc.rect(M, y, W, rowH).strokeColor('#e5e7eb').lineWidth(0.8).stroke();
+          doc.font('B').fontSize(9).fillColor(BLUE).text(r.seller, M + 8, y + 6, { width: 90 });
+          doc.font('B').fontSize(9.5).fillColor(INK).text(r.title, M + 100, y + 6, { width: W - 250, lineBreak: false, ellipsis: true });
+          if (r.detail) doc.font('R').fontSize(8).fillColor(GREY).text(r.detail, M + 100, y + 19, { width: W - 250, lineBreak: false, ellipsis: true });
+          doc.font('B').fontSize(11).fillColor(INK).text(inr(r.price), M + W - 142, y + 8, { width: 134, align: 'right' });
+          doc.y = y + rowH + 2;
+        }
+        doc.moveDown(0.5);
+      };
+      group('Hotels', q.hotels, q.status.hotels, 'per night');
+      group(`Flights from ${q.origin}`, q.flights, q.status.flights, 'per person');
+      group('Cabs and transfers', q.cabs, q.status.cabs, 'per trip/day');
+      room(60);
+      doc.moveDown(0.4);
+      doc.font('R').fontSize(9).fillColor(GREY).text(
+        'Every row above is the cheapest real listing we could read for this destination at the time shown. Compare the full list, including other dates, on try1second.com.',
+        M, doc.y, { width: W, lineGap: 2 },
+      );
+    }
+
     // ---------------------------------------------------------------- budget
     doc.addPage();
     doc.font('B').fontSize(18).fillColor(BLUE).text('Estimated Budget', M, M);
@@ -244,11 +322,12 @@ export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
       `For ${plan.travellers}. Estimates only, in Indian rupees, taxes included where typical.`, M, doc.y + 2, { width: W },
     );
     doc.moveDown(0.8);
+    const tag = (live: boolean) => (live ? '  (live price)' : '  (AI estimate)');
     const rows: Array<[string, number]> = [
-      ['Stay', plan.budget.stay],
-      ['Activities and tours', plan.budget.activities],
-      ['Local transfers and transport', plan.budget.transport],
-      ['Food (beyond included breakfast)', plan.budget.food],
+      [`Stay${tag(plan.budget.basis.stay === 'live')}`, plan.budget.stay],
+      ['Activities and tours  (AI estimate)', plan.budget.activities],
+      [`Local transfers and transport${tag(plan.budget.basis.transport === 'live')}`, plan.budget.transport],
+      ['Food (beyond included breakfast)  (AI estimate)', plan.budget.food],
     ];
     const hy2 = doc.y;
     doc.rect(M, hy2, W, 24).fill(SOFT);

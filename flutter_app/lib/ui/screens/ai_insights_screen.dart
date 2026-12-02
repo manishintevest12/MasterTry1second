@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/api.dart';
 import '../../core/app_state.dart';
@@ -33,6 +37,17 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   String? _scanError;
   ScanResult? _scan;
 
+  // Plan My Trip (owner 2 Dec): the PDF is built in the background, so this screen tracks a job.
+  final _tripDestination = TextEditingController();
+  final _tripDays = TextEditingController();
+  bool _tripStarting = false;
+  String? _tripError;
+  String? _tripNotice;
+  Timer? _tripTimer;
+  String? _tripJobId;
+  int _tripElapsed = 0;
+  Map<String, dynamic>? _tripReady; // fileName, title, total, pdfBase64
+
   // coupons
   List<Map<String, dynamic>> _coupons = const [];
   bool _couponsLoading = true;
@@ -51,6 +66,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
 
   @override
   void dispose() {
+    _tripTimer?.cancel();
     _url.dispose();
     super.dispose();
   }
@@ -191,6 +207,123 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
 
   // -- 1. hero ---------------------------------------------------------------
 
+
+  // ---------------------------------------------------------------------------------------------------
+  // PLAN MY TRIP (owner 2 Dec): replaces the Audit Deal Truth form on the app as well. The request returns
+  // at once with the honest "up to 5 minutes" promise, the PDF is built in the background, and the download
+  // button plus a notification appear when it is ready.
+  // ---------------------------------------------------------------------------------------------------
+  Future<void> _startTripPlan() async {
+    if (_tripStarting) return;
+    final destination = _tripDestination.text.trim();
+    final days = int.tryParse(_tripDays.text.trim()) ?? 0;
+    setState(() {
+      _tripError = null;
+      _tripNotice = null;
+      _tripReady = null;
+      _tripJobId = null;
+      _tripElapsed = 0;
+    });
+    if (destination.length < 2) {
+      setState(() => _tripError = 'Where do you want to go?');
+      return;
+    }
+    if (days < 2 || days > 14) {
+      setState(() => _tripError = 'Enter the number of days, between 2 and 14.');
+      return;
+    }
+    setState(() => _tripStarting = true);
+    try {
+      final res = await _state.api.startTripPlan(destination, days);
+      if (res['success'] != true || res['jobId'] == null) {
+        throw Exception((res['error'] ?? 'Could not start your trip plan.').toString());
+      }
+      final jobId = (res['jobId']).toString();
+      setState(() {
+        _tripJobId = jobId;
+        _tripNotice = (res['message'] ?? 'Your plan is being built. This can take up to 5 minutes.').toString();
+      });
+      _pollTrip(jobId);
+    } catch (e) {
+      if (mounted) setState(() => _tripError = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _tripStarting = false);
+    }
+  }
+
+  void _pollTrip(String jobId) {
+    _tripTimer?.cancel();
+    _tripTimer = Timer.periodic(const Duration(seconds: 4), (t) async {
+      try {
+        final res = await _state.api.tripPlanStatus(jobId);
+        if (!mounted) return;
+        final status = (res['status'] ?? 'building').toString();
+        setState(() => _tripElapsed = (res['elapsedSec'] as num?)?.toInt() ?? _tripElapsed + 4);
+        if (status == 'ready') {
+          t.cancel();
+          setState(() {
+            _tripReady = res;
+            _tripNotice = null;
+          });
+          _announceTripReady(res);
+        } else if (status == 'failed') {
+          t.cancel();
+          setState(() => _tripError = (res['error'] ?? 'The plan could not be built. Please try again.').toString());
+        }
+      } catch (_) {
+        // a dropped poll is retried on the next tick
+      }
+    });
+  }
+
+  /// The notification the owner asked for: an in-app banner plus a snackbar, and a haptic tap.
+  void _announceTripReady(Map<String, dynamic> res) {
+    final title = (res['title'] ?? 'Your trip plan').toString();
+    final destination = (res['destination'] ?? '').toString();
+    final days = res['days'] ?? '';
+    final msg = '$title is ready - $days days in $destination. Tap Download PDF.';
+    HapticFeedback.mediumImpact();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: T1SColors.emerald400,
+      duration: const Duration(seconds: 8),
+      action: SnackBarAction(label: 'Download', textColor: Colors.white, onPressed: _downloadTripPdf),
+    ));
+  }
+
+  Future<void> _downloadTripPdf() async {
+    final ready = _tripReady;
+    if (ready == null) return;
+    try {
+      final b64 = (ready['pdfBase64'] ?? '').toString();
+      if (b64.isEmpty) throw Exception('The PDF is empty.');
+      final bytes = base64Decode(b64);
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/${(ready['fileName'] ?? 'Try1Second-Trip.pdf').toString()}');
+      await file.writeAsBytes(bytes, flush: true);
+      if (!mounted) return;
+      await Share.shareXFiles([XFile(file.path, mimeType: 'application/pdf')],
+          subject: (ready['title'] ?? 'Your trip plan').toString());
+    } catch (e) {
+      if (mounted) setState(() => _tripError = 'Could not save the PDF: ${e.toString().replaceFirst('Exception: ', '')}');
+    }
+  }
+
+  Widget _tripChip(BuildContext context, String place, String days) {
+    return GestureDetector(
+      onTap: () => setState(() {
+        _tripDestination.text = place;
+        _tripDays.text = days;
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: const Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x33FFFFFF))),
+        child: Text('$place - $days days', style: tx(context, 10.5, w: FontWeight.w700, color: Colors.white)),
+      ),
+    );
+  }
+
   Widget _hero(BuildContext context) {
     final r = _scan;
     return Container(
@@ -207,87 +340,152 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.psychology_rounded, size: 14, color: Color(0xFF22D3EE)),
             const SizedBox(width: 6),
-            Flexible(child: Text('TRY1SECOND UNIVERSAL AI SCANNER & DEAL TRUTH ENGINE', style: tx(context, 8.5, w: FontWeight.w900, color: const Color(0xFF93C5FD)), maxLines: 2)),
+            Flexible(child: Text('TRY1SECOND AI TRIP PLANNER', style: tx(context, 8.5, w: FontWeight.w900, color: const Color(0xFF93C5FD)), maxLines: 2)),
             const SizedBox(width: 6),
             Container(width: 6, height: 6, decoration: const BoxDecoration(color: T1SColors.emerald400, shape: BoxShape.circle)),
           ]),
         ),
         const SizedBox(height: 14),
-        Text('Universal Scanner, Price History &', style: tx(context, 25, w: FontWeight.w900, color: Colors.white, h: 1.15)),
+        Text('Plan My Trip with', style: tx(context, 25, w: FontWeight.w900, color: Colors.white, h: 1.15)),
         ShaderMask(
           shaderCallback: (b) => const LinearGradient(colors: [Color(0xFF22D3EE), Color(0xFF60A5FA), Color(0xFFA5B4FC)]).createShader(b),
-          child: Text('Auto-Coupon Engine', style: tx(context, 25, w: FontWeight.w900, color: Colors.white, h: 1.15)),
+          child: Text('Try1Second AI', style: tx(context, 25, w: FontWeight.w900, color: Colors.white, h: 1.15)),
         ),
         const SizedBox(height: 10),
         Text(
-          'Combines 365-day historical price telemetry with instant cross-platform parity across all 13 verticals. Flag artificial MRP spikes, auto-apply winning coupon codes at checkout, and catch rain surcharges in sub-second speed.',
+          'Tell us where you want to go and for how many days. Our AI plans your stays, activities and budget, adds live hotel, flight and cab prices for that destination, and hands you a ready-to-share PDF itinerary.',
           style: tx(context, 11.5, color: const Color(0xFFCBD5E1), h: 1.5),
         ),
         const SizedBox(height: 14),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _modeChip(context, 'Paste Product / Flight Link', Icons.link_rounded, true, () {}),
-          GestureDetector(
-            onTap: _openExtension,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: const LinearGradient(colors: [Color(0xFFDC2626), Color(0xFFD97706)])),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.bolt_rounded, size: 14, color: Colors.white),
-                const SizedBox(width: 5),
-                Text('Launch Chrome Extension', style: tx(context, 11, w: FontWeight.w900, color: Colors.white)),
-              ]),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 12),
+        // ---- Plan My Trip form (owner 2 Dec) ----
         Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(color: const Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x33FFFFFF))),
-            child: Column(children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
-                child: Row(children: [
-                  const Icon(Icons.link_rounded, size: 16, color: Color(0xFF22D3EE)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _url,
-                      onSubmitted: (_) => _runScan(),
-                      keyboardType: TextInputType.url,
-                      textInputAction: TextInputAction.search,
-                      style: tx(context, 12, color: Colors.white),
-                      decoration: InputDecoration(
-                        hintText: 'Paste link: Amazon, Flipkart, Swiggy, Zomato, IndiGo, Blinkit, Booking.com...',
-                        hintStyle: tx(context, 11.5, color: T1SColors.slate400),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        filled: false,
-                      ),
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(color: const Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x33FFFFFF))),
+          child: Column(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
+              child: Row(children: [
+                const Icon(Icons.place_rounded, size: 16, color: Color(0xFF22D3EE)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _tripDestination,
+                    textInputAction: TextInputAction.next,
+                    style: tx(context, 12, color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'Where do you want to visit? (Thailand, Goa, Dubai...)',
+                      hintStyle: tx(context, 11.5, color: T1SColors.slate400),
+                      border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
                     ),
                   ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
+              child: Row(children: [
+                const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF22D3EE)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _tripDays,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onSubmitted: (_) => _startTripPlan(),
+                    style: tx(context, 12, color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'How many days? (2 to 14)',
+                      hintStyle: tx(context, 11.5, color: T1SColors.slate400),
+                      border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 6),
+            GestureDetector(
+              onTap: _tripStarting ? null : _startTripPlan,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: const LinearGradient(colors: [Color(0xFF0891B2), Color(0xFF2563EB)])),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  if (_tripStarting)
+                    const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  else
+                    const Icon(Icons.auto_awesome_rounded, size: 15, color: T1SColors.amber300),
+                  const SizedBox(width: 8),
+                  Text(_tripStarting ? 'Starting...' : 'Plan My Trip', style: tx(context, 12.5, w: FontWeight.w900, color: Colors.white)),
                 ]),
               ),
-              const SizedBox(height: 6),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          _tripChip(context, 'Goa', '4'),
+          _tripChip(context, 'Thailand', '6'),
+          _tripChip(context, 'Dubai', '5'),
+          _tripChip(context, 'Manali', '5'),
+          _tripChip(context, 'Kerala', '6'),
+        ]),
+        if (_tripError != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0x33DC2626), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x66F87171))),
+            child: Text(_tripError!, style: tx(context, 11.5, color: const Color(0xFFFECACA), h: 1.4)),
+          ),
+        ],
+        if (_tripJobId != null && _tripReady == null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x33FFFFFF))),
+            child: Row(children: [
+              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Building your plan in the background ($_tripElapsed s)', style: tx(context, 11.5, w: FontWeight.w800, color: Colors.white)),
+                  const SizedBox(height: 2),
+                  Text(_tripNotice ?? 'This can take up to 5 minutes. You can keep using the app.',
+                      style: tx(context, 10.5, color: const Color(0xFFCBD5E1), h: 1.4)),
+                ]),
+              ),
+            ]),
+          ),
+        ],
+        if (_tripReady != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0x3322C55E), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x664ADE80))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text((_tripReady!['title'] ?? 'Your trip plan').toString(), style: tx(context, 12.5, w: FontWeight.w900, color: Colors.white)),
+              const SizedBox(height: 2),
+              Text('${_tripReady!['days']} days in ${_tripReady!['destination']} - estimated Rs ${_tripReady!['total']}',
+                  style: tx(context, 11, color: const Color(0xFFD1FAE5), h: 1.4)),
+              const SizedBox(height: 10),
               GestureDetector(
-                onTap: _scanning ? null : _runScan,
+                onTap: _downloadTripPdf,
                 child: Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: const LinearGradient(colors: [Color(0xFFE11D48), Color(0xFFBE123C)])),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: const Color(0xFF16A34A)),
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    if (_scanning)
-                      const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    else
-                      const Icon(Icons.auto_awesome_rounded, size: 15, color: T1SColors.amber300),
+                    const Icon(Icons.download_rounded, size: 16, color: Colors.white),
                     const SizedBox(width: 8),
-                    Text(_scanning ? 'Auditing 365d Trend...' : 'Audit Deal Truth', style: tx(context, 12.5, w: FontWeight.w900, color: Colors.white)),
+                    Text('Download PDF', style: tx(context, 12.5, w: FontWeight.w900, color: Colors.white)),
                   ]),
                 ),
               ),
             ]),
           ),
+        ],
         if (_scanError != null) ...[
           const SizedBox(height: 10),
           Container(

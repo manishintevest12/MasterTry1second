@@ -10,6 +10,8 @@
  */
 import { settings } from '../common/settings';
 import { MASTER_MODEL } from '../ai/masterPrompt';
+import { fetchLiveQuotes, cheapest, type LiveQuotes } from './tripQuotes';
+import { resolveDestination, areasFor } from './destination';
 
 export interface TripActivity { name: string; duration: string; detail: string }
 export interface TripDay {
@@ -36,8 +38,16 @@ export interface TripPlan {
   stays: TripStay[];
   itinerary: TripDay[];
   activityCount: number;
-  budget: { stay: number; activities: number; transport: number; food: number; total: number; note: string };
+  budget: {
+    stay: number; activities: number; transport: number; food: number; total: number; note: string;
+    /** Which numbers came from a live seller row this minute, and which are AI estimates. */
+    basis: { stay: 'live' | 'estimate'; transport: 'live' | 'estimate' };
+  };
   tips: { bestTime: string; visa: string[]; money: string[]; safety: string[] };
+  /** Real hotel / flight / cab prices read for this destination just before the PDF was written. */
+  quotes?: LiveQuotes;
+  /** Set when a country was priced from its gateway city (Thailand -> Bangkok). */
+  gatewayNote?: string;
   source: 'ai' | 'fallback';
 }
 
@@ -85,7 +95,11 @@ Rules:
 - Group days by area: do not zig-zag between distant places. Allow a day for arrival and a day for departure.`;
 
 function prompt(input: TripInput, start: string): string {
-  return `Plan a ${input.days}-day trip (${input.days - 1} nights) to "${input.destination}" for ${input.travellers}, starting ${start}.
+  const areas = areasFor(input.destination);
+  const areaLine = areas?.length
+    ? `\nThis is a country: build the route across a realistic subset of these areas, in a sensible order - ${areas.join(', ')}. Do not try to cover all of them.`
+    : '';
+  return `Plan a ${input.days}-day trip (${input.days - 1} nights) to "${input.destination}" for ${input.travellers}, starting ${start}.${areaLine}
 Return JSON exactly in this shape:
 {
  "title": "short catchy trip name, e.g. Memorable Thailand Holiday",
@@ -163,7 +177,7 @@ function validate(raw: any, input: TripInput, start: string): TripPlan | null {
     stays,
     itinerary,
     activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
-    budget: { stay, activities, transport, food, total: sum, note: str(b.note, 240) || 'Estimate for the whole group.' },
+    budget: { stay, activities, transport, food, total: sum, note: str(b.note, 240) || 'Estimate for the whole group.', basis: { stay: 'estimate', transport: 'estimate' } },
     tips: { bestTime: str(tips.bestTime, 240) || 'Check the season before you book.', visa: tipList(tips.visa), money: tipList(tips.money), safety: tipList(tips.safety) },
     source: 'ai',
   };
@@ -203,7 +217,7 @@ export function fallbackPlan(input: TripInput, start: string): TripPlan {
     stays: [{ place, nights }],
     itinerary,
     activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
-    budget: { stay, activities, transport, food, total: stay + activities + transport + food, note: 'Generic mid-range estimate for the whole group.' },
+    budget: { stay, activities, transport, food, total: stay + activities + transport + food, note: 'Generic mid-range estimate for the whole group.', basis: { stay: 'estimate', transport: 'estimate' } },
     tips: {
       bestTime: 'Check the weather for your dates before you book.',
       visa: ['Check entry rules and visa needs for your passport before booking.'],
@@ -214,7 +228,56 @@ export function fallbackPlan(input: TripInput, start: string): TripPlan {
   };
 }
 
+/**
+ * OWNER 2 Dec: the quotation must show real hotel, flight and car prices for whatever destination was asked
+ * for - Thailand was only an example. The AI numbers stay as the planning estimate, but when a live row
+ * exists it becomes the figure the document leads with, and the note says which is which.
+ */
+export function groundPlanInLivePrices(plan: TripPlan, quotes: LiveQuotes): TripPlan {
+  const hotelNight = cheapest(quotes.hotels);
+  const cabDay = cheapest(quotes.cabs);
+  const basis = { ...plan.budget.basis };
+  let { stay, transport, food, activities, note } = plan.budget;
+  if (hotelNight > 0) {
+    stay = hotelNight * plan.nights;
+    basis.stay = 'live';
+  }
+  if (cabDay > 0) {
+    transport = cabDay * plan.days;
+    basis.transport = 'live';
+  }
+  const total = stay + activities + transport + food;
+  const parts: string[] = [];
+  parts.push(basis.stay === 'live'
+    ? `Stay priced from the cheapest live hotel row (\u20B9 ${hotelNight.toLocaleString('en-IN')} per night x ${plan.nights} nights).`
+    : 'Stay is an AI estimate (no live hotel price came back).');
+  parts.push(basis.transport === 'live'
+    ? `Local transport priced from the cheapest live cab row (\u20B9 ${cabDay.toLocaleString('en-IN')} per day x ${plan.days} days).`
+    : 'Local transport is an AI estimate.');
+  if (quotes.flights.length) parts.push('Flight options are listed separately and are not part of this total.');
+  return {
+    ...plan,
+    quotes,
+    budget: { stay, activities, transport, food, total, note: parts.join(' '), basis },
+  };
+}
+
 export async function planTrip(input: TripInput): Promise<TripPlan> {
+  const plan = await planTripCore(input);
+  try {
+    // A country is priced from its gateway city (Bangkok for Thailand); the document keeps the country name.
+    const dest = resolveDestination(input.destination);
+    const quotes = await fetchLiveQuotes(dest.priceCity, startDateOf(input));
+    const grounded = groundPlanInLivePrices(plan, quotes);
+    return dest.viaGateway
+      ? { ...grounded, summary: `${grounded.summary} ${dest.note}`.trim(), gatewayNote: dest.note }
+      : grounded;
+  } catch {
+    return plan; // live prices are an addition, never a dependency
+  }
+}
+
+async function planTripCore(input: TripInput): Promise<TripPlan> {
   const start = startDateOf(input);
   if (!settings.aiAssistEnabled || !settings.geminiApiKey) {
     // Silent fallbacks hide a missing GEMINI_API_KEY for weeks; say so once per boot.

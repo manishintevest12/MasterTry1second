@@ -2780,7 +2780,6 @@ apiRouter.post('/scan/url', async (req, res) => {
 // finished plan is cached for 20 minutes (same destination + days + date never re-asks the model).
 // ---------------------------------------------------------------------------------------------------------
 const tripPlanHits = new Map<string, number[]>();
-const tripPlanCache = new Map<string, { at: number; plan: any }>();
 function tripPlanAllowed(key: string): boolean {
   const now = Date.now();
   const hits = (tripPlanHits.get(key) || []).filter((t) => now - t < 10 * 60_000);
@@ -2792,37 +2791,35 @@ function tripPlanAllowed(key: string): boolean {
 
 apiRouter.post('/trip/plan', async (req, res) => {
   try {
-    const { normalizeTripInput, planTrip } = await import('../trip/tripPlanner');
-    const { renderTripPdf } = await import('../trip/tripPdf');
+    const { normalizeTripInput } = await import('../trip/tripPlanner');
+    const { startTripJob } = await import('../trip/tripJobs');
     const input = normalizeTripInput(req.body || {});
     if (!input) return res.status(400).json({ success: false, error: 'Tell me where you want to go and for how many days (2 to 14).' });
     const key = String(req.ip || sessionKeyOf(req) || 'anon');
-    const cacheKey = `${input.destination.toLowerCase()}|${input.days}|${input.startDate || ''}|${input.travellers || ''}`;
-    let hit = tripPlanCache.get(cacheKey);
-    if (!hit || Date.now() - hit.at > 20 * 60_000) {
-      if (!tripPlanAllowed(key)) return res.status(429).json({ success: false, error: 'You have planned a few trips just now. Please try again in a few minutes.' });
-      const plan = await planTrip(input);
-      hit = { at: Date.now(), plan };
-      tripPlanCache.set(cacheKey, hit);
-      if (tripPlanCache.size > 200) tripPlanCache.delete(tripPlanCache.keys().next().value as string);
-    }
-    const pdf = await renderTripPdf(hit.plan);
-    const safeName = `Try1Second-${input.destination.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Trip'}-${input.days}D.pdf`;
-    // JSON (base64) rather than a bare PDF stream: the app and the site both want the title and totals to
-    // show a preview card, and a single response avoids a second request for the same plan.
+    if (!tripPlanAllowed(key)) return res.status(429).json({ success: false, error: 'You have planned a few trips just now. Please try again in a few minutes.' });
+    // OWNER 2 Dec: answer at once and build in the background. The customer is told it can take a few minutes
+    // and gets a download button plus a notification when the document is ready.
+    const job = await startTripJob(input);
     return res.json({
       success: true,
-      fileName: safeName,
-      source: hit.plan.source,
-      title: hit.plan.title,
-      destination: hit.plan.destination,
-      days: hit.plan.days,
-      total: hit.plan.budget.total,
-      pdfBase64: pdf.toString('base64'),
+      ...job,
+      message: `Your ${input.days}-day ${input.destination} plan is being built. This can take up to 5 minutes; the download button appears here as soon as it is ready.`,
     });
   } catch (e: any) {
-    log.warn('Trip', 'plan failed', { error: String(e?.message || e).slice(0, 160) });
-    return res.status(500).json({ success: false, error: 'Could not build your trip plan right now. Please try again.' });
+    log.warn('Trip', 'plan start failed', { error: String(e?.message || e).slice(0, 160) });
+    return res.status(500).json({ success: false, error: 'Could not start your trip plan right now. Please try again.' });
+  }
+});
+
+apiRouter.get('/trip/plan/:jobId', async (req, res) => {
+  try {
+    const { readTripJob } = await import('../trip/tripJobs');
+    const job = await readTripJob(String(req.params.jobId || ''));
+    if (!job) return res.status(404).json({ success: false, error: 'That plan is no longer available. Please plan again.' });
+    return res.json({ success: true, ...job });
+  } catch (e: any) {
+    log.warn('Trip', 'plan poll failed', { error: String(e?.message || e).slice(0, 160) });
+    return res.status(500).json({ success: false, error: 'Could not check your plan right now.' });
   }
 });
 
