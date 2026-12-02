@@ -59,6 +59,10 @@ class AppStore {
   static const _kTracked = 't1sTracked';
   static const _kCity = 't1sCity';
   static const _kPincode = 't1sPincode';
+  // OWNER 2 Dec 2026: the coordinates a location was picked from, so a saved city that turned out to
+  // be a revenue village ("Tillore Khurd") can be re-resolved into the real city on the next open.
+  static const _kLat = 't1sLat';
+  static const _kLng = 't1sLng';
   static const _kApiBase = 't1sApiBase';
   static const _kRecents = 't1sRecents';
   static const _kDark = 't1sDarkMode';
@@ -69,13 +73,17 @@ class AppStore {
 
   Future<String> city() async => (await _p).getString(_kCity) ?? '';
   Future<String> pincode() async => (await _p).getString(_kPincode) ?? '';
+  Future<double?> lat() async => (await _p).getDouble(_kLat);
+  Future<double?> lng() async => (await _p).getDouble(_kLng);
   Future<String> apiBase() async => (await _p).getString(_kApiBase) ?? '';
   Future<bool> darkMode() async => (await _p).getBool(_kDark) ?? false;
 
-  Future<void> saveSettings({String? city, String? pincode, String? apiBase, bool? dark}) async {
+  Future<void> saveSettings({String? city, String? pincode, String? apiBase, bool? dark, double? lat, double? lng}) async {
     final p = await _p;
     if (city != null) await p.setString(_kCity, city.trim());
     if (pincode != null) await p.setString(_kPincode, pincode.trim());
+    if (lat != null) await p.setDouble(_kLat, lat);
+    if (lng != null) await p.setDouble(_kLng, lng);
     if (apiBase != null) await p.setString(_kApiBase, apiBase.trim());
     if (dark != null) {
       await p.setBool(_kDark, dark);

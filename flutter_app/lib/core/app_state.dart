@@ -131,7 +131,21 @@ class AppState extends ChangeNotifier {
     // "Juni Indore Tahsil"), and every search is sent with it. The server names the city from its
     // own vocabulary, so the stored label repairs itself on the next open instead of waiting for
     // the user to pick a location again. A failure changes nothing.
-    final fixedCity = await api.canonicalCity(city).timeout(const Duration(seconds: 5), onTimeout: () => '');
+    var fixedCity = await api.canonicalCity(city).timeout(const Duration(seconds: 5), onTimeout: () => '');
+    // A village name cannot be repaired by string work alone ("Tillore Khurd" is a real place name),
+    // but the coordinates it was picked from name its city exactly. Consulted only when the saved
+    // label is not already a city we know, so an ordinary boot costs nothing extra.
+    if (fixedCity.isEmpty || fixedCity == city) {
+      final savedLat = await store.lat();
+      final savedLng = await store.lng();
+      if (savedLat != null && savedLng != null) {
+        final place = await api
+            .geoReverse(savedLat, savedLng)
+            .timeout(const Duration(seconds: 6), onTimeout: () => null);
+        final named = '${place?['city'] ?? ''}'.trim();
+        if (named.isNotEmpty) fixedCity = named;
+      }
+    }
     if (fixedCity.isNotEmpty && fixedCity != city) {
       city = fixedCity;
       await store.saveSettings(city: city, pincode: pincode);
@@ -235,7 +249,7 @@ class AppState extends ChangeNotifier {
       pickLat = lat;
       pickLng = lng;
     }
-    await store.saveSettings(city: city, pincode: pincode);
+    await store.saveSettings(city: city, pincode: pincode, lat: lat, lng: lng);
     cache.clear();
     cacheQuery.clear();
     cacheAt.clear();
