@@ -1613,7 +1613,7 @@ class _SearchCard extends StatelessWidget {
               const SizedBox(height: 8),
               // OWNER 2 Dec 2026 (screenshots): "ye dono vertical mai ye third location ka koi use
               // nahi hai jaha indore wala hai box usko hata do". A flight and a bus search are fully
-              // defined by From and To, so the extra city chip only repeated the destination — the
+              // defined by From and To, so the extra city chip only repeated the destination, and the
               // date now owns the row. Hotels, cabs, food, grocery, movies and every other vertical
               // keep their city chip.
               _DateChip(date: date, onTap: onPickDate),
@@ -1682,7 +1682,7 @@ class _SearchCard extends StatelessWidget {
               const SizedBox(height: 8),
               // OWNER 2 Dec 2026 (screenshots): "ye dono vertical mai ye third location ka koi use
               // nahi hai jaha indore wala hai box usko hata do". A flight and a bus search are fully
-              // defined by From and To, so the extra city chip only repeated the destination — the
+              // defined by From and To, so the extra city chip only repeated the destination, and the
               // date now owns the row. Hotels, cabs, food, grocery, movies and every other vertical
               // keep their city chip.
               _DateChip(date: date, onTap: onPickDate),
