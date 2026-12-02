@@ -1611,13 +1611,12 @@ class _SearchCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: _DateChip(date: date, onTap: onPickDate)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _CityChip(city: city, onTap: onPickCity)),
-                ],
-              ),
+              // OWNER 2 Dec 2026 (screenshots): "ye dono vertical mai ye third location ka koi use
+              // nahi hai jaha indore wala hai box usko hata do". A flight and a bus search are fully
+              // defined by From and To, so the extra city chip only repeated the destination — the
+              // date now owns the row. Hotels, cabs, food, grocery, movies and every other vertical
+              // keep their city chip.
+              _DateChip(date: date, onTap: onPickDate),
             ],
           );
         } else {
@@ -1681,13 +1680,12 @@ class _SearchCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: _DateChip(date: date, onTap: onPickDate)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _CityChip(city: city, onTap: onPickCity)),
-                ],
-              ),
+              // OWNER 2 Dec 2026 (screenshots): "ye dono vertical mai ye third location ka koi use
+              // nahi hai jaha indore wala hai box usko hata do". A flight and a bus search are fully
+              // defined by From and To, so the extra city chip only repeated the destination — the
+              // date now owns the row. Hotels, cabs, food, grocery, movies and every other vertical
+              // keep their city chip.
+              _DateChip(date: date, onTap: onPickDate),
             ],
           );
         }
