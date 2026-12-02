@@ -154,6 +154,8 @@ export function parseOyoOffers(
       latitude: h.lat,
       longitude: h.lon,
       property_id: h.id,
+      price_exclusive: h.pricePerNight,
+      price_inclusive: h.priceInclusive,
       price_basis: h.priceInclusive != null
         ? `per night on OYO (₹${Math.round(h.pricePerNight)} + ₹${Math.round(h.tax ?? 0)} tax; total ₹${Math.round(h.priceInclusive)})`
         : 'per night on OYO (tax-exclusive booking price)',

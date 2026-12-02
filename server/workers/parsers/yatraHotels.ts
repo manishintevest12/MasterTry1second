@@ -139,6 +139,8 @@ export function parseYatraOffers(
       longitude: h.lon,
       property_id: h.id,
       room_type: h.roomName,
+      price_exclusive: h.basePrice,
+      price_inclusive: h.price,
       price_basis: h.basePrice != null && h.basePrice < h.price
         ? `per night on Yatra (₹${Math.round(h.basePrice)} base + taxes; total ₹${Math.round(h.price)})`
         : 'per night on Yatra (all-inclusive total)',

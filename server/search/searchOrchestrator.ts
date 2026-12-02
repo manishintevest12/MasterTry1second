@@ -51,6 +51,7 @@ import { createMaskingPointer } from '../affiliate/deeplink';
 import { merchantDeepLink } from '../affiliate/merchantLinks';
 import { pollKey, forgetPending } from '../api/pollBudget';
 import { dropExcludedOffers } from '../registry/verticalExclusions';
+import { normalizeHotelRows } from './hotelPriceNormalize';
 
 export interface SearchInput {
   query: string;
@@ -804,6 +805,25 @@ function gateTravelDateResponseUncached(input: SearchInput, response: SearchResp
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || '') }) };
     });
   }
+  // HOTEL PRICE NORMALISATION (owner 2 Dec: "same hotel ka price yatra pr bahut jyda aa raha hai"): one row per
+  // (hotel, seller) - the cheapest room - ranked on the inclusive total, so a premium room or a tax-exclusive
+  // headline can no longer produce a fake "62% less than other sites".
+  if (vertical === 'hotels' || vertical === 'hotel') {
+    try {
+      const before = (response.results as any[]).length;
+      const { rows: hotelRows, stats } = normalizeHotelRows(response.results as any[], String(input.city || ''));
+      if (stats.deduped || stats.inclusiveAdjusted) {
+        log.info('Search', 'hotel rows normalised for like-for-like comparison', {
+          city: input.city, before, after: hotelRows.length, deduped: stats.deduped,
+          inclusiveAdjusted: stats.inclusiveAdjusted, groups: stats.groups,
+        });
+      }
+      response.results = hotelRows as any;
+    } catch (e: any) {
+      log.warn('Search', 'hotel price normalisation skipped', { error: String(e?.message || e).slice(0, 120) });
+    }
+  }
+
   // Header honesty: 'N sources verified' must equal the shops the user can actually see.
   const verified = reconcileVerifiedSources(response.results as any[], (response.state as any)?.sourcesSucceeded);
   if (verified.length !== ((response.state as any)?.sourcesSucceeded || []).length) {
