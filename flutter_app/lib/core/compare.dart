@@ -247,6 +247,20 @@ String _norm(String s) => s
 final _noise = RegExp(
     r'\b(the|a|an|of|and|with|for|by|new|latest|original|combo|pack|buy|online|india|official|store|limited|ltd|pvt)\b');
 
+
+/// OWNER 2 Dec 2026 ("ramayana and ramayana by narmit both is same"): a trailing "by <presenter>" qualifier is
+/// not part of a film's name, and a format/venue note ("2D-ATMOS", "IMAX", "(Hindi)") is not a different film.
+/// The server's movieKey does the same thing; this keeps the app's own grouping in step so one film is one card.
+String _movieTokens(String title) {
+  var s = title.replaceAll(RegExp(r"\s+by\s+[A-Za-z0-9.\-& ]{2,40}$", caseSensitive: false), ' ');
+  s = s.replaceAll(RegExp(r'\([^)]*\)'), ' ');
+  s = s.replaceAll(
+      RegExp(r'\b(hindi|english|tamil|telugu|malayalam|kannada|3d|2d|imax|4dx|atmos|dolby|ice|epiq|4k)\b',
+          caseSensitive: false),
+      ' ');
+  return _tokens(s);
+}
+
 String _tokens(String s) {
   final set = _norm(s).replaceAll(_noise, ' ').split(' ').where((e) => e.isNotEmpty).toSet().toList()..sort();
   return set.join(' ');
@@ -324,7 +338,7 @@ String offerKey(CompareItem it) {
       return 'fd|${_tokens(it.title)}|${_norm(it.spec('restaurant'))}';
     case 'movie':
     case 'movies':
-      return 'm|${_tokens(it.title)}';
+      return 'm|${_movieTokens(it.title)}';
     case 'creditcards':
       return 'cc|${_tokens(it.title)}|${_norm(it.spec('bank'))}';
     case 'loans':

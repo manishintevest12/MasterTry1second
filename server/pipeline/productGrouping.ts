@@ -112,13 +112,24 @@ function stripFormatGroups(lowered: string): string {
 }
 
 export function movieKey(title: string, city?: string): string | null {
-  const t = stripFormatGroups(String(title || '').toLowerCase())
+  // OWNER 2 Dec ("ramayana and ramayana by narmit both is same"): a trailing "by <presenter>" qualifier is not
+  // part of the film's name. Some sources list "Ramayana by Narmit", others just "Ramayana", and the two were
+  // built as two cards for one film. Stripped first, before format/language cleanup.
+  const withoutPresenter = String(title || '')
+    .replace(/\s+by\s+[a-z0-9&'. -]{2,40}$/i, ' ')
+    .trim();
+  let t = stripFormatGroups(withoutPresenter.toLowerCase())
     .replace(/\((?:hindi|english|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|gujarati|imax|3d|2d|4dx|dolby[^)]*|u\/?a?|a|s)\)/g, ' ')
-    .replace(/\b(hindi|english|tamil|telugu|malayalam|kannada|3d|2d|imax|4dx)\b/g, ' ')
+    .replace(/\b(hindi|english|tamil|telugu|malayalam|kannada|3d|2d|imax|4dx|atmos|dolby|ice|epiq|4k)\b/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\b(the|a|an|movie|film|tickets?)\b/g, ' ')
     .replace(/\s+/g, ' ').trim();
-  if (t.length < 3) return null;
+  if (t.length < 3) {
+    // Never collapse a title that is only a qualifier into an empty key - fall back to the raw text.
+    const raw = String(title || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (raw.length < 3) return null;
+    return `${raw}|${String(city || '').toLowerCase()}`;
+  }
   return `${t}|${String(city || '').toLowerCase()}`;
 }
 
