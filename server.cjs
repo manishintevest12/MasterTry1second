@@ -154,6 +154,103 @@ var init_jsonMemo = __esm({
   }
 });
 
+// server/growth/trafficTruth.ts
+var trafficTruth_exports = {};
+__export(trafficTruth_exports, {
+  classifyUserAgent: () => classifyUserAgent,
+  countryFromHeaders: () => countryFromHeaders,
+  recordPageHit: () => recordPageHit,
+  trafficSnapshot: () => trafficSnapshot,
+  trafficTruth: () => trafficTruth
+});
+function classifyUserAgent(ua) {
+  const s = String(ua || "");
+  if (!s.trim()) return "bot";
+  if (SEARCH_RE.test(s)) return "search";
+  if (AI_RE.test(s)) return "ai";
+  if (SEO_TOOL_RE.test(s)) return "seo-tool";
+  if (MONITOR_RE.test(s)) return "monitor";
+  if (SOCIAL_RE.test(s)) return "social";
+  if (GENERIC_BOT_RE.test(s)) return "bot";
+  return "human";
+}
+function countryFromHeaders(headers) {
+  const h = headers || {};
+  const raw = h["cf-ipcountry"] || h["x-vercel-ip-country"] || h["x-country-code"] || h["x-geo-country"] || h["x-real-country"] || h["x-hostinger-country"] || "";
+  const code = String(Array.isArray(raw) ? raw[0] : raw).trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : "XX";
+}
+function prune() {
+  const cutoff = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString().slice(0, 10);
+  for (const [k, b] of buckets) if (b.day < cutoff) buckets.delete(k);
+}
+function recordPageHit(country, cls, _path = "") {
+  const day = dayOf();
+  const key = `${day}|${country}|${cls}`;
+  const b = buckets.get(key);
+  if (b) b.hits += 1;
+  else buckets.set(key, { day, country, cls, hits: 1 });
+  if (buckets.size > 4e3) prune();
+}
+function trafficSnapshot(days = 1) {
+  const since = new Date(Date.now() - Math.max(1, days) * 864e5).toISOString().slice(0, 10);
+  const byCountry = /* @__PURE__ */ new Map();
+  const byClass = {};
+  let totalHits = 0;
+  let humanHits = 0;
+  for (const b of buckets.values()) {
+    if (b.day < since) continue;
+    totalHits += b.hits;
+    byClass[b.cls] = (byClass[b.cls] || 0) + b.hits;
+    const c = byCountry.get(b.country) || { country: b.country, hits: 0, human: 0, bot: 0 };
+    c.hits += b.hits;
+    if (b.cls === "human") {
+      c.human += b.hits;
+      humanHits += b.hits;
+    } else {
+      c.bot += b.hits;
+    }
+    byCountry.set(b.country, c);
+  }
+  const india = byCountry.get("IN");
+  return {
+    windowDays: days,
+    totalHits,
+    humanHits,
+    botHits: totalHits - humanHits,
+    byCountry: Array.from(byCountry.values()).sort((a, b) => b.hits - a.hits).slice(0, 20),
+    byClass,
+    indiaHumanShare: humanHits > 0 ? Math.round((india?.human || 0) / humanHits * 100) : null,
+    note: "Counted by this server since its last restart: country from the edge header, class from the User-Agent. Search engines, AI crawlers, SEO tools and uptime monitors are listed as bots, not visitors."
+  };
+}
+function trafficTruth(req, res, next) {
+  try {
+    const p = String(req.path || "");
+    const accept = String(req.headers?.accept || "");
+    const isPage = req.method === "GET" && !p.startsWith("/api") && !p.startsWith("/assets") && !/\.(?:png|jpe?g|webp|avif|gif|svg|ico|css|js|json|xml|txt|woff2?|ttf|otf|map)$/i.test(p) && (accept.includes("text/html") || accept === "" || accept.includes("*/*"));
+    if (isPage) {
+      recordPageHit(countryFromHeaders(req.headers || {}), classifyUserAgent(String(req.headers?.["user-agent"] || "")), p);
+    }
+  } catch {
+  }
+  next();
+}
+var SEARCH_RE, AI_RE, SEO_TOOL_RE, MONITOR_RE, SOCIAL_RE, GENERIC_BOT_RE, buckets, KEEP_DAYS, dayOf;
+var init_trafficTruth = __esm({
+  "server/growth/trafficTruth.ts"() {
+    SEARCH_RE = /(googlebot|bingbot|adsbot-google|google-inspectiontool|yandexbot|duckduckbot|baiduspider|applebot|slurp)/i;
+    AI_RE = /(gptbot|oai-searchbot|chatgpt-user|claudebot|claude-web|anthropic-ai|perplexitybot|perplexity-user|ccbot|bytespider|amazonbot|meta-externalagent|youbot|cohere-ai|diffbot|imagesiftbot|omgili)/i;
+    SEO_TOOL_RE = /(semrushbot|ahrefsbot|mj12bot|dotbot|dataforseobot|blexbot|serpstatbot|screaming frog|sitebulb|seobility|linkdexbot|majestic|rogerbot|megaindex|serpstat)/i;
+    MONITOR_RE = /(uptimerobot|pingdom|statuscake|site24x7|betteruptime|newrelicpinger|datadog|freshping|hetrixtools|Uptime-Kuma)/i;
+    SOCIAL_RE = /(facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot|pinterest|embedly|redditbot)/i;
+    GENERIC_BOT_RE = /(bot\b|crawler|spider|scraper|headlesschrome|phantomjs|python-requests|curl\/|wget\/|go-http-client|axios\/|node-fetch|okhttp|java\/)/i;
+    buckets = /* @__PURE__ */ new Map();
+    KEEP_DAYS = 14;
+    dayOf = (d = /* @__PURE__ */ new Date()) => d.toISOString().slice(0, 10);
+  }
+});
+
 // server/common/wallBudget.ts
 function clampSweepMs(ms) {
   const ceiling = Math.max(2e3, RESPONSE_WALL_MS - SWEEP_SAFETY_MS);
@@ -2733,16 +2830,16 @@ var init_curlCffiFetch = __esm({
 // server/common/httpClient.ts
 function takeToken(sourceId, maxPerMinute) {
   const now = Date.now();
-  const b = buckets2.get(sourceId) || { tokens: maxPerMinute, lastRefill: now };
+  const b = buckets3.get(sourceId) || { tokens: maxPerMinute, lastRefill: now };
   const refill = (now - b.lastRefill) / 6e4 * maxPerMinute;
   b.tokens = Math.min(maxPerMinute, b.tokens + refill);
   b.lastRefill = now;
   if (b.tokens < 1) {
-    buckets2.set(sourceId, b);
+    buckets3.set(sourceId, b);
     return false;
   }
   b.tokens -= 1;
-  buckets2.set(sourceId, b);
+  buckets3.set(sourceId, b);
   return true;
 }
 async function acquireSlot(sourceId, maxConcurrency, globalCap) {
@@ -2906,7 +3003,7 @@ async function httpHealthCheck(url, sourceId) {
     return { healthy: false, latencyMs: 0, failureClass: e2.failureClass || "UNKNOWN" };
   }
 }
-var acquisitionWarnDedupe, AcquisitionError, buckets2, inflightPerSource, globalInflight, DEFAULT_UA;
+var acquisitionWarnDedupe, AcquisitionError, buckets3, inflightPerSource, globalInflight, DEFAULT_UA;
 var init_httpClient = __esm({
   "server/common/httpClient.ts"() {
     init_settings();
@@ -2920,7 +3017,7 @@ var init_httpClient = __esm({
         this.httpStatus = httpStatus;
       }
     };
-    buckets2 = /* @__PURE__ */ new Map();
+    buckets3 = /* @__PURE__ */ new Map();
     inflightPerSource = /* @__PURE__ */ new Map();
     globalInflight = 0;
     DEFAULT_UA = "Try1SecondBot/1.0 (+https://try1second.com; compatible; direct HTTP acquisition; contact via site)";
@@ -3982,9 +4079,9 @@ function parseInr(text) {
   const n = Number(m[0].replace(/,/g, ""));
   return Number.isFinite(n) && n > 0 ? n : void 0;
 }
-function parseAmazonIn(html, source, searchUrl) {
-  const $ = cheerio.load(html);
-  const fingerprint = (0, import_crypto3.createHash)("sha256").update(html.slice(0, 5e4)).digest("hex");
+function parseAmazonIn(html2, source, searchUrl) {
+  const $ = cheerio.load(html2);
+  const fingerprint = (0, import_crypto3.createHash)("sha256").update(html2.slice(0, 5e4)).digest("hex");
   const out = [];
   $('div[data-component-type="s-search-result"]').each((_, el) => {
     const card2 = $(el);
@@ -4048,17 +4145,17 @@ var init_amazonIn = __esm({
 });
 
 // server/workers/parsers/flipkart.ts
-function extractAssignedJson(html, marker) {
-  const at = html.indexOf(marker);
+function extractAssignedJson(html2, marker) {
+  const at = html2.indexOf(marker);
   if (at < 0) return null;
-  const eq = html.indexOf("=", at);
+  const eq = html2.indexOf("=", at);
   if (eq < 0) return null;
-  let depth = 0, start = -1, inStr = false, esc11 = false;
-  for (let i = eq + 1; i < html.length; i++) {
-    const ch = html[i];
+  let depth = 0, start = -1, inStr = false, esc12 = false;
+  for (let i = eq + 1; i < html2.length; i++) {
+    const ch = html2[i];
     if (inStr) {
-      if (esc11) esc11 = false;
-      else if (ch === "\\") esc11 = true;
+      if (esc12) esc12 = false;
+      else if (ch === "\\") esc12 = true;
       else if (ch === '"') inStr = false;
       continue;
     }
@@ -4073,7 +4170,7 @@ function extractAssignedJson(html, marker) {
       depth--;
       if (depth === 0 && start >= 0) {
         try {
-          return JSON.parse(html.slice(start, i + 1));
+          return JSON.parse(html2.slice(start, i + 1));
         } catch {
           return null;
         }
@@ -4095,12 +4192,12 @@ function collectUnits(node, out) {
     for (const v of Object.values(node)) collectUnits(v, out);
   }
 }
-function parseFlipkart(html, source, searchUrl) {
-  const state = extractAssignedJson(html, "window.__INITIAL_STATE__");
+function parseFlipkart(html2, source, searchUrl) {
+  const state = extractAssignedJson(html2, "window.__INITIAL_STATE__");
   if (!state) return [];
   const units = [];
   collectUnits(state, units);
-  const fingerprint = (0, import_crypto4.createHash)("sha256").update(html.slice(0, 5e4)).digest("hex");
+  const fingerprint = (0, import_crypto4.createHash)("sha256").update(html2.slice(0, 5e4)).digest("hex");
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const u of units) {
@@ -4160,9 +4257,9 @@ function findProductArrays(o, depth = 0) {
   for (const v of Object.values(o)) out.push(...findProductArrays(v, depth + 1));
   return out;
 }
-function parseMyntra(html, source, pageUrl) {
+function parseMyntra(html2, source, pageUrl) {
   let root = null;
-  const direct = /window\.__myx\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/.exec(html);
+  const direct = /window\.__myx\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/.exec(html2);
   if (direct) {
     try {
       root = JSON.parse(direct[1]);
@@ -4170,15 +4267,15 @@ function parseMyntra(html, source, pageUrl) {
     }
   }
   if (!root) {
-    const start = /window\.__myx\s*=\s*\{/.exec(html);
+    const start = /window\.__myx\s*=\s*\{/.exec(html2);
     if (start) {
       const from = start.index + start[0].length - 1;
-      let depth = 0, inStr = false, esc11 = false, end = -1;
-      for (let i = from; i < html.length; i++) {
-        const ch = html[i];
+      let depth = 0, inStr = false, esc12 = false, end = -1;
+      for (let i = from; i < html2.length; i++) {
+        const ch = html2[i];
         if (inStr) {
-          if (esc11) esc11 = false;
-          else if (ch === "\\") esc11 = true;
+          if (esc12) esc12 = false;
+          else if (ch === "\\") esc12 = true;
           else if (ch === '"') inStr = false;
           continue;
         }
@@ -4194,7 +4291,7 @@ function parseMyntra(html, source, pageUrl) {
       }
       if (end > 0) {
         try {
-          root = JSON.parse(html.slice(from, end + 1));
+          root = JSON.parse(html2.slice(from, end + 1));
         } catch {
         }
       }
@@ -4378,16 +4475,16 @@ var init_tatacliq = __esm({
 });
 
 // server/workers/parsers/nykaa.ts
-function parseNykaa(html, source, pageUrl) {
+function parseNykaa(html2, source, pageUrl) {
   const tag = '<script id="__PRELOADED_STATE__" type="application/json">';
-  const i = html.indexOf(tag);
+  const i = html2.indexOf(tag);
   if (i < 0) return [];
   const from = i + tag.length;
-  const end = html.indexOf("</script>", from);
+  const end = html2.indexOf("</script>", from);
   if (end < 0) return [];
   let root;
   try {
-    root = JSON.parse(html.slice(from, end));
+    root = JSON.parse(html2.slice(from, end));
   } catch {
     return [];
   }
@@ -4420,7 +4517,7 @@ function parseNykaa(html, source, pageUrl) {
   const hrefs = /* @__PURE__ */ new Map();
   const re = /href="(\/[a-z0-9][a-z0-9-]*\/p\/(\d+)[^"]*)"/g;
   let m;
-  while ((m = re.exec(html)) && hrefs.size < 200) hrefs.set(m[2], m[1].split("?")[0]);
+  while ((m = re.exec(html2)) && hrefs.size < 200) hrefs.set(m[2], m[1].split("?")[0]);
   const items = [];
   for (const p of products.slice(0, 40)) {
     const brand = String(p.title || "").trim();
@@ -4519,12 +4616,12 @@ function parseCromaSearch(rawBody, source, pageUrl) {
   }
   return items;
 }
-function extractCromaGallery(html, code) {
+function extractCromaGallery(html2, code) {
   if (!code) return [];
   const urls = /* @__PURE__ */ new Set();
   const re = /https:\/\/media\.tatacroma\.com\/[A-Za-z0-9%_()\/.-]*?Images[^"'\\ )]*/g;
   let m;
-  while (m = re.exec(html)) {
+  while (m = re.exec(html2)) {
     const u = m[0];
     if (!u.includes(code) || u.includes("No_image")) continue;
     urls.add(u);
@@ -4801,14 +4898,14 @@ function num3(v) {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : void 0;
 }
-function parseOppoSearch(html) {
+function parseOppoSearch(html2) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  let idx = html.indexOf("buyLink");
+  let idx = html2.indexOf("buyLink");
   while (idx !== -1 && out.length < 40) {
-    const start = walkBackToObject(html, idx);
+    const start = walkBackToObject(html2, idx);
     if (start !== -1) {
-      const obj = scanObject(html, start);
+      const obj = scanObject(html2, start);
       if (obj && typeof obj.buyLink === "string" && /^https?:/.test(obj.buyLink)) {
         const title = String(obj.title || "").trim();
         const key = String(obj.buyLink);
@@ -4820,7 +4917,7 @@ function parseOppoSearch(html) {
         }
       }
     }
-    idx = html.indexOf("buyLink", idx + 7);
+    idx = html2.indexOf("buyLink", idx + 7);
   }
   return out;
 }
@@ -4860,30 +4957,30 @@ function findObjectEnd(s, start) {
   }
   return -1;
 }
-function parseOppoPdp(html) {
+function parseOppoPdp(html2) {
   const variants = [];
   const seenSku = /* @__PURE__ */ new Set();
-  let idx = html.indexOf('"priceCurrency"');
+  let idx = html2.indexOf('"priceCurrency"');
   let steps = 0;
   while (idx !== -1 && variants.length < 20 && steps < 120) {
     steps += 1;
-    let start = walkBackToObject(html, idx);
+    let start = walkBackToObject(html2, idx);
     let v = null;
     while (start !== -1) {
-      const end = findObjectEnd(html, start);
+      const end = findObjectEnd(html2, start);
       if (end === -1) break;
-      const body = html.slice(start, end + 1);
+      const body = html2.slice(start, end + 1);
       if (body.includes('"sku"') && body.includes('"priceCurrency"')) {
         v = extractVariant(body);
         break;
       }
-      start = walkBackToObject(html, start - 1);
+      start = walkBackToObject(html2, start - 1);
     }
     if (v && !seenSku.has(v.sku)) {
       seenSku.add(v.sku);
       variants.push(v);
     }
-    idx = html.indexOf('"priceCurrency"', idx + 15);
+    idx = html2.indexOf('"priceCurrency"', idx + 15);
   }
   return variants;
 }
@@ -4923,14 +5020,14 @@ function extractVariant(body) {
     variantCount: 1
   };
 }
-function extractOppoProsePrice(html) {
+function extractOppoProsePrice(html2) {
   const indian = (raw) => Number(raw.replace(/,/g, ""));
   const pats = [
     /is ₹([0-9][0-9,]{3,9}) in (?:a|an) [A-Za-z ]{0,30}configuration/,
     /Priced from ₹([0-9][0-9,]{3,9})/
   ];
   for (const re of pats) {
-    const m = re.exec(html);
+    const m = re.exec(html2);
     if (m) {
       const price2 = indian(m[1]);
       if (Number.isFinite(price2) && price2 >= 1e3) {
@@ -5061,19 +5158,19 @@ var init_jiomart = __esm({
 });
 
 // server/workers/parsers/relianceDigital.ts
-function extractRelianceState(html) {
-  const i = html.indexOf("window.__INITIAL_STATE__");
+function extractRelianceState(html2) {
+  const i = html2.indexOf("window.__INITIAL_STATE__");
   if (i < 0) return null;
-  const eq = html.indexOf("=", i);
+  const eq = html2.indexOf("=", i);
   if (eq < 0) return null;
-  const s = html.slice(eq + 1).trimStart();
+  const s = html2.slice(eq + 1).trimStart();
   if (s[0] !== "{") return null;
-  let depth = 0, inStr = false, esc11 = false, end = -1;
+  let depth = 0, inStr = false, esc12 = false, end = -1;
   for (let k = 0; k < s.length; k++) {
     const ch = s[k];
     if (inStr) {
-      if (esc11) esc11 = false;
-      else if (ch === "\\") esc11 = true;
+      if (esc12) esc12 = false;
+      else if (ch === "\\") esc12 = true;
       else if (ch === '"') inStr = false;
     } else if (ch === '"') inStr = true;
     else if (ch === "{") depth++;
@@ -5092,8 +5189,8 @@ function extractRelianceState(html) {
     return null;
   }
 }
-function parseRelianceDigital(html, source, pageUrl) {
-  const state = extractRelianceState(html);
+function parseRelianceDigital(html2, source, pageUrl) {
+  const state = extractRelianceState(html2);
   const list = state?.productListingPage?.productlists?.items;
   if (!Array.isArray(list)) return [];
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -5150,8 +5247,8 @@ var init_relianceDigital = __esm({
 function cdn(url) {
   return String(url).replace("{@width}", "500").replace("{@height}", "500").replace("{@quality}", "70").replace(/^http:\/\//, "https://");
 }
-function nextData(html) {
-  const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+function nextData(html2) {
+  const m = html2.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
   if (!m) return null;
   try {
     return JSON.parse(m[1]);
@@ -5174,8 +5271,8 @@ function price(v) {
   const n = Number(String(v ?? "").replace(/,/g, ""));
   return Number.isFinite(n) && n > 0 ? Math.round(n) : void 0;
 }
-function parseShopsy(html, source, pageUrl) {
-  const root = nextData(html);
+function parseShopsy(html2, source, pageUrl) {
+  const root = nextData(html2);
   if (!root) return [];
   const items = [];
   const seen = /* @__PURE__ */ new Set();
@@ -5970,9 +6067,9 @@ function parseRateRange(text) {
   if (!nums.length) return {};
   return { min: Math.min(...nums), max: Math.max(...nums) };
 }
-function parseBankBazaarLoans(html, source, pageUrl, loanType) {
-  const $ = cheerio2.load(html);
-  const fingerprint = (0, import_crypto5.createHash)("sha256").update(html.slice(0, 5e4)).digest("hex");
+function parseBankBazaarLoans(html2, source, pageUrl, loanType) {
+  const $ = cheerio2.load(html2);
+  const fingerprint = (0, import_crypto5.createHash)("sha256").update(html2.slice(0, 5e4)).digest("hex");
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   $("table").each((_, table) => {
@@ -6040,8 +6137,8 @@ function extractRateRange(text) {
   }
   return {};
 }
-function extractOgImage(html) {
-  const m = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+function extractOgImage(html2) {
+  const m = html2.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || html2.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
   if (!m) return void 0;
   const url = m[1].replace(/&amp;/g, "&").trim();
   if (url.startsWith("https://")) return url;
@@ -6308,9 +6405,9 @@ function parseInr2(text) {
   const cur = m[1] === "\u20B9" ? "INR" : m[1] === "\u20AC" ? "EUR" : m[1] === "\xA3" ? "GBP" : "USD";
   return { value: n, currency: cur };
 }
-function parseBookingHotels(html, source, searchUrl, checkin, checkout) {
-  const $ = cheerio3.load(html);
-  const fingerprint = (0, import_crypto6.createHash)("sha256").update(html.slice(0, 5e4)).digest("hex");
+function parseBookingHotels(html2, source, searchUrl, checkin, checkout) {
+  const $ = cheerio3.load(html2);
+  const fingerprint = (0, import_crypto6.createHash)("sha256").update(html2.slice(0, 5e4)).digest("hex");
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   $('[data-testid="property-card"]').each((_, el) => {
@@ -6445,8 +6542,8 @@ async function fetchRateFrom(source) {
     const r = await cffiFetch(source, { timeoutMs: 12e3, headers: { Accept: "application/json" } });
     if (r.status !== 200) return null;
     const d = JSON.parse(r.body);
-    const inr5 = Number(d?.rates?.INR);
-    return Number.isFinite(inr5) && inr5 > 20 && inr5 < 200 ? inr5 : null;
+    const inr6 = Number(d?.rates?.INR);
+    return Number.isFinite(inr6) && inr6 > 20 && inr6 < 200 ? inr6 : null;
   } catch {
     return null;
   }
@@ -6867,8 +6964,8 @@ function siteFor(name, city) {
   const q3 = encodeURIComponent(`${name} ${city} hotel official website booking`);
   return { url: `https://www.google.com/search?q=${q3}`, chain: false };
 }
-function parseIxigoHotels(html, source, pageUrl, city) {
-  const m = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+function parseIxigoHotels(html2, source, pageUrl, city) {
+  const m = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/.exec(html2);
   if (!m) return [];
   let root;
   try {
@@ -7059,12 +7156,12 @@ function extractInitialState(body) {
   while (i < body.length && /\s/.test(body[i])) i++;
   if (body[i] !== "{") return null;
   const objStart = i;
-  let depth = 0, inStr = false, esc11 = false, end = -1;
+  let depth = 0, inStr = false, esc12 = false, end = -1;
   for (; i < body.length; i++) {
     const c = body[i];
     if (inStr) {
-      if (esc11) esc11 = false;
-      else if (c === "\\") esc11 = true;
+      if (esc12) esc12 = false;
+      else if (c === "\\") esc12 = true;
       else if (c === '"') inStr = false;
       continue;
     }
@@ -7195,12 +7292,12 @@ function parseMmtHotelLanding(body) {
       continue;
     }
     const objStart = j;
-    let depth = 0, inStr = false, esc11 = false, end = -1;
+    let depth = 0, inStr = false, esc12 = false, end = -1;
     for (; j < body.length; j++) {
       const c = body[j];
       if (inStr) {
-        if (esc11) esc11 = false;
-        else if (c === "\\") esc11 = true;
+        if (esc12) esc12 = false;
+        else if (c === "\\") esc12 = true;
         else if (c === '"') inStr = false;
         continue;
       }
@@ -7519,8 +7616,8 @@ function mmtListingUrl(city, checkin, checkout) {
   if (!code || !ci || !co) return null;
   return `https://www.makemytrip.com/hotels/hotel-listing/?checkin=${ci}&checkout=${co}&city=${code}&country=IN&locusId=${code}&locusType=city&roomStayQualifier=2e0e`;
 }
-function parseMmtHotelListing(html) {
-  const body = String(html || "");
+function parseMmtHotelListing(html2) {
+  const body = String(html2 || "");
   if (body.length < 5e3) return [];
   const out = [];
   const seen = /* @__PURE__ */ new Set();
@@ -7546,10 +7643,10 @@ function parseMmtHotelListing(html) {
   }
   return out;
 }
-function mmtPageMatchesStay(html, checkin, checkout) {
+function mmtPageMatchesStay(html2, checkin, checkout) {
   const ci = mmtDate(checkin);
   const co = mmtDate(checkout);
-  const body = String(html || "");
+  const body = String(html2 || "");
   if (!ci || !co || body.length < 5e3) return false;
   return body.includes(ci) && body.includes(co);
 }
@@ -7680,8 +7777,8 @@ async function viaOwn(url, timeoutMs) {
   const raw = String(res.body || "");
   try {
     const parsed = JSON.parse(raw);
-    const html = parsed?.result;
-    if (typeof html === "string") return { status: 200, body: html };
+    const html2 = parsed?.result;
+    if (typeof html2 === "string") return { status: 200, body: html2 };
     if (parsed?.success === false) {
       const detail = Array.isArray(parsed?.errors) ? parsed.errors.map((x) => `${x?.code ?? ""} ${x?.message ?? ""}`.trim()).join("; ") : "";
       const code = Number(parsed?.errors?.[0]?.code);
@@ -7784,13 +7881,13 @@ async function viaReader(url, timeoutMs) {
   });
   return { status: Number(res.status || 0), body: String(res.body || "") };
 }
-function looksUsable(status, body, minHtmlBytes, validate) {
+function looksUsable(status, body, minHtmlBytes, validate2) {
   if (!status || status >= 400) return { ok: false, reason: `HTTP ${status}` };
   if (status === 202) return { ok: false, reason: "HTTP 202 bot wall" };
   if (!body.trim()) return { ok: false, reason: "empty body" };
   if (isGatedResponse(status, body, { minHtmlBytes })) return { ok: false, reason: "gated/blocks page" };
   if (body.length < minHtmlBytes) return { ok: false, reason: `short body (${body.length}b)` };
-  if (validate && !validate(body, status)) return { ok: false, reason: "validator rejected body" };
+  if (validate2 && !validate2(body, status)) return { ok: false, reason: "validator rejected body" };
   return { ok: true };
 }
 async function rescueFetch(url, opts = {}) {
@@ -7864,15 +7961,15 @@ function hostAllowed(url) {
   const host = hostOf2(url);
   if (!host || !/^https?:\/\//i.test(url)) return false;
   if (BAD_HOSTS.some((b) => host.includes(b))) return false;
-  const path21 = (() => {
+  const path22 = (() => {
     try {
       return new URL(url).pathname.toLowerCase();
     } catch {
       return "";
     }
   })();
-  if (BAD_WORDS.test(path21)) return false;
-  return IMAGE_EXT.test(path21) || IMAGE_CDN_HINT.test(host);
+  if (BAD_WORDS.test(path22)) return false;
+  return IMAGE_EXT.test(path22) || IMAGE_CDN_HINT.test(host);
 }
 function decodeEntities(s) {
   return s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\\u002f/gi, "/").replace(/\\\//g, "/");
@@ -8044,8 +8141,8 @@ async function getJson(url, timeoutMs) {
     return null;
   }
 }
-function plain(html) {
-  return String(html || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+function plain(html2) {
+  return String(html2 || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 function commonsCredit(meta) {
   const licence = plain(meta?.LicenseShortName?.value).slice(0, 24);
@@ -8603,12 +8700,12 @@ function oyoCityPaths(city) {
   }
   return out.slice(0, 6);
 }
-function parseOyoPreloadedState(html) {
-  const start = html.indexOf("window.__PRELOADED_STATE__");
+function parseOyoPreloadedState(html2) {
+  const start = html2.indexOf("window.__PRELOADED_STATE__");
   if (start === -1) return null;
-  const eq = html.indexOf("=", start);
+  const eq = html2.indexOf("=", start);
   if (eq === -1) return null;
-  let sub = html.slice(eq + 1).trim();
+  let sub = html2.slice(eq + 1).trim();
   if (sub.startsWith('JSON.parse("')) {
     const q3 = sub.indexOf('"', "JSON.parse(".length);
     const end = sub.indexOf('")', q3);
@@ -8631,7 +8728,7 @@ function parseOyoPreloadedState(html) {
 function parseOyoHotels(state) {
   const raw = state?.listing?.hotels;
   if (!Array.isArray(raw)) return [];
-  const num15 = (x) => {
+  const num16 = (x) => {
     if (x == null || x === "") return null;
     const n = Number(x);
     return Number.isFinite(n) ? n : null;
@@ -8652,17 +8749,17 @@ function parseOyoHotels(state) {
       city: typeof h.city === "string" ? h.city : null,
       category: typeof h.category === "string" ? h.category : null,
       oneLiner: typeof h.oneLinerText === "string" ? h.oneLinerText : null,
-      rating: num15(rating.value),
-      ratingCount: num15(rating.count),
-      pricePerNight: num15(pricing.bookingPrice),
-      tax: num15(tax.total_tax),
-      priceInclusive: num15(tax.final_price_with_tax),
-      slashedPrice: num15(pricing.slashedPrice),
-      discountPercentage: num15(pricing.discountPercentage),
+      rating: num16(rating.value),
+      ratingCount: num16(rating.count),
+      pricePerNight: num16(pricing.bookingPrice),
+      tax: num16(tax.total_tax),
+      priceInclusive: num16(tax.final_price_with_tax),
+      slashedPrice: num16(pricing.slashedPrice),
+      discountPercentage: num16(pricing.discountPercentage),
       imageUrl: images[0] || null,
       images: images.slice(0, 6),
-      lat: num15(geo.lat ?? geo.latitude),
-      lon: num15(geo.lng ?? geo.long ?? geo.longitude),
+      lat: num16(geo.lat ?? geo.latitude),
+      lon: num16(geo.lng ?? geo.long ?? geo.longitude),
       soldOut: Boolean(h.isSoldOut) || h.status === "Soldout"
     });
   }
@@ -8687,6 +8784,8 @@ function parseOyoOffers(hotels, source, city, meta) {
       latitude: h.lat,
       longitude: h.lon,
       property_id: h.id,
+      price_exclusive: h.pricePerNight,
+      price_inclusive: h.priceInclusive,
       price_basis: h.priceInclusive != null ? `per night on OYO (\u20B9${Math.round(h.pricePerNight)} + \u20B9${Math.round(h.tax ?? 0)} tax; total \u20B9${Math.round(h.priceInclusive)})` : "per night on OYO (tax-exclusive booking price)",
       data_note: "Live per-night rates observed on OYO city listing"
     };
@@ -8783,6 +8882,8 @@ function parseYatraOffers(hotels, source, city, meta) {
       longitude: h.lon,
       property_id: h.id,
       room_type: h.roomName,
+      price_exclusive: h.basePrice,
+      price_inclusive: h.price,
       price_basis: h.basePrice != null && h.basePrice < h.price ? `per night on Yatra (\u20B9${Math.round(h.basePrice)} base + taxes; total \u20B9${Math.round(h.price)})` : "per night on Yatra (all-inclusive total)",
       data_note: "Live per-night rates observed on Yatra hotel search"
     };
@@ -8834,8 +8935,8 @@ function emtCityPaths(city) {
   }
   return out.slice(0, 6);
 }
-function parseEmtLdJson(html) {
-  const blocks = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
+function parseEmtLdJson(html2) {
+  const blocks = html2.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g) || [];
   for (const b of blocks) {
     try {
       const d = JSON.parse(b.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, ""));
@@ -8845,11 +8946,11 @@ function parseEmtLdJson(html) {
   }
   return [];
 }
-function parseEmtHotelLinks(html) {
+function parseEmtHotelLinks(html2) {
   const map = /* @__PURE__ */ new Map();
   const re = /href="(https:\/\/www\.easemytrip\.com\/hotels\/([a-z0-9-]+)-(\d+)\/?)"/g;
   let m;
-  while ((m = re.exec(html)) !== null) {
+  while ((m = re.exec(html2)) !== null) {
     const id = m[3];
     if (!map.has(id)) map.set(id, m[1]);
   }
@@ -9057,12 +9158,12 @@ function agodaCitySlugs(city) {
   }
   return out.slice(0, 6);
 }
-function extractAgodaCityId(html) {
-  const m = html.match(/search\?city=(\d+)/);
+function extractAgodaCityId(html2) {
+  const m = html2.match(/search\?city=(\d+)/);
   return m ? parseInt(m[1], 10) : null;
 }
-function extractAgodaPageConfig(html) {
-  const m = html.match(/agoda\.pageConfig\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
+function extractAgodaPageConfig(html2) {
+  const m = html2.match(/agoda\.pageConfig\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
   if (!m) return null;
   try {
     const seg = m[1].slice(0, 4e3);
@@ -9071,8 +9172,8 @@ function extractAgodaPageConfig(html) {
     if (cor2 && ana2) return { correlationId: cor2[1], analyticsSessionId: ana2[1] };
   } catch {
   }
-  const cor = html.match(/"correlationId"\s*:\s*"([^"]+)"/);
-  const ana = html.match(/"analyticsSessionId"\s*:\s*"([^"]+)"/);
+  const cor = html2.match(/"correlationId"\s*:\s*"([^"]+)"/);
+  const ana = html2.match(/"analyticsSessionId"\s*:\s*"([^"]+)"/);
   if (cor && ana) return { correlationId: cor[1], analyticsSessionId: ana[1] };
   return null;
 }
@@ -10453,8 +10554,8 @@ var init_hotels = __esm({
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
             let lastBody = "";
-            for (const path21 of oyoCityPaths(city)) {
-              const r = await cffiFetch(`${OYO_WEB_URL}/${path21}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
+            for (const path22 of oyoCityPaths(city)) {
+              const r = await cffiFetch(`${OYO_WEB_URL}/${path22}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }
@@ -10464,7 +10565,7 @@ var init_hotels = __esm({
               if (r.status !== 200) continue;
               const state = parseOyoPreloadedState(r.body);
               const hotels = parseOyoHotels(state || {});
-              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path21 });
+              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path22 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `OYO has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `OYO city page HTTP ${lastStatus}: ${lastBody}`, lastStatus);
@@ -10484,8 +10585,8 @@ var init_hotels = __esm({
             if (!city || city.length < 3) return [];
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
-            for (const path21 of emtCityPaths(city)) {
-              const r = await cffiFetch(`https://www.easemytrip.com/${path21}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
+            for (const path22 of emtCityPaths(city)) {
+              const r = await cffiFetch(`https://www.easemytrip.com/${path22}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" }
@@ -10496,7 +10597,7 @@ var init_hotels = __esm({
               if (!items.length) continue;
               const links = parseEmtHotelLinks(r.body);
               const hotels = parseEmtHotels(items, links);
-              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path21 });
+              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path22 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `EaseMyTrip has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `EaseMyTrip city page HTTP ${lastStatus}`, lastStatus);
@@ -10590,10 +10691,10 @@ function ixigoIsoDate(d) {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 function parseIxigoFlights(nextData2, fromCode, toCode) {
-  const entries2 = nextData2?.props?.pageProps?.cheapFlightsData;
-  if (!Array.isArray(entries2)) return [];
+  const entries3 = nextData2?.props?.pageProps?.cheapFlightsData;
+  if (!Array.isArray(entries3)) return [];
   const flights = [];
-  for (const e2 of entries2) {
+  for (const e2 of entries3) {
     const airline = String(e2.airline || "").trim();
     const fare = Number(e2.fare);
     if (!airline || !Number.isFinite(fare) || fare <= 0) continue;
@@ -11799,8 +11900,8 @@ function etraveliFlightsItems(flights, brand, source, route2, fromCode, toCode, 
     const carrier = String(segs[0].marketingCarrier?.name || carrierCode || brand.brand);
     const flightNos = segs.map((s) => {
       const code = String(s.marketingCarrier?.code || "");
-      const num15 = String(s.flightNumber || "");
-      return num15.startsWith(code) && code ? num15 : `${code}${num15}`;
+      const num16 = String(s.flightNumber || "");
+      return num16.startsWith(code) && code ? num16 : `${code}${num16}`;
     }).join("-");
     const depTime = String(segs[0].departuredAt || "").slice(11, 16);
     const arrTime = String(segs[segs.length - 1].arrivedAt || "").slice(11, 16);
@@ -12700,9 +12801,9 @@ var init_yatraFlights = __esm({
 });
 
 // server/workers/parsers/goibiboFlights.ts
-function parseGoibiboSchedule(html, source, pageUrl, fromCity, toCity) {
+function parseGoibiboSchedule(html2, source, pageUrl, fromCity, toCity) {
   let root = null;
-  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  const m = html2.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   if (m) {
     try {
       root = JSON.parse(m[1]);
@@ -12777,9 +12878,9 @@ function goibiboRouteUrl(fromCity, toCity) {
 function stripTags2(s) {
   return String(s).replace(/<[^>]*>/g, "").trim();
 }
-function parseGoibiboSsr(html, source, pageUrl, fromCity, toCity) {
+function parseGoibiboSsr(html2, source, pageUrl, fromCity, toCity) {
   let root = null;
-  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  const m = html2.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   if (m) {
     try {
       root = JSON.parse(m[1]);
@@ -12788,7 +12889,7 @@ function parseGoibiboSsr(html, source, pageUrl, fromCity, toCity) {
     }
   }
   if (!root) {
-    for (const s of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) {
+    for (const s of html2.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) {
       const b = s[1];
       if (b.includes('"journeyMap"') && b.trim().startsWith("{")) {
         try {
@@ -13654,18 +13755,18 @@ function parseAirIndiaSchedules(body, wantDateIso) {
   } catch {
     return [];
   }
-  const entries2 = Array.isArray(d?.data) ? d.data : [];
+  const entries3 = Array.isArray(d?.data) ? d.data : [];
   const out = [];
-  for (const entry of entries2) {
+  for (const entry of entries3) {
     const legs2 = entry?.flights;
     if (!Array.isArray(legs2) || !legs2.length) continue;
     const first = legs2[0];
     const last = legs2[legs2.length - 1];
     const depTime = localHm2(first?.origin?.departureLocalTime);
     const arrTime = localHm2(last?.destination?.arrivalLocalTime);
-    const num15 = String(first?.flightNumber || "").trim();
+    const num16 = String(first?.flightNumber || "").trim();
     const carrier = String(first?.carrierCode || "AI");
-    if (!depTime || !arrTime || !num15) continue;
+    if (!depTime || !arrTime || !num16) continue;
     const validity = first?.validityPeriod || {};
     const starts = String(validity.start || "").slice(0, 10);
     const ends = String(validity.end || "").slice(0, 10);
@@ -13678,7 +13779,7 @@ function parseAirIndiaSchedules(body, wantDateIso) {
     }
     const durSecs = Number(entry?.duration ?? first?.flightDuration);
     out.push({
-      flightNo: `${carrier}${num15}`,
+      flightNo: `${carrier}${num16}`,
       dateIso: wantDateIso,
       depTime,
       arrTime,
@@ -13770,15 +13871,15 @@ function extractAaDataSchedule(pageHtml) {
   if (i < 0) return null;
   const start = pageHtml.indexOf("{", i + 20);
   if (start < 0) return null;
-  let depth = 0, end = -1, inStr = false, esc11 = false;
+  let depth = 0, end = -1, inStr = false, esc12 = false;
   for (let k = start; k < pageHtml.length; k++) {
     const c = pageHtml[k];
-    if (esc11) {
-      esc11 = false;
+    if (esc12) {
+      esc12 = false;
       continue;
     }
     if (c === "\\") {
-      esc11 = true;
+      esc12 = true;
       continue;
     }
     if (c === '"') {
@@ -13922,10 +14023,10 @@ function fly91FormAction(shellHtml) {
   const m = shellHtml.match(/action="([^"]*booking[^"]*)"/);
   return m ? m[1].replace(/&amp;/g, "&") : null;
 }
-function parseFly91Results(html, depIso) {
+function parseFly91Results(html2, depIso) {
   const want = fly91Date(depIso);
   const out = [];
-  const blocks = html.split(/<div class="flight\s+"/).slice(1);
+  const blocks = html2.split(/<div class="flight\s+"/).slice(1);
   for (const blk of blocks) {
     const dateVal = (blk.match(/id="flightDateValue" value="([^"]+)"/) || [])[1];
     if (!dateVal || dateVal !== want) continue;
@@ -14038,8 +14139,8 @@ function slOverrideBody(fromCode, toCode, fromLabel, toLabel, depIso, idxxui) {
     flxDateCheck: ""
   }).toString();
 }
-function slEncFromOverridePage(html) {
-  const m = (html || "").match(/\b[A-F0-9]{100,}\b/);
+function slEncFromOverridePage(html2) {
+  const m = (html2 || "").match(/\b[A-F0-9]{100,}\b/);
   return m ? m[0] : null;
 }
 function slParseAmadeusDate(s) {
@@ -14055,8 +14156,8 @@ function slParseAmadeusDate(s) {
     hhmm: `${String(h).padStart(2, "0")}:${m[5]}`
   };
 }
-function parseSriLankanAvailability(html, depIso) {
-  const b = html || "";
+function parseSriLankanAvailability(html2, depIso) {
+  const b = html2 || "";
   const i = b.indexOf('"proposedBounds":');
   if (i < 0) return null;
   let k = i, depth = 0, start = -1;
@@ -14214,8 +14315,8 @@ function starIsoDate(dateText, epochMs) {
   if (mo < 0) return "";
   return `${m[3]}-${String(mo + 1).padStart(2, "0")}-${String(Number(m[1])).padStart(2, "0")}`;
 }
-function parseStarAirAvailability(html, depIso) {
-  const b = html || "";
+function parseStarAirAvailability(html2, depIso) {
+  const b = html2 || "";
   const out = [];
   const parts = b.split(/<div class="js-journey"/);
   for (const part of parts.slice(1)) {
@@ -14304,10 +14405,10 @@ var init_starAirCrane = __esm({
 function siaChatPrompt(fromCode, toCode, depIso, dateHuman) {
   return `Cheapest one-way economy fare from ${fromCode} to ${toCode} on ${dateHuman} (${depIso}) for 1 adult.`;
 }
-function siaChatBody(prompt, uuid) {
+function siaChatBody(prompt2, uuid) {
   return JSON.stringify({
     id: uuid(),
-    message: { id: uuid(), role: "user", parts: [{ type: "text", text: prompt }] }
+    message: { id: uuid(), role: "user", parts: [{ type: "text", text: prompt2 }] }
   });
 }
 function parseSiaChatStream(stream) {
@@ -14583,14 +14684,14 @@ function ekSearchRequestUrl(from, to, dep) {
   const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
   return `${EK_SRP_URL}${encodeURIComponent(b64)}`;
 }
-function parseEmiratesSrp(html, dep) {
+function parseEmiratesSrp(html2, dep) {
   const out = [];
   const cardRe = /<div id="([A-Z]{3})_([A-Z]{3})_([A-Z0-9]{2}\d{1,4})_\d+" class="flight-card-collapsed__wrapper"/g;
   let m;
-  while ((m = cardRe.exec(html)) !== null) {
+  while ((m = cardRe.exec(html2)) !== null) {
     const flightNumber = m[3];
-    const next = html.indexOf("flight-card-collapsed__wrapper", m.index + m[0].length + 30);
-    const seg = html.slice(m.index, next > 0 ? next : m.index + 14e3);
+    const next = html2.indexOf("flight-card-collapsed__wrapper", m.index + m[0].length + 30);
+    const seg = html2.slice(m.index, next > 0 ? next : m.index + 14e3);
     const times = [...seg.matchAll(/date-time-details__time">([\d:]+)</g)].map((x) => x[1]);
     if (times.length < 2) continue;
     const depTime = times[0];
@@ -19927,7 +20028,7 @@ var init_flights = __esm({
             const toCode = F91_FIX[rt.to.toLowerCase()] || toA.code;
             const dep = ctx.query?.travelDates?.depart && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.travelDates.depart) ? ctx.query.travelDates.depart : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
             const bookingUrl = fly91BookingUrl(fromCode, toCode, dep);
-            let html = "";
+            let html2 = "";
             let status = 0;
             const lastErr = [];
             for (const a of [
@@ -19962,7 +20063,7 @@ var init_flights = __esm({
                   body: fly91EventBody(fromCode, toCode, dep),
                   cookies
                 });
-                html = r.body || "";
+                html2 = r.body || "";
                 status = r.status;
                 if (status > 0 && status !== 429 && status < 500) break;
                 lastErr.push(`${a.label}: results HTTP ${status}`);
@@ -19975,7 +20076,7 @@ var init_flights = __esm({
             if (status === 401 || status === 403) throw new AcquisitionError("ACCESS_CHALLENGE", `Fly91 access challenge (HTTP ${status})`, status);
             if (status === 429) throw new AcquisitionError("RATE_LIMITED", "Fly91 rate-limited this IP", 429);
             if (status !== 200) throw new AcquisitionError("SERVER_ERROR", `Fly91 HTTP ${status}`, status);
-            const flights = parseFly91Results(html, dep);
+            const flights = parseFly91Results(html2, dep);
             if (!flights.length) return [];
             return fly91FlightItems(flights, ctx.source, rt.from, rt.to, fromA.code, toA.code, dep);
           }
@@ -21083,13 +21184,13 @@ var init_deliveryLocation = __esm({
 });
 
 // server/workers/parsers/zomato.ts
-function parseZomatoRestaurants(html, source, searchUrl, platform) {
-  const fingerprint = (0, import_crypto9.createHash)("sha256").update(html.slice(0, 5e4)).digest("hex");
+function parseZomatoRestaurants(html2, source, searchUrl, platform) {
+  const fingerprint = (0, import_crypto9.createHash)("sha256").update(html2.slice(0, 5e4)).digest("hex");
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const re = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g;
   let m;
-  while ((m = re.exec(html)) !== null) {
+  while ((m = re.exec(html2)) !== null) {
     let d;
     try {
       d = JSON.parse(m[1]);
@@ -21168,7 +21269,7 @@ function walkMenuJson(node, out, depth = 0) {
   }
   for (const v of Object.values(node)) walkMenuJson(v, out, depth + 1);
 }
-function parseZomatoMenuPage(html) {
+function parseZomatoMenuPage(html2) {
   const hints = { jsonLdBlocks: 0, hasMenu: 0, preloadedState: 0, priceHits: 0 };
   const dishes = [];
   const seen = /* @__PURE__ */ new Set();
@@ -21184,10 +21285,10 @@ function parseZomatoMenuPage(html) {
     if (!prev.image && d.image) prev.image = d.image;
     if (!prev.description && d.description) prev.description = d.description;
   };
-  hints.priceHits = (html.match(/"(?:price|item_price|price_incl)"\s*:/g) || []).length;
+  hints.priceHits = (html2.match(/"(?:price|item_price|price_incl)"\s*:/g) || []).length;
   const re = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g;
   let m;
-  while ((m = re.exec(html)) !== null) {
+  while ((m = re.exec(html2)) !== null) {
     hints.jsonLdBlocks += 1;
     if (m[1].includes("hasMenu") || m[1].includes("MenuItem")) hints.hasMenu += 1;
     try {
@@ -21197,7 +21298,7 @@ function parseZomatoMenuPage(html) {
     } catch {
     }
   }
-  const wrapped = /window\.__PRELOADED_STATE__\s*=\s*JSON\.parse\("((?:[^"\\]|\\.)*)"\)/.exec(html);
+  const wrapped = /window\.__PRELOADED_STATE__\s*=\s*JSON\.parse\("((?:[^"\\]|\\.)*)"\)/.exec(html2);
   if (wrapped) {
     hints.preloadedState += 1;
     try {
@@ -21209,7 +21310,7 @@ function parseZomatoMenuPage(html) {
     }
     if (dishes.length) return { dishes, hints };
   }
-  const pre = /window\.__PRELOADED_STATE__\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/i.exec(html) || /__NEXT_DATA__[^>]*>(\{[\s\S]*?\})<\/script>/i.exec(html);
+  const pre = /window\.__PRELOADED_STATE__\s*=\s*(\{[\s\S]*?\});?\s*<\/script>/i.exec(html2) || /__NEXT_DATA__[^>]*>(\{[\s\S]*?\})<\/script>/i.exec(html2);
   if (pre) {
     hints.preloadedState += 1;
     try {
@@ -21314,11 +21415,11 @@ function extractDominosImage(blob) {
   return rel ? DOMINOS_MEDIA_BASE + rel : "";
 }
 function parseDominosMenu(htmlEscaped) {
-  const html = htmlEscaped.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'");
+  const html2 = htmlEscaped.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'");
   const re = /\{"productMasterUID":"[0-9a-f-]{36}","name":"(.*?)","displayName":"(.*?)","family":\{"familyId":"[0-9a-f-]{36}","name":"(.*?)"\},"description":"(.*?)".{0,4000}?"price":\{"regularPrice":(\d+),"currentPrice":(\d+)\}/gs;
   const seen = /* @__PURE__ */ new Set();
   const out = [];
-  const matches = [...html.matchAll(re)];
+  const matches = [...html2.matchAll(re)];
   for (let i = 0; i < matches.length; i++) {
     const m = matches[i];
     const [, , displayName, family, description, regular, current] = m;
@@ -21328,7 +21429,7 @@ function parseDominosMenu(htmlEscaped) {
     const key = `${disp}|${family}`;
     if (!disp || !cur || cur <= 0 || seen.has(key)) continue;
     seen.add(key);
-    const blob = html.slice(m.index ?? 0, matches[i + 1]?.index ?? (m.index ?? 0) + 6e4);
+    const blob = html2.slice(m.index ?? 0, matches[i + 1]?.index ?? (m.index ?? 0) + 6e4);
     out.push({
       displayName: disp,
       family: String(family),
@@ -22055,12 +22156,12 @@ var init_cabLinks = __esm({
 function savaariRouteSlug(city) {
   return city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
 }
-function parseSavaariCabs(html, source, pageUrl, from, to) {
+function parseSavaariCabs(html2, source, pageUrl, from, to) {
   const items = [];
   const seenFares = [];
   const re = /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g;
   let m;
-  while (m = re.exec(html)) {
+  while (m = re.exec(html2)) {
     let data;
     try {
       data = JSON.parse(m[1]);
@@ -22133,8 +22234,8 @@ function bharatTaxiSlug(city) {
   const s = city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
   return BTX_ALIASES[s] || s;
 }
-function parseBharatTaxiCabs(html, source, pageUrl, from, to) {
-  const tables = html.match(/<table[\s\S]*?<\/table>/gi) || [];
+function parseBharatTaxiCabs(html2, source, pageUrl, from, to) {
+  const tables = html2.match(/<table[\s\S]*?<\/table>/gi) || [];
   const flat = [];
   for (const tb of tables) {
     const rows = tb.match(/<tr>\s*<td>[\s\S]*?<\/td>\s*<td>[\s\S]*?<\/td>\s*<\/tr>/g) || [];
@@ -22196,29 +22297,29 @@ var init_bharatTaxi = __esm({
 });
 
 // server/workers/parsers/quickRideCabs.ts
-function parseQuickRideCabs(html, source, pageUrl, from, to) {
+function parseQuickRideCabs(html2, source, pageUrl, from, to) {
   const items = [];
-  const rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
-  const norm10 = (s) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const rows = html2.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
+  const norm11 = (s) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
   const fare = (s) => {
-    const m = /([\d,]{3,7})/.exec(norm10(s).replace(/[₹]/g, ""));
+    const m = /([\d,]{3,7})/.exec(norm11(s).replace(/[₹]/g, ""));
     return m ? Number(m[1].replace(/,/g, "")) : null;
   };
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   for (const row of rows) {
     const cells = row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/g) || [];
     if (cells.length < 4) continue;
-    const rf = norm10(cells[0] || "").toLowerCase();
-    const rt = norm10(cells[1] || "").toLowerCase();
-    const f = norm10(from || "").toLowerCase();
-    const t = norm10(to || "").toLowerCase();
+    const rf = norm11(cells[0] || "").toLowerCase();
+    const rt = norm11(cells[1] || "").toLowerCase();
+    const f = norm11(from || "").toLowerCase();
+    const t = norm11(to || "").toLowerCase();
     const routeMatch = f && t && (rf.includes(f) || f.includes(rf)) && (rt.includes(t) || t.includes(rt));
     if (!routeMatch) continue;
     const oneWay = fare(cells[2] || "");
     const roundTrip = fare(cells[3] || "");
     if (oneWay && oneWay > 0) {
       items.push(newRawItem(source, {
-        title: `${norm10(cells[0] || "")} to ${norm10(cells[1] || "")} cab (one-way)`,
+        title: `${norm11(cells[0] || "")} to ${norm11(cells[1] || "")} cab (one-way)`,
         brand: "Quick Ride",
         price: Math.round(oneWay),
         currency: "INR",
@@ -22228,7 +22329,7 @@ function parseQuickRideCabs(html, source, pageUrl, from, to) {
         attributes: {
           pickup: from,
           drop: to,
-          route: `${norm10(cells[0] || "")} to ${norm10(cells[1] || "")}`,
+          route: `${norm11(cells[0] || "")} to ${norm11(cells[1] || "")}`,
           vehicle_type: "cab (outstation)",
           trip_type: "one-way",
           round_trip_fare: roundTrip ? String(roundTrip) : "",
@@ -22269,10 +22370,10 @@ async function indriveCityLookup(term) {
 function indrivePickCity(cities, q3) {
   const t = q3.trim().replace(/\s+/g, " ").toLowerCase();
   if (!t) return null;
-  const norm10 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
-  const esc11 = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const rx = new RegExp(`^${esc11}\\b`);
-  return cities.find((c) => norm10(c.name) === t) || cities.find((c) => rx.test(norm10(c.name))) || cities.find((c) => norm10(c.name).includes(t)) || null;
+  const norm11 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
+  const esc12 = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rx = new RegExp(`^${esc12}\\b`);
+  return cities.find((c) => norm11(c.name) === t) || cities.find((c) => rx.test(norm11(c.name))) || cities.find((c) => norm11(c.name).includes(t)) || null;
 }
 async function indrivePrices(fromId, toId) {
   const url = `${HOST_API}/web/v1/prices?city_from_id=${fromId}&city_to_id=${toId}`;
@@ -22340,24 +22441,24 @@ var init_indriveIntercity = __esm({
 });
 
 // server/common/geoProxy.ts
-async function throttledNominatim(path21) {
-  const hit = cache6.get(path21);
+async function throttledNominatim(path22) {
+  const hit = cache6.get(path22);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const wait = lastCallAt + MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCallAt = Date.now();
   try {
-    const r = await fetch(`${NOMINATIM}${path21}`, {
+    const r = await fetch(`${NOMINATIM}${path22}`, {
       headers: { "User-Agent": UA3, Accept: "application/json" },
       signal: AbortSignal.timeout(8e3)
     });
     if (!r.ok) {
-      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path21.slice(0, 60)}`);
+      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path22.slice(0, 60)}`);
       return null;
     }
     const value = await r.json();
     if (cache6.size >= CACHE_MAX) cache6.delete(cache6.keys().next().value);
-    cache6.set(path21, { at: Date.now(), value });
+    cache6.set(path22, { at: Date.now(), value });
     return value;
   } catch (e2) {
     log.warn("GeoProxy", `Nominatim unreachable: ${String(e2?.message || e2).slice(0, 80)}`);
@@ -22367,8 +22468,8 @@ async function throttledNominatim(path21) {
 async function geoSearch(q3, limit = 6) {
   const clean4 = q3.trim().slice(0, 120);
   if (clean4.length < 2) return [];
-  const path21 = `/search?q=${encodeURIComponent(clean4)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
-  const rows = await throttledNominatim(path21);
+  const path22 = `/search?q=${encodeURIComponent(clean4)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
+  const rows = await throttledNominatim(path22);
   if (!Array.isArray(rows)) return [];
   return rows.filter((r) => r.lat && r.lon).map((r) => ({ lat: Number(r.lat), lng: Number(r.lon), label: String(r.display_name || "").slice(0, 200) }));
 }
@@ -22387,8 +22488,8 @@ function resolveCity(candidates, hierarchy) {
 async function geoReverse(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const la = lat.toFixed(6), lo = lng.toFixed(6);
-  const path21 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
-  const row = await throttledNominatim(path21);
+  const path22 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
+  const row = await throttledNominatim(path22);
   const a = row?.address;
   if (!row || !a) return null;
   const locality = a.road || a.pedestrian || a.neighbourhood || a.suburb || a.hamlet || a.quarter || "";
@@ -22407,15 +22508,15 @@ async function geoReverse(lat, lng) {
     pincode: /^\d{6}$/.test(String(a.postcode || "")) ? String(a.postcode) : void 0
   };
 }
-function photonQuery(path21) {
+function photonQuery(path22) {
   try {
-    return new URLSearchParams(path21.replace(/^\?/, "")).get("q")?.trim().slice(0, 120) || "";
+    return new URLSearchParams(path22.replace(/^\?/, "")).get("q")?.trim().slice(0, 120) || "";
   } catch {
     return "";
   }
 }
-async function nominatimFallbackForPhoton(path21) {
-  const q3 = photonQuery(path21);
+async function nominatimFallbackForPhoton(path22) {
+  const q3 = photonQuery(path22);
   if (!q3) return null;
   const rows = await throttledNominatim(`/search?q=${encodeURIComponent(q3)}&countrycodes=in&format=jsonv2&limit=10&addressdetails=1`);
   if (!Array.isArray(rows)) return null;
@@ -22434,29 +22535,29 @@ async function nominatimFallbackForPhoton(path21) {
     }))
   };
 }
-async function throttledPhoton(path21) {
-  const hit = cache6.get(`photon:${path21}`);
+async function throttledPhoton(path22) {
+  const hit = cache6.get(`photon:${path22}`);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const wait = lastPhotonAt + PHOTON_MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastPhotonAt = Date.now();
   try {
-    const r = await fetch(`${PHOTON}${path21}`, {
+    const r = await fetch(`${PHOTON}${path22}`, {
       headers: { "User-Agent": UA3, Accept: "application/json" },
       signal: AbortSignal.timeout(6e3)
     });
     if (r.ok) {
       const value = await r.json();
       if (cache6.size >= CACHE_MAX) cache6.delete(cache6.keys().next().value);
-      cache6.set(`photon:${path21}`, { at: Date.now(), value });
+      cache6.set(`photon:${path22}`, { at: Date.now(), value });
       return value;
     }
-    log.warn("GeoProxy", `Photon HTTP ${r.status} for ${path21.slice(0, 60)}; using Nominatim fallback`);
+    log.warn("GeoProxy", `Photon HTTP ${r.status} for ${path22.slice(0, 60)}; using Nominatim fallback`);
   } catch (e2) {
     log.warn("GeoProxy", `Photon unreachable: ${String(e2?.message || e2).slice(0, 80)}; using Nominatim fallback`);
   }
-  const fallback = await nominatimFallbackForPhoton(path21);
-  if (fallback && cache6.size < CACHE_MAX) cache6.set(`photon:${path21}`, { at: Date.now(), value: fallback });
+  const fallback = await nominatimFallbackForPhoton(path22);
+  if (fallback && cache6.size < CACHE_MAX) cache6.set(`photon:${path22}`, { at: Date.now(), value: fallback });
   return fallback;
 }
 function photonFeatureToPlace(f, near) {
@@ -22545,9 +22646,9 @@ async function rapidoServedCities(fetchText) {
   const xml = await fetchText(CITIES_SITEMAP);
   const cities = [];
   for (const m of xml.matchAll(/<loc>https:\/\/www\.rapido\.bike\/([^/]+)\/main-page<\/loc>/g)) {
-    const path21 = m[1];
-    if (!path21 || path21.includes(".")) continue;
-    cities.push({ name: decodeURIComponent(path21).replace(/[_%20]/g, " ").trim(), mainPagePath: path21 });
+    const path22 = m[1];
+    if (!path22 || path22.includes(".")) continue;
+    cities.push({ name: decodeURIComponent(path22).replace(/[_%20]/g, " ").trim(), mainPagePath: path22 });
   }
   if (!cities.length) throw new Error(`Rapido cities sitemap carried no city pages (len=${xml.length})`);
   citiesCache = { at: Date.now(), cities };
@@ -22972,10 +23073,10 @@ function decodeRapidoFareQuotes(bytes) {
       const fn = tag >>> 3, wt = tag & 7;
       if (wt === 2) {
         const len = vint();
-        const str4 = new TextDecoder().decode(q3.slice(j, j + len));
+        const str5 = new TextDecoder().decode(q3.slice(j, j + len));
         j += len;
-        if (fn === 1) out.parentServiceId = str4;
-        if (fn === 2) out.serviceId = str4;
+        if (fn === 1) out.parentServiceId = str5;
+        if (fn === 2) out.serviceId = str5;
       } else if (wt === 1) {
         const val = qd.getFloat64(j, true);
         j += 8;
@@ -23214,11 +23315,11 @@ function uberIndiaCityFor(place) {
   const t = canonCity(place);
   const hit = BY_CANON.get(t);
   if (hit) return hit;
-  const esc11 = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const esc12 = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   let best = null;
   let bestLen = 0;
   for (const [k, v] of BY_CANON) {
-    if (new RegExp(`\\b${esc11(k)}\\b`).test(t) || new RegExp(`\\b${esc11(t)}\\b`).test(k)) {
+    if (new RegExp(`\\b${esc12(k)}\\b`).test(t) || new RegExp(`\\b${esc12(t)}\\b`).test(k)) {
       if (k.length > bestLen) {
         best = v;
         bestLen = k.length;
@@ -25609,7 +25710,7 @@ function parseUberProductSelectionResponse(body) {
   const products = j?.data?.products ?? j?.products;
   if (products && !Array.isArray(products) && Array.isArray(products.tiers)) return parseUberProductsResponse(body);
   if (!Array.isArray(products)) return [];
-  const money3 = (v) => {
+  const money4 = (v) => {
     const nums = (String(v ?? "").match(/[\d,.]+/g) || []).map((x) => Number(x.replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
     if (!nums.length) return null;
     return Math.round(nums.length >= 2 ? (nums[0] + nums[1]) / 2 : nums[0]);
@@ -25628,7 +25729,7 @@ function parseUberProductSelectionResponse(body) {
       capacity: p?.capacity != null ? Number(p.capacity) : null,
       isAvailable: p?.isAvailable !== false,
       productUuid: String(p?.productUuid || p?.id || ""),
-      fare: money3(p?.fareString ?? p?.fare ?? p?.priceString ?? p?.price),
+      fare: money4(p?.fareString ?? p?.fare ?? p?.priceString ?? p?.price),
       etaMinutes: Number.isFinite(eta) && eta > 0 ? eta : null
     });
   }
@@ -26557,9 +26658,9 @@ var init_cab = __esm({
 });
 
 // server/workers/parsers/bankbazaarInsurance.ts
-function parseBankBazaarInsurance(html, source, pageUrl, insType) {
-  const $ = cheerio4.load(html);
-  const fingerprint = (0, import_crypto13.createHash)("sha256").update(html.slice(0, 5e4)).digest("hex");
+function parseBankBazaarInsurance(html2, source, pageUrl, insType) {
+  const $ = cheerio4.load(html2);
+  const fingerprint = (0, import_crypto13.createHash)("sha256").update(html2.slice(0, 5e4)).digest("hex");
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   $("table").each((_, table) => {
@@ -26784,8 +26885,8 @@ var init_blinkit = __esm({
 function unescapeZeptoRsc(s) {
   return s.replace(/\\\\u0026/g, "&").replace(/\\\\"/g, '"').replace(/\\"/g, '"').replace(/\\\\/g, "\\");
 }
-function parseZeptoSsr(html, max = 400) {
-  const u = unescapeZeptoRsc(html);
+function parseZeptoSsr(html2, max = 400) {
+  const u = unescapeZeptoRsc(html2);
   if (!u.includes(PACK_ANCHOR)) return [];
   const out = [];
   const seen = /* @__PURE__ */ new Set();
@@ -26876,19 +26977,19 @@ ${v}\r
     if (cached3 && Date.now() - cached3.mintedAt < CACHE_TTL_MS3) return cached3.token;
     const t0 = Date.now();
     const r = await cffiFetch2(url, { impersonate: "chrome", timeoutMs: 2e4, headers: { "User-Agent": UA4, "Accept-Language": "en-IN,en;q=0.9" } });
-    const html = r.body || "";
-    if (r.status === 200 && !html.includes("gokuProps")) {
+    const html2 = r.body || "";
+    if (r.status === 200 && !html2.includes("gokuProps")) {
       tokenCache.set(host, { token: "", mintedAt: Date.now() });
       return "";
     }
-    if (!html.includes("gokuProps")) throw new Error(`AWS WAF shell missing (HTTP ${r.status}, len ${html.length})`);
-    const m = html.match(/<script src="(https:\/\/[^"]*awswaf\.com[^"]*challenge\.js)"><\/script>/);
+    if (!html2.includes("gokuProps")) throw new Error(`AWS WAF shell missing (HTTP ${r.status}, len ${html2.length})`);
+    const m = html2.match(/<script src="(https:\/\/[^"]*awswaf\.com[^"]*challenge\.js)"><\/script>/);
     if (!m) throw new Error("challenge.js URL not found in shell");
     const cj = await cffiFetch2(m[1], { impersonate: "chrome", timeoutMs: 25e3, headers: { "User-Agent": UA4 } });
     if (!cj.body) throw new Error(`challenge.js fetch failed (HTTP ${cj.status})`);
     const { JSDOM } = await import("jsdom");
     const vc = await makeQuietVirtualConsole();
-    const dom = new JSDOM(html.replace(m[0], ""), { url, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
+    const dom = new JSDOM(html2.replace(m[0], ""), { url, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
     const w = dom.window;
     Object.defineProperty(w, "crypto", {
       value: { ...w.crypto || {}, subtle: import_node_crypto4.webcrypto.subtle, getRandomValues: (b) => import_node_crypto4.webcrypto.getRandomValues(b) },
@@ -27587,11 +27688,11 @@ var init_grocery = __esm({
 function getHealSpec(sourceId) {
   return SPECS.find((s) => s.sourceId === sourceId);
 }
-function extractScriptSrcs(html) {
+function extractScriptSrcs(html2) {
   const out = /* @__PURE__ */ new Set();
   const re = /<script[^>]+src=["']([^"']+)["']/g;
   let m;
-  while (m = re.exec(html)) out.add(m[1]);
+  while (m = re.exec(html2)) out.add(m[1]);
   return [...out];
 }
 function absolutize(src2, pageUrl) {
@@ -27957,8 +28058,8 @@ function bmsPosterLikes(posterUrl) {
   }
   return null;
 }
-function bmsPageGenres(html) {
-  const m = /"genre":\[([^\]]*)\]/.exec(String(html || ""));
+function bmsPageGenres(html2) {
+  const m = /"genre":\[([^\]]*)\]/.exec(String(html2 || ""));
   if (!m) return null;
   const parts = (m[1].match(/"([^"]+)"/g) || []).map((x) => x.replace(/"/g, "").trim()).filter(Boolean);
   return parts.length ? parts.slice(0, 3).join("/") : null;
@@ -28131,6 +28232,270 @@ var init_bookmyshow = __esm({
   }
 });
 
+// server/workers/parsers/pvrinox.ts
+function unwrap(json) {
+  let d = json?.data ?? json;
+  if (d && typeof d === "object" && "data" in d) d = d.data;
+  return d;
+}
+function pvrTitle(raw) {
+  const t = String(raw || "").trim();
+  if (!t || t !== t.toUpperCase()) return t;
+  return t.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Ii|Iii|Iv)\b/g, (m) => m.toUpperCase());
+}
+function pvrMovieSessionsUrl(cityName2, filmName, movieId) {
+  const city = slugOf(cityName2 || "");
+  const film = slugOf(filmName || "");
+  const id = String(movieId ?? "").trim();
+  if (!city || !film || !id) return "";
+  return `${PVR_BASE}/moviesessions/${city}/${film}/${id}`;
+}
+function parsePvrCities(json) {
+  const d = unwrap(json) || {};
+  const rows = [
+    ...Array.isArray(d.popularCities) ? d.popularCities : [],
+    ...Array.isArray(d.cities) ? d.cities : []
+  ];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (r) => {
+    const id = num12(r?.cityId);
+    const name = String(r?.cityName || "").trim();
+    if (id == null || !name || seen.has(id)) return;
+    seen.add(id);
+    out.push({
+      cityId: id,
+      cityName: name,
+      latitude: num12(r?.latitude) ?? void 0,
+      longitude: num12(r?.longitude) ?? void 0,
+      cinemaCount: num12(r?.cinemaCount) ?? void 0
+    });
+  };
+  for (const r of rows) {
+    push(r);
+    for (const sub of Array.isArray(r?.subCities) ? r.subCities : []) {
+      push({ cityId: sub?.CityId ?? sub?.cityId, cityName: sub?.CityName ?? sub?.cityName, latitude: sub?.Latitude, longitude: sub?.Longitude });
+    }
+  }
+  return out;
+}
+function pvrCityFor(cities, city) {
+  if (!cities.length || !String(city || "").trim()) return null;
+  const variants = cityVariants(city);
+  const norm11 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  for (const v of variants) {
+    const exact = cities.find((c) => norm11(c.cityName) === v);
+    if (exact) return exact;
+  }
+  for (const v of variants) {
+    const prefix = cities.find((c) => norm11(c.cityName).startsWith(`${v} `) || norm11(c.cityName).startsWith(`${v}-`));
+    if (prefix) return prefix;
+  }
+  return null;
+}
+function parsePvrCinemas(json) {
+  const d = unwrap(json);
+  const rows = Array.isArray(d) ? d : Array.isArray(d?.cinemas) ? d.cinemas : [];
+  const out = [];
+  for (const r of rows) {
+    const id = num12(r?.theatreId);
+    const name = String(r?.theatreName || r?.cinemaName || "").trim();
+    if (id == null || !name) continue;
+    if (String(r?.status || "ACTIVE").toUpperCase() !== "ACTIVE") continue;
+    out.push({
+      theatreId: id,
+      theatreName: name,
+      address: [r?.address1, r?.address2, r?.address3].filter(Boolean).join(", ") || void 0,
+      cityName: String(r?.cityName || r?.finalCity || "").trim() || void 0,
+      distance: num12(r?.distance) ?? void 0
+    });
+  }
+  return out.sort((a, b) => (a.distance ?? 1e9) - (b.distance ?? 1e9));
+}
+function showAreas(show) {
+  const classes = Array.isArray(show?.classDetails) ? show.classDetails : [];
+  const areas = [];
+  for (const c of classes) {
+    const price2 = num12(c?.price);
+    if (price2 == null || price2 <= 0) continue;
+    areas.push({
+      label: String(c?.showClassName || c?.showClass || "").trim() || "Seat",
+      price: price2,
+      seats: num12(c?.balance) ?? void 0
+    });
+  }
+  if (!areas.length) {
+    for (const p of Array.isArray(show?.prices) ? show.prices : []) {
+      const price2 = num12(p);
+      if (price2 != null && price2 > 0) areas.push({ label: "Seat", price: price2 });
+    }
+  }
+  return areas.sort((a, b) => a.price - b.price);
+}
+function pvrFilmInListing(json, cinema, match) {
+  const d = unwrap(json) || {};
+  const movies = Array.isArray(d.movieList) ? d.movieList : Array.isArray(d.movies) ? d.movies : [];
+  for (const mv of movies) {
+    const rawTitle = String(mv?.filmCommonName || mv?.movieName || "").trim();
+    if (!rawTitle || !match(rawTitle)) continue;
+    const shows = [];
+    const groups = Array.isArray(mv?.shows) ? mv.shows : [];
+    for (const g of groups) {
+      const rows = Array.isArray(g?.shows) ? g.shows : [];
+      for (const s of rows) {
+        const status = String(s?.status || "").toUpperCase();
+        if (status === "C") continue;
+        const areas = showAreas(s);
+        if (!areas.length) continue;
+        shows.push({
+          theatre: cinema.theatreName,
+          cinemaId: cinema.theatreId,
+          time: String(s?.time || "").trim(),
+          areas,
+          from: areas[0].price,
+          to: areas[areas.length - 1].price,
+          bookingId: num12(s?.bookingId) ?? void 0,
+          screenId: num12(s?.screenId) ?? void 0
+        });
+      }
+    }
+    if (!shows.length) continue;
+    const poster = String(mv?.commonImgVert || mv?.trendingWebImage || mv?.commonImgHorizon || "").trim();
+    return {
+      movieId: num12(mv?.movieId) ?? num12(mv?.filmId) ?? 0,
+      title: pvrTitle(rawTitle),
+      shows,
+      languages: Array.isArray(mv?.languages) ? mv.languages.map((x) => String(x)) : [],
+      poster: poster ? /^https?:\/\//.test(poster) ? poster : `https://cdn.pvrinox.com/${poster.replace(/^\/+/, "")}` : null,
+      trailer: String(mv?.trailerUrl1 || "").trim() || null
+    };
+  }
+  return null;
+}
+function mergePvrFilms(films) {
+  const withFilm = films.filter((f) => f.film && f.film.shows.length);
+  if (!withFilm.length) return null;
+  const head3 = withFilm[0].film;
+  const shows = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const { cinema, film } of withFilm) {
+    for (const s of film.shows) {
+      const key = `${s.theatre}|${s.time}|${s.from}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      shows.push(s);
+    }
+    void cinema;
+  }
+  shows.sort((a, b) => a.from - b.from);
+  return {
+    movieId: head3.movieId,
+    title: head3.title,
+    shows,
+    languages: head3.languages,
+    poster: head3.poster,
+    trailer: head3.trailer,
+    cinemas: withFilm.map((f) => f.cinema)
+  };
+}
+function pvrTheatreRows(film, cityName2) {
+  const byTheatre = /* @__PURE__ */ new Map();
+  for (const s of film.shows) {
+    const cur = byTheatre.get(s.theatre);
+    if (!cur) {
+      byTheatre.set(s.theatre, { theatre: s.theatre, from: s.from, to: s.to, shows: 1, times: s.time ? [s.time] : [] });
+      continue;
+    }
+    cur.from = Math.min(cur.from, s.from);
+    cur.to = Math.max(cur.to, s.to);
+    cur.shows += 1;
+    if (s.time && cur.times.length < 4 && !cur.times.includes(s.time)) cur.times.push(s.time);
+  }
+  const url = pvrMovieSessionsUrl(cityName2, film.title, film.movieId);
+  return Array.from(byTheatre.values()).sort((a, b) => a.from - b.from).map((r) => ({ ...r, url }));
+}
+function pvrOffer(film, source, cityName2) {
+  const shows = film.shows;
+  const minPrice = shows.reduce((m, s) => Math.min(m, s.from), Number.POSITIVE_INFINITY);
+  const maxPrice = shows.reduce((m, s) => Math.max(m, s.to), 0);
+  const theatres = Array.from(new Set(shows.map((s) => s.theatre)));
+  const rows = pvrTheatreRows(film, cityName2);
+  const url = pvrMovieSessionsUrl(cityName2, film.title, film.movieId);
+  const band = maxPrice > minPrice ? `\u20B9${minPrice}\u2013\u20B9${maxPrice}` : `\u20B9${minPrice}`;
+  const attrs = {
+    image_url: film.poster || void 0,
+    availability: "now_showing",
+    theatre_count: theatres.length,
+    shows_today: shows.length,
+    theatres: theatres.slice(0, 12).join(" | "),
+    price_band: band,
+    price_origin: "PVR INOX live seat prices",
+    showtimes: JSON.stringify(
+      shows.slice(0, 24).map((s) => ({
+        time: s.time,
+        theatre: s.theatre,
+        cinemaId: s.cinemaId,
+        areas: s.areas.map((a) => ({ label: a.label, price: a.price }))
+      }))
+    ),
+    theatre_rows: JSON.stringify(rows.slice(0, 40)),
+    theatre_links: JSON.stringify(rows.slice(0, 24).map((r) => ({ theatre: r.theatre, time: r.times[0] || "", url: r.url }))),
+    data_note: `PVR INOX's own fares, read live from its showtime API: ${band} across ${theatres.length} PVR INOX ${theatres.length === 1 ? "cinema" : "cinemas"} in ${cityName2} today (${shows.length} shows).`,
+    languages: film.languages.join(", ") || void 0,
+    trailer_url: film.trailer || void 0
+  };
+  if (film.trailer) attrs["trailer"] = film.trailer;
+  return newRawItem(source, {
+    title: film.title,
+    price: Number.isFinite(minPrice) ? minPrice : void 0,
+    seller: PVR_SELLER,
+    sellerUrl: url || void 0,
+    currency: "INR",
+    availability: "in_stock",
+    location: { city: cityName2 },
+    attributes: attrs,
+    evidence: {
+      sourceUrl: PVR_API.listing,
+      sourceReference: String(film.movieId),
+      extractedFields: [
+        "title",
+        "price_min",
+        "price_max",
+        "showtimes",
+        "theatre_rows",
+        "web_deeplink",
+        ...film.poster ? ["poster"] : [],
+        ...film.trailer ? ["trailer_url"] : []
+      ]
+    }
+  });
+}
+var PVR_BASE, PVR_SELLER, PVR_API, PVR_HEADERS, num12;
+var init_pvrinox = __esm({
+  "server/workers/parsers/pvrinox.ts"() {
+    init_contract();
+    init_bookmyshow();
+    init_cityAlias();
+    PVR_BASE = "https://www.pvrinox.com";
+    PVR_SELLER = "PVR INOX";
+    PVR_API = {
+      cities: `${PVR_BASE}/api/get-city-list`,
+      cinemas: `${PVR_BASE}/api/cinema-list`,
+      listing: `${PVR_BASE}/api/movies-listing`,
+      nowShowing: `${PVR_BASE}/api/now-showing`
+    };
+    PVR_HEADERS = {
+      Accept: "application/json",
+      Referer: `${PVR_BASE}/`,
+      "Accept-Language": "en-IN,en;q=0.9"
+    };
+    num12 = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+  }
+});
+
 // server/workers/parsers/ticketnew.ts
 function ticketnewCityKeys(city) {
   const c = (city || "").toLowerCase().trim().replace(/\s+/g, "-");
@@ -28194,7 +28559,7 @@ var init_ticketnew = __esm({
   "server/workers/parsers/ticketnew.ts"() {
     init_contract();
     init_bookmyshow();
-    TICKETNEW_BASE = "https://www.ticketnew.com";
+    TICKETNEW_BASE = "https://ticketnew.com";
     CITY_ALIASES = {
       bengaluru: ["bengaluru", "bangalore"],
       bangalore: ["bangalore", "bengaluru"],
@@ -28217,6 +28582,10 @@ var init_ticketnew = __esm({
 });
 
 // server/workers/parsers/cinepolis.ts
+function cinepolisMovieListUrl(city) {
+  const slug5 = slugOf(String(city || ""));
+  return slug5 ? `${CINEPOLIS_BASE}/movie-list/${slug5}` : CINEPOLIS_MOVIE_LIST_URL;
+}
 function parseCinepolisCities(json) {
   const map = /* @__PURE__ */ new Map();
   const rows = json?.data;
@@ -28232,7 +28601,14 @@ function cinepolisCityIdFor(map, city) {
   const c = normName(String(city || ""));
   if (!c) return null;
   if (map.has(c)) return map.get(c);
-  for (const [name, id] of map) if (name.includes(c) || c.includes(name)) return id;
+  for (const variant of cityVariants(String(city || ""))) {
+    if (variant && map.has(variant)) return map.get(variant);
+  }
+  const words3 = c.split(" ").filter(Boolean);
+  for (let i = 0; i < words3.length; i += 1) {
+    const tail = words3.slice(i).join(" ");
+    if (map.has(tail)) return map.get(tail);
+  }
   return null;
 }
 function normalizeNowPlayingRow(mv) {
@@ -28294,7 +28670,8 @@ function parseCinepolisPage(body) {
 function cinepolisDisplayTitle(title) {
   return title.replace(/\s*\((?:[A-Z]{2,8}(?:\s+WI\s+[A-Z]{2,8})?(?:\s+\([^)]*\))?(?:\s+\(\d+D\))?)?\)\s*$/i, "").trim() || title;
 }
-function parseCinepolisMovies(data, source, queryTerm) {
+function parseCinepolisMovies(data, source, queryTerm, city) {
+  const listUrl = cinepolisMovieListUrl(city);
   const out = [];
   const groups = [
     { movies: data.nowPlaying, availability: "now_showing", note: "Now-showing discovery from Cinepolis India; ticket price appears in the seat-selection flow" },
@@ -28327,12 +28704,12 @@ function parseCinepolisMovies(data, source, queryTerm) {
       out.push(newRawItem(source, {
         title: display,
         seller: "Cinepolis India",
-        sellerUrl: CINEPOLIS_MOVIE_LIST_URL,
-        // the site's own SSR-verified movie-list entry
+        sellerUrl: listUrl,
+        // the site's own movie-list route for THIS city
         currency: "INR",
         attributes: attrs,
         evidence: {
-          sourceUrl: CINEPOLIS_MOVIE_LIST_URL,
+          sourceUrl: listUrl,
           sourceReference: mv.movie_id ? String(mv.movie_id) : "",
           extractedFields: ["title", "language", "genres", "duration", "release_date", "trailer", "image"]
         }
@@ -28346,9 +28723,10 @@ var init_cinepolis = __esm({
   "server/workers/parsers/cinepolis.ts"() {
     init_contract();
     init_bookmyshow();
+    init_cityAlias();
     CINEPOLIS_BASE = "https://cinepolisindia.com";
     CINEPOLIS_MOVIE_LIST_URL = `${CINEPOLIS_BASE}/movie-list/undefined`;
-    CINEPOLIS_API_BASE = "https://api_new.cinepolisindia.com/api";
+    CINEPOLIS_API_BASE = "https://api.cinepolisindia.com/api";
     CINEPOLIS_API_HEADERS = {
       Accept: "application/json",
       Origin: "https://cinepolisindia.com",
@@ -28361,7 +28739,7 @@ var init_cinepolis = __esm({
 
 // server/workers/parsers/district.ts
 function districtPriceBands(body) {
-  const buckets3 = [];
+  const buckets4 = [];
   const bandRe = /\u20b9\s?([\d,]+)\s?-\s?\u20b9\s?([\d,]+)/g;
   let m;
   while ((m = bandRe.exec(body)) !== null) {
@@ -28369,9 +28747,9 @@ function districtPriceBands(body) {
     if (!/price_[0-9_]+/.test(win)) continue;
     const sc = win.match(/sessionCount\\?"?:\s*(\d+)/);
     const sessions = sc ? Number(sc[1]) : 0;
-    buckets3.push({ lo: Number(m[1].replace(/,/g, "")), hi: Number(m[2].replace(/,/g, "")), sessions });
+    buckets4.push({ lo: Number(m[1].replace(/,/g, "")), hi: Number(m[2].replace(/,/g, "")), sessions });
   }
-  const live = buckets3.filter((b) => b.sessions > 0);
+  const live = buckets4.filter((b) => b.sessions > 0);
   if (!live.length) return null;
   live.sort((a, b) => a.lo - b.lo);
   const firstPriced = live.find((b) => b.lo > 0);
@@ -28587,9 +28965,9 @@ function gwHeaders(host) {
     "x-guest-token": gwGuestToken()
   };
 }
-async function gwJson(host, path21, timeoutMs = 12e3) {
+async function gwJson(host, path22, timeoutMs = 12e3) {
   try {
-    const res = await cffiFetch(`${GW_HOSTS[host]}${path21}`, { headers: gwHeaders(host), timeoutMs });
+    const res = await cffiFetch(`${GW_HOSTS[host]}${path22}`, { headers: gwHeaders(host), timeoutMs });
     if (res.status !== 200) return null;
     return JSON.parse(res.body);
   } catch {
@@ -28633,8 +29011,8 @@ async function gwCityMovies(host, citySlug2, timeoutMs = 12e3) {
 }
 async function gwMovieSessions(host, citySlug2, movieCode, timeoutMs = 12e3) {
   if (!citySlug2 || !movieCode) return null;
-  const path21 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
-  const d = await gwJson(host, path21, timeoutMs);
+  const path22 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
+  const d = await gwJson(host, path22, timeoutMs);
   if (!d) return null;
   const cinemas = /* @__PURE__ */ new Map();
   for (const c of d?.meta?.cinemas || []) {
@@ -28804,7 +29182,7 @@ function movieTitleMatches(movies, query) {
   return out.sort((a, b) => b.sessionCount - a.sessionCount);
 }
 async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3, query) {
-  const norm10 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const norm11 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const byTitle = /* @__PURE__ */ new Map();
   const movies = await gwCityMovies(host, citySlug2, timeoutMs).catch(() => []);
   if (movies.length) {
@@ -28824,7 +29202,7 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
     for (const { movie, feed } of feeds) {
       const agg = gwAggFromFeed(citySlug2, movie, feed);
       if (!agg) continue;
-      const key = norm10(agg.title);
+      const key = norm11(agg.title);
       if (key) byTitle.set(key, agg);
     }
     if (byTitle.size) return byTitle;
@@ -28833,7 +29211,7 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
 }
 async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
   const byTitle = /* @__PURE__ */ new Map();
-  const norm10 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const norm11 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const cinemas = await gwCityCinemas(host, citySlug2, timeoutMs);
   const walkOne = async (cinema) => ({
     cinema,
@@ -28857,7 +29235,7 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
     for (const mv of moviesMeta) titleByMid.set(String(mv?.id || ""), String(mv?.name || "").trim());
     const contentByTitle = /* @__PURE__ */ new Map();
     for (const g of grouped) {
-      const lbl = norm10(String(g?.label || ""));
+      const lbl = norm11(String(g?.label || ""));
       if (lbl && Number(g?.contentId)) contentByTitle.set(lbl, Number(g.contentId));
     }
     const posterByMid = /* @__PURE__ */ new Map();
@@ -28867,7 +29245,7 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
       const mid = String(ss?.mid || "");
       const title = titleByMid.get(mid) || "";
       if (!title) continue;
-      const key = norm10(title);
+      const key = norm11(title);
       if (!key) continue;
       const areas = [];
       for (const a of ss?.areas || []) {
@@ -29372,7 +29750,7 @@ var init_endpointRecipe = __esm({
 });
 
 // server/workers/parsers/bmsLive.ts
-function num12(v) {
+function num13(v) {
   const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/[^\d.]/g, ""));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
@@ -29380,7 +29758,7 @@ function pricesOf(obj) {
   const out = [];
   for (const [k, v] of Object.entries(obj || {})) {
     if (PRICE_KEY.test(k)) {
-      const p = num12(v);
+      const p = num13(v);
       if (p != null) out.push({ label: "", price: p });
       continue;
     }
@@ -29390,7 +29768,7 @@ function pricesOf(obj) {
         let price2 = null;
         for (const [ak, av] of Object.entries(a)) {
           if (PRICE_KEY.test(ak)) {
-            price2 = num12(av);
+            price2 = num13(av);
             if (price2 != null) break;
           }
         }
@@ -29629,9 +30007,11 @@ function applySeatCta(o) {
   if (own && own !== seatUrl && !attrs["listing_url"]) attrs["listing_url"] = own;
   o.sellerUrl = seatUrl;
 }
-async function enrichWithGw(o, aggs, gwHost, forSite) {
+async function enrichWithGw(o, aggs, gwHost, forSite, cityForLinks) {
   const agg = matchAgg(aggs, String(o.title || ""));
   if (agg) {
+    const cityName2 = String(cityForLinks || o.location?.city || "");
+    const showDate = istTodayISO();
     o.price = agg.minPrice;
     o.attributes = o.attributes || {};
     o.attributes["price_band"] = agg.minPrice < agg.maxPrice ? `\u20B9${agg.minPrice}\u2013\u20B9${agg.maxPrice}` : `\u20B9${agg.minPrice}`;
@@ -29666,8 +30046,6 @@ async function enrichWithGw(o, aggs, gwHost, forSite) {
       o.attributes["theatre_rows"] = JSON.stringify(rows);
       o.evidence.extractedFields = [...o.evidence.extractedFields || [], "theatre_rows"];
     }
-    const cityName2 = String(o.location?.city || "");
-    const showDate = istTodayISO();
     {
       const links = agg.shows.slice(0, 24).map((sh) => ({
         theatre: sh.theatre,
@@ -29725,13 +30103,73 @@ async function enrichWithGw(o, aggs, gwHost, forSite) {
     o.evidence.extractedFields = [...o.evidence.extractedFields || [], "imdb_rating"];
   }
 }
-var import_node_crypto5, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, normQuery, bmsLastPrice, moviesWorker, MOVIE_WARM_CITIES;
+async function pvrJson(url) {
+  const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 15e3, headers: PVR_HEADERS });
+  if (r.status === 403 || r.status === 429) {
+    throw new AcquisitionError(r.status === 403 ? "FORBIDDEN" : "RATE_LIMITED", `PVR INOX refused the request: HTTP ${r.status}`, r.status);
+  }
+  if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `PVR INOX ${url.replace(/\?.*$/, "")} -> HTTP ${r.status}`, r.status);
+  try {
+    return JSON.parse(r.body || "{}");
+  } catch {
+    throw new AcquisitionError("EMPTY_RESPONSE", `PVR INOX ${url.replace(/\?.*$/, "")} answered with no JSON`);
+  }
+}
+async function pvrCities() {
+  const now = Date.now();
+  if (pvrCityCache && now - pvrCityCache.at < PVR_CITY_TTL_MS) return pvrCityCache.cities;
+  const cities = parsePvrCities(await pvrJson(PVR_API.cities));
+  if (cities.length) pvrCityCache = { at: now, cities };
+  return cities;
+}
+async function pvrCinemasFor(city) {
+  const key = String(city.cityId);
+  const now = Date.now();
+  const hit = pvrCinemaCache.get(key);
+  if (hit && now - hit.at < PVR_CINEMA_TTL_MS) return hit.cinemas;
+  const lat = city.latitude ?? 0;
+  const long = city.longitude ?? 0;
+  const json = await pvrJson(
+    `${PVR_API.cinemas}?cityId=${city.cityId}&city=${city.cityId}&lat=${lat}&long=${long}&listingType=LIST_VIEW`
+  );
+  const cinemas = parsePvrCinemas(json);
+  if (cinemas.length) pvrCinemaCache.set(key, { at: now, cinemas });
+  return cinemas;
+}
+async function pvrFilmForCity(city, queryTerm) {
+  const key = `${city.cityId}|${queryTerm.toLowerCase()}`;
+  const now = Date.now();
+  const hit = pvrFilmCache.get(key);
+  if (hit && now - hit.at < PVR_FILM_TTL_MS) return hit.film;
+  const cinemas = (await pvrCinemasFor(city)).slice(0, PVR_MAX_CINEMAS);
+  if (!cinemas.length) return null;
+  const match = (title) => matchesQuery(title, queryTerm);
+  const deadline = now + PVR_FETCH_BUDGET_MS;
+  const settled = await Promise.all(
+    cinemas.map(async (cinema) => {
+      if (Date.now() > deadline) return null;
+      try {
+        const json = await pvrJson(`${PVR_API.listing}?city=${city.cityId}&cinemaId=${cinema.theatreId}`);
+        const film2 = pvrFilmInListing(json, cinema, match);
+        return film2 ? { cinema, film: film2 } : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  const film = mergePvrFilms(settled.filter(Boolean));
+  pvrFilmCache.set(key, { at: Date.now(), film });
+  if (pvrFilmCache.size > 200) pvrFilmCache.delete(pvrFilmCache.keys().next().value);
+  return film;
+}
+var import_node_crypto5, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, normQuery, bmsLastPrice, moviesWorker, PVR_CITY_TTL_MS, PVR_CINEMA_TTL_MS, PVR_FILM_TTL_MS, PVR_MAX_CINEMAS, PVR_FETCH_BUDGET_MS, pvrCityCache, pvrCinemaCache, pvrFilmCache, MOVIE_WARM_CITIES;
 var init_movies = __esm({
   "server/workers/verticals/movies.ts"() {
     init_verticalWorker();
     init_httpClient();
     init_selfHeal();
     init_curlCffiFetch();
+    init_pvrinox();
     init_bookmyshow();
     init_ticketnew();
     init_cinepolis();
@@ -29893,7 +30331,12 @@ var init_movies = __esm({
             let lastErr = null;
             for (const key of keys.slice(0, 2)) {
               try {
-                const res = await cffiFetch(`${TICKETNEW_BASE}/movies/${key}`, { timeoutMs: 25e3 });
+                let res = await cffiFetch(`${TICKETNEW_BASE}/movies/${key}`, { timeoutMs: 25e3, returnHeaders: true });
+                const redirect = Number(res.status) >= 300 && Number(res.status) < 400 ? String(res.headers?.location || res.headers?.Location || "") : "";
+                if (redirect) {
+                  const next = /^https?:\/\//i.test(redirect) ? redirect : `${TICKETNEW_BASE}${redirect.startsWith("/") ? "" : "/"}${redirect}`;
+                  res = await cffiFetch(next, { timeoutMs: 25e3 });
+                }
                 if (res.status === 403 || res.status === 429) {
                   throw new AcquisitionError(res.status === 403 ? "FORBIDDEN" : "RATE_LIMITED", `TicketNew blocked: ${res.status}`, res.status);
                 }
@@ -29908,7 +30351,7 @@ var init_movies = __esm({
                 }
                 const offers = parseTicketNewMovies(movies, ctx.source, key, queryTerm);
                 const aggs = await gwCityMovieAggregates("ticketnew", key, 8).catch(() => null);
-                for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew");
+                for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew", void 0, city);
                 return offers;
               } catch (e2) {
                 lastErr = e2;
@@ -29930,17 +30373,28 @@ var init_movies = __esm({
             const city = await cityFromMovieQuery(String(ctx.query.rawQuery || ""), ctx.query.location?.city, fetchJsonNode) || "";
             const queryTerm = entity ? effectiveMovieQuery(extractMovieQuery(entity, normCity(city).split(" ").filter(Boolean))) : "";
             let data = null;
+            let cityId = null;
+            let cityListRead = false;
             try {
               const citiesRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/cities?all=all`, { timeoutMs: 15e3, impersonate: "chrome", headers: CINEPOLIS_API_HEADERS });
               if (citiesRes.status === 200) {
                 const ids = parseCinepolisCities(JSON.parse(citiesRes.body || "{}"));
-                const cityId = cinepolisCityIdFor(ids, city);
-                if (cityId) {
-                  const npRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/now-playing/?city_id=${cityId}`, { timeoutMs: 2e4, impersonate: "chrome", headers: { ...CINEPOLIS_API_HEADERS, city_id: String(cityId) } });
-                  if (npRes.status === 200) {
-                    const rows = JSON.parse(npRes.body || "{}")?.data || [];
-                    if (Array.isArray(rows) && rows.length) data = splitNowPlaying(rows);
-                  }
+                if (ids.size) {
+                  cityListRead = true;
+                  cityId = cinepolisCityIdFor(ids, city);
+                }
+              }
+            } catch {
+            }
+            if (cityListRead && !cityId) {
+              throw new AcquisitionError("NOT_FOUND", `Cinepolis India has no cinema in "${city}" (its own city list does not include it)`);
+            }
+            try {
+              if (cityId) {
+                const npRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/now-playing/?city_id=${cityId}`, { timeoutMs: 2e4, impersonate: "chrome", headers: { ...CINEPOLIS_API_HEADERS, city_id: String(cityId) } });
+                if (npRes.status === 200) {
+                  const rows = JSON.parse(npRes.body || "{}")?.data || [];
+                  if (Array.isArray(rows) && rows.length) data = splitNowPlaying(rows);
                 }
               }
             } catch {
@@ -29957,27 +30411,40 @@ var init_movies = __esm({
             if (!data || data.nowPlaying.length === 0 && data.comingSoon.length === 0) {
               throw new AcquisitionError("EMPTY_RESPONSE", "Cinepolis page carried no parseable movies");
             }
-            const offers = parseCinepolisMovies(data, ctx.source, queryTerm);
+            const offers = parseCinepolisMovies(data, ctx.source, queryTerm, city);
             const tnKeys = ticketnewCityKeys(city);
             if (tnKeys.length) {
               const aggs = await gwCityMovieAggregates("ticketnew", tnKeys[0], 8).catch(() => null);
-              for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew", "Cinepolis India");
+              for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew", "Cinepolis India", city);
             }
             return offers;
           }
         },
         {
-          // PVR INOX (mandatory source): pvrinox.com + inoxmovies.com edge-gate datacenter IPs
-          // (403 on every path); pvrx.io / m.inoxmovies.com / api.inoxmovies.com are DNS-dead.
-          // Registered so every movie search attempts it live and reports honestly; if the
-          // gate ever lifts, the HTML parsing work can begin on the returned page.
+          // PVR INOX (mandatory source, owner 2 Dec 2026: "pvr ... fix kro"). This used to be a bare
+          // probe: the chain's site edge-gates datacenter IPs, so it only reported "gate open, parsing
+          // pending" and contributed nothing. The site's data routes are PUBLIC JSON (no cookies, no
+          // token): city list -> cinema list -> per-cinema movie listing, and the listing's show rows
+          // carry the hall's real seat-class fares plus a bookingId. All of it is read live here and
+          // the card opens PVR INOX's own showtime page for the film (see parsers/pvrinox.ts).
           sourceId: "w_movies_pvrinox",
-          name: "Movies worker: PVR INOX (probe)",
+          name: "Movies worker: PVR INOX own site (public city/cinema/showtime JSON, live seat fares)",
           priority: 8,
-          run: async () => {
-            const r = await cffiFetch("https://www.pvrinox.com/", { impersonate: "chrome", timeoutMs: 12e3, headers: { Accept: "text/html", "Accept-Language": "en-IN,en;q=0.9" } });
-            if (r.status === 200) throw new AcquisitionError("ACCESS_CHALLENGE", `PVR INOX gate unexpectedly open (HTTP 200) \u2014 parsing work needed, see docs/LIVE-ENDPOINTS.md`);
-            throw new AcquisitionError("ACCESS_CHALLENGE", `PVR INOX movies is edge-gated (HTTP ${r.status} on pvrinox.com; inoxmovies.com same gate, pvrx.io and m./api. hosts DNS-dead) \u2014 showtimes and seat prices are available only on the PVR INOX app.`);
+          maxPerMinute: 8,
+          timeoutMs: 45e3,
+          run: async (ctx) => {
+            const entity = String(ctx.query.entityName || "").trim();
+            const city = await cityFromMovieQuery(String(ctx.query.rawQuery || ""), ctx.query.location?.city, fetchJsonNode) || "";
+            if (!city) throw new AcquisitionError("EMPTY_RESPONSE", "PVR INOX needs a city: this query names none, so no showtime can be priced");
+            const queryTerm = entity ? effectiveMovieQuery(extractMovieQuery(entity, normCity(city).split(" ").filter(Boolean))) : "";
+            if (!queryTerm) return [];
+            const pvrCity = pvrCityFor(await pvrCities(), city);
+            if (!pvrCity) {
+              return [];
+            }
+            const film = await pvrFilmForCity(pvrCity, queryTerm);
+            if (!film) return [];
+            return [pvrOffer(film, ctx.source, pvrCity.cityName)];
           }
         },
         {
@@ -30008,7 +30475,7 @@ var init_movies = __esm({
               }
             }
             for (const o of offers.slice(0, 5)) {
-              await enrichWithGw(o, aggs, "district");
+              await enrichWithGw(o, aggs, "district", void 0, city);
               const url = String(o.sellerUrl || "");
               if (!/^https:\/\/www\.district\.in\/movies\//.test(url)) continue;
               try {
@@ -30040,6 +30507,14 @@ var init_movies = __esm({
       ]
     };
     registerVerticalWorker(moviesWorker);
+    PVR_CITY_TTL_MS = 6 * 60 * 60 * 1e3;
+    PVR_CINEMA_TTL_MS = 10 * 60 * 1e3;
+    PVR_FILM_TTL_MS = 90 * 1e3;
+    PVR_MAX_CINEMAS = 10;
+    PVR_FETCH_BUDGET_MS = 9e3;
+    pvrCityCache = null;
+    pvrCinemaCache = /* @__PURE__ */ new Map();
+    pvrFilmCache = /* @__PURE__ */ new Map();
     MOVIE_WARM_CITIES = ["indore", "mumbai", "delhi", "bengaluru", "pune", "hyderabad", "chennai", "kolkata", "ahmedabad", "jaipur", "lucknow", "surat"];
     if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
       MOVIE_WARM_CITIES.forEach((city, i) => {
@@ -30145,13 +30620,13 @@ var init_abhibus = __esm({
 });
 
 // server/workers/parsers/redbusRoute.ts
-function extractRedBusRouteInfo(html) {
+function extractRedBusRouteInfo(html2) {
   const field = (key) => {
-    const m = new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`).exec(html);
+    const m = new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`).exec(html2);
     return m ? m[1] : null;
   };
-  const num15 = (key) => {
-    const m = new RegExp(`"${key}"\\s*:\\s*([0-9]+)`).exec(html);
+  const num16 = (key) => {
+    const m = new RegExp(`"${key}"\\s*:\\s*([0-9]+)`).exec(html2);
     return m ? m[1] : null;
   };
   const minFare = field("minFare");
@@ -30161,15 +30636,15 @@ function extractRedBusRouteInfo(html) {
     source,
     destination: field("destination") || "",
     minFare,
-    servicecount: Number(num15("servicecount")) || 0,
-    operators: field("operators") || num15("operators") || "",
+    servicecount: Number(num16("servicecount")) || 0,
+    operators: field("operators") || num16("operators") || "",
     avgDuration: field("avgDuration") || "",
     firstBus: field("firstBus") || "",
     lastBus: field("lastBus") || ""
   };
 }
-function parseRedBusRoute(html, source, pageUrl) {
-  const info = extractRedBusRouteInfo(html);
+function parseRedBusRoute(html2, source, pageUrl) {
+  const info = extractRedBusRouteInfo(html2);
   if (!info) return [];
   const fareM = /([\d,]+(?:\.\d{1,2})?)/.exec(info.minFare);
   const fare = fareM ? Math.round(Number(fareM[1].replace(/,/g, ""))) : null;
@@ -30310,8 +30785,8 @@ function zingbusSlug(city) {
   c = ZING_ALIAS[c] || c;
   return c.replace(/\s+/g, "-");
 }
-function parseZingbusRoute(html, source, pageUrl, fromCity, toCity) {
-  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+function parseZingbusRoute(html2, source, pageUrl, fromCity, toCity) {
+  const m = html2.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   if (!m) return [];
   let root;
   try {
@@ -30396,11 +30871,11 @@ function ixigoCitySlug(city) {
 function ixigoRoutePath(from, to) {
   return `/buses/${ixigoCitySlug(from)}-${ixigoCitySlug(to)}-sts`;
 }
-function ixigoFlightText(html) {
+function ixigoFlightText(html2) {
   const out = [];
   const re = /self\.__next_f\.push\(\[1,\s*("(?:[^"\\]|\\.)*")\]\)/g;
   let m;
-  while (m = re.exec(html)) {
+  while (m = re.exec(html2)) {
     try {
       out.push(JSON.parse(m[1]));
     } catch {
@@ -30411,12 +30886,12 @@ function ixigoFlightText(html) {
 function parseObjectAt(text, start) {
   let depth = 0;
   let inStr = false;
-  let esc11 = false;
+  let esc12 = false;
   for (let i = start; i < text.length; i += 1) {
     const ch = text[i];
     if (inStr) {
-      if (esc11) esc11 = false;
-      else if (ch === "\\") esc11 = true;
+      if (esc12) esc12 = false;
+      else if (ch === "\\") esc12 = true;
       else if (ch === '"') inStr = false;
       continue;
     }
@@ -30483,8 +30958,8 @@ function isoDate(value) {
   if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
   return "";
 }
-function parseIxigoBusPage(html, source, pageUrl, from, to, depart) {
-  const blocks = ixigoRouteBlocks(ixigoFlightText(html));
+function parseIxigoBusPage(html2, source, pageUrl, from, to, depart) {
+  const blocks = ixigoRouteBlocks(ixigoFlightText(html2));
   const block = blocks.find((b) => isoDate(b.journeyDate) && isoDate(b.journeyDate) === depart) ?? blocks[0];
   if (!block) return { items: [], journeyDate: "", serviceCount: 0, reason: "ixigo page carried no route payload" };
   const journeyDate = isoDate(block.journeyDate);
@@ -31067,8 +31542,8 @@ function feeToInr(fee) {
   if (m) return Number(m[1].replace(/,/g, ""));
   return void 0;
 }
-function linesOf(html) {
-  const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/gi, " ");
+function linesOf(html2) {
+  const body = html2.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/gi, " ");
   return body.replace(/<[^>]+>/g, "\n").split("\n").map(clean).filter(Boolean);
 }
 function valueAfter(lines, label, from = 0, to = lines.length) {
@@ -31104,9 +31579,9 @@ function rewardRange(rate) {
   const lo = Math.min(...nums), hi = Math.max(...nums);
   return lo === hi ? `${hi}%` : `${lo}\u2013${hi}%`;
 }
-function parseCardInsiderCard(html, cardUrl) {
-  const lines = linesOf(html);
-  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
+function parseCardInsiderCard(html2, cardUrl) {
+  const lines = linesOf(html2);
+  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html2);
   let name = h1 ? clean(h1[1].replace(/<[^>]+>/g, " ")) : "";
   name = name.replace(/\s*[-–—|:]\s*(review|apply).*$/i, "").replace(/\s+review.*$/i, "").trim();
   if (!name || !/card/i.test(name)) return null;
@@ -31120,7 +31595,7 @@ function parseCardInsiderCard(html, cardUrl) {
   const interest = valueAfter(lines, "Interest Rates", feesFrom) || valueAfter(lines, "Interest Rate", feesFrom);
   const { apr, aprMax } = parseApr(interest);
   const ratingM = /(\d(?:\.\d)?)\s*\/\s*5/.exec(lines.slice(0, 80).join(" "));
-  const img = [...html.matchAll(/https:\/\/cardinsider\.com\/wp-content\/uploads\/[^"'\s)]+?\.(?:webp|png|jpg|jpeg)/gi)].map((m) => m[0]).filter((u) => !/-\d{2,4}x\d{2,4}\./.test(u))[0];
+  const img = [...html2.matchAll(/https:\/\/cardinsider\.com\/wp-content\/uploads\/[^"'\s)]+?\.(?:webp|png|jpg|jpeg)/gi)].map((m) => m[0]).filter((u) => !/-\d{2,4}x\d{2,4}\./.test(u))[0];
   const bankSlug = /cardinsider\.com\/([a-z0-9-]+)\//i.exec(cardUrl)?.[1] || "";
   return {
     name,
@@ -31144,10 +31619,10 @@ function parseCardInsiderCard(html, cardUrl) {
     cardUrl
   };
 }
-function parseIssuerIndex(html, bankSlug) {
+function parseIssuerIndex(html2, bankSlug) {
   const re = new RegExp(`https://cardinsider\\.com/${bankSlug}/([a-z0-9-]+)/`, "gi");
   const out = /* @__PURE__ */ new Set();
-  for (const m of html.matchAll(re)) {
+  for (const m of html2.matchAll(re)) {
     const slug5 = m[1];
     if (!/credit-card$/.test(slug5)) continue;
     if (/^(best|check|credit-card|hdfc-bank-credit-cards|how|add-on|.*-vs-.*|.*lifetime-free.*|.*forex.*|.*lounge.*|.*customer-care.*|.*bill-payment.*|.*pin-generation.*|.*eligibility.*|.*application-status.*|.*limit.*|.*login.*)/.test(slug5)) continue;
@@ -31246,11 +31721,11 @@ var init_cardInsider = __esm({
 });
 
 // server/workers/parsers/paisabazaarCards.ts
-function parsePaisabazaarCard(html, url) {
-  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
+function parsePaisabazaarCard(html2, url) {
+  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html2);
   const name = h1 ? clean2(h1[1].replace(/<[^>]+>/g, " ")) : "";
   if (!name || !/credit card/i.test(name)) return null;
-  const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/gi, " ");
+  const body = html2.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/gi, " ");
   const L2 = body.replace(/<[^>]+>/g, "\n").split("\n").map(clean2).filter(Boolean);
   const feesAt = L2.findIndex((l) => /^fees\s*&\s*charges$/i.test(l));
   const val = (label) => {
@@ -31261,14 +31736,14 @@ function parsePaisabazaarCard(html, url) {
   const annual = val("Annual Fee");
   if (!joining && !annual) return null;
   const bankSlug = /paisabazaar\.com\/([a-z0-9-]+)\//i.exec(url)?.[1] || "";
-  const imgs = [...html.matchAll(/https:\/\/www\.paisabazaar\.com\/wp-content\/uploads\/[^"'\s)]+\.(?:webp|png|jpg|jpeg)/gi)].map((m) => m[0]);
+  const imgs = [...html2.matchAll(/https:\/\/www\.paisabazaar\.com\/wp-content\/uploads\/[^"'\s)]+\.(?:webp|png|jpg|jpeg)/gi)].map((m) => m[0]);
   const slugWords = name.toLowerCase().split(/\W+/).filter((w) => w.length > 3 && w !== "credit" && w !== "card");
   const img = imgs.find((u) => slugWords.some((w) => u.toLowerCase().includes(w)));
   return { name, bank: BANK_NAMES[bankSlug] || bankSlug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), joiningFee: joining, annualFee: annual, annualFeeInr: feeToInr(annual), imageUrl: img, network: detectNetwork(name), url };
 }
-function parsePaisabazaarIndex(html, bankSlug) {
+function parsePaisabazaarIndex(html2, bankSlug) {
   const out = /* @__PURE__ */ new Set();
-  for (const m of html.matchAll(new RegExp(`https://www\\.paisabazaar\\.com/${bankSlug}/([a-z0-9-]+)/`, "gi"))) {
+  for (const m of html2.matchAll(new RegExp(`https://www\\.paisabazaar\\.com/${bankSlug}/([a-z0-9-]+)/`, "gi"))) {
     const s = m[1];
     if (!/credit-card$/.test(s) || /^(credit-card|best|how|check|.*fees-charges|.*offers|.*-vs-.*|.*bill-payment.*|.*limit.*|.*login.*|.*customer-care.*|.*eligibility.*)$/.test(s)) continue;
     out.add(m[0]);
@@ -31560,10 +32035,10 @@ function rupees2(text) {
   const n = Number(m[1].replace(/,/g, ""));
   return Number.isFinite(n) ? n : void 0;
 }
-function parseBankBazaarSavings(html, source, pageUrl) {
+function parseBankBazaarSavings(html2, source, pageUrl) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  const rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
+  const rows = html2.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
   for (const row of rows) {
     const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
     if (cells.length < 2) continue;
@@ -31599,10 +32074,10 @@ function parseBankBazaarSavings(html, source, pageUrl) {
   }
   return out;
 }
-function parseBankBazaarCurrent(html, source, pageUrl) {
+function parseBankBazaarCurrent(html2, source, pageUrl) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  const rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
+  const rows = html2.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
   for (const row of rows) {
     const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
     if (cells.length < 2) continue;
@@ -31634,9 +32109,9 @@ function parseBankBazaarCurrent(html, source, pageUrl) {
   }
   return out;
 }
-function parseBankBazaarDemat(html, source, pageUrl) {
+function parseBankBazaarDemat(html2, source, pageUrl) {
   const out = [];
-  const rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
+  const rows = html2.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
   const attrs = {
     account_type: "demat",
     price_basis: "published general demat charges, indicative",
@@ -31670,10 +32145,10 @@ function parseBankBazaarDemat(html, source, pageUrl) {
     evidence: { sourceUrl: pageUrl, extractedFields: Object.keys(attrs) }
   })];
 }
-function parsePaisabazaarSavings(html, source, pageUrl) {
+function parsePaisabazaarSavings(html2, source, pageUrl) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  const rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
+  const rows = html2.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
   for (const row of rows) {
     const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim());
     if (cells.length < 2) continue;
@@ -31708,8 +32183,8 @@ function parsePaisabazaarSavings(html, source, pageUrl) {
   }
   return out;
 }
-function parseZerodhaCharges(html, source, pageUrl) {
-  const text = html.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
+function parseZerodhaCharges(html2, source, pageUrl) {
+  const text = html2.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
   const m = /₹\s*(\d{2,5})[^₹]{0,80}Demat AMC/i.exec(text) || /Demat AMC[^₹]{0,80}₹\s*(\d{2,5})/i.exec(text);
   const amc = m ? Number(m[1]) : void 0;
   const freeFirstYear = /free for first year/i.test(text);
@@ -31733,8 +32208,8 @@ function parseZerodhaCharges(html, source, pageUrl) {
     evidence: { sourceUrl: pageUrl, extractedFields: ["amc", "account_type"] }
   })];
 }
-function parseGrowwCharges(html, source, pageUrl) {
-  const text = html.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
+function parseGrowwCharges(html2, source, pageUrl) {
+  const text = html2.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
   const m = /Account Maintenance Charges[^₹0-9]{0,30}(₹|Rs\.?\s*)\s*([\d,]+)/i.exec(text) || /Account Maintenance Charges[^"]{0,10}"amount":"(\d+)"/i.exec(text);
   const amount = m ? Number((m[2] ?? m[1]).replace(/,/g, "")) : void 0;
   const brokerage = /equity brokerage[^₹]{0,10}₹\s*([\d.]+)/i.exec(text);
@@ -36293,11 +36768,11 @@ async function ensureTable() {
 function slug3(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 150);
 }
-function parseBingItems(html) {
+function parseBingItems(html2) {
   const out = [];
   const re = /class="iusc"[^>]*m="({[^"]+})"/g;
   let m;
-  while ((m = re.exec(html)) !== null) {
+  while ((m = re.exec(html2)) !== null) {
     try {
       const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"));
       if (j.murl) out.push({ murl: String(j.murl), t: String(j.t || "") });
@@ -36334,16 +36809,16 @@ async function lookupProductImage(seller, dish) {
   if (Date.now() < breakerUntil) return null;
   const brand = seller.toLowerCase().includes("domino") ? "domino's" : String(seller || "").trim();
   const q3 = encodeURIComponent(`${brand} ${dish} menu`.replace(/\s+/g, " ").trim());
-  let html = "";
+  let html2 = "";
   try {
     const r = await cffiFetch(`https://www.bing.com/images/async?q=${q3}&first=0&count=25&mmasync=1`, { impersonate: "chrome", timeoutMs: 1e4 });
     if (r.status !== 200) throw new Error(`bing HTTP ${r.status}`);
-    html = String(r.body || "");
+    html2 = String(r.body || "");
   } catch (e2) {
     breakerUntil = Date.now() + BREAKER_MS;
     return null;
   }
-  const items = parseBingItems(html);
+  const items = parseBingItems(html2);
   if (items.length < 3) {
     breakerUntil = Date.now() + BREAKER_MS;
     return null;
@@ -37605,7 +38080,7 @@ function numericTokens(text) {
 function containsNumber(title, token) {
   return new RegExp(`(^|[^0-9])${token}([^0-9]|$)`).test(String(title || "").toLowerCase());
 }
-function gateFeedProductRows(rows, rawQuery, priceOf3, opts = {}) {
+function gateFeedProductRows(rows, rawQuery, priceOf4, opts = {}) {
   const query = String(rawQuery || "").trim();
   if (!rows.length || query.length < 2) return { kept: rows, dropped: [] };
   const dropped = [];
@@ -37637,7 +38112,7 @@ function gateFeedProductRows(rows, rawQuery, priceOf3, opts = {}) {
   }
   let kept = afterModel;
   if (wanted.length && afterModel.length > 1) {
-    const priced = afterModel.map((row) => ({ row, price: priceOf3(row) }));
+    const priced = afterModel.map((row) => ({ row, price: priceOf4(row) }));
     const band = dropImplausiblePrices(priced);
     kept = band.kept.map((x) => x.row);
     for (const d of band.dropped) dropped.push({ row: d.row, reason: "implausible" });
@@ -37647,7 +38122,7 @@ function gateFeedProductRows(rows, rawQuery, priceOf3, opts = {}) {
 function variantSignature(title) {
   return String(title || "").toLowerCase().replace(/[^a-z0-9\s./-]/g, " ").split(/\s+/).filter((w) => w && !COLOUR_WORDS.has(w)).join(" ").trim();
 }
-function collapseSellerVariants(rows, priceOf3) {
+function collapseSellerVariants(rows, priceOf4) {
   const groups = /* @__PURE__ */ new Map();
   const order = [];
   rows.forEach((row, index) => {
@@ -37655,12 +38130,12 @@ function collapseSellerVariants(rows, priceOf3) {
     const sig = variantSignature(String(row.title || ""));
     if (!seller || !sig) {
       order.push(`solo:${index}`);
-      groups.set(`solo:${index}`, { best: row, bestPrice: priceOf3(row), count: 1, firstIndex: index });
+      groups.set(`solo:${index}`, { best: row, bestPrice: priceOf4(row), count: 1, firstIndex: index });
       return;
     }
     const key = `${seller}|${sig}`;
     const existing = groups.get(key);
-    const price2 = priceOf3(row);
+    const price2 = priceOf4(row);
     if (!existing) {
       groups.set(key, { best: row, bestPrice: price2, count: 1, firstIndex: index });
       order.push(key);
@@ -39094,8 +39569,8 @@ function movieCityNamed(o) {
     const bms = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/(?:buytickets|movie)/i) || u.match(/\/movies\/([a-z][a-z-]{2,})\/[a-z0-9-]+\/ET\d+/i);
     if (bms) return bms[1].replace(/-/g, " ").trim();
     try {
-      const path21 = new URL(u).pathname.replace(/[-/]+/g, " ");
-      const hit = knownCityInText(path21);
+      const path22 = new URL(u).pathname.replace(/[-/]+/g, " ");
+      const hit = knownCityInText(path22);
       if (hit) return hit.toLowerCase();
     } catch {
     }
@@ -39684,6 +40159,154 @@ var init_pollBudget = __esm({
     forgetPending = (key) => {
       if (key) entries.delete(key);
     };
+  }
+});
+
+// server/common/hotelNormalize.ts
+function escapeRegExp(str5) {
+  return str5.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function normalizeHotelName(name, city = "") {
+  if (!name) return "";
+  let s = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  s = s.replace(/&/g, " and ");
+  const cLower = city.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const parts = s.split(/\s*[,|()]\s*|\s+-\s+|\s+in\s+|\s+near\s+/i);
+  if (parts.length > 1) {
+    const keepParts = [parts[0]];
+    for (let i = 1; i < parts.length; i++) {
+      const p = parts[i].trim();
+      if (!p) continue;
+      const matchesCity = cLower && p.includes(cLower);
+      const isLocationSuffix = /^(airport|railway station|stn|rly|city center|centre|a unit of|pvt ltd|private limited)\b/i.test(p);
+      if (!matchesCity && !isLocationSuffix) {
+        keepParts.push(p);
+      }
+    }
+    s = keepParts.join(" ");
+  }
+  if (cLower) {
+    s = s.replace(new RegExp(`\\b${escapeRegExp(cLower)}\\b`, "gi"), " ");
+  }
+  s = s.replace(/\brd\b/g, "road").replace(/\bint'?l\b/g, "international").replace(/\bapt\b/g, "airport").replace(/\bstn\b/g, "station").replace(/\brly\b/g, "railway");
+  s = s.replace(/\b(oyo|fabhotel|fabhotels|treebo)\s+(flagship|premium|trend|rooms)?\s*\d+\b/g, "$1").replace(/\btreebo\s+trend\b/g, "treebo").replace(/\bfab\s*hotels?\b/g, "fabhotel").replace(/\bradisson\s+(blu|red)\b/g, "radisson blu");
+  s = s.replace(/\b\d+\s*-\s*star\b/g, " ").replace(/\b\d+\s*star\b/g, " ").replace(/\b\d+\s*\*\b/g, " ").replace(/\b\d+\b/g, " ");
+  s = s.replace(/[^a-z0-9\s]/g, " ");
+  const rawTokens = s.split(/\s+/).filter(Boolean);
+  const finalTokens = [];
+  for (const token of rawTokens) {
+    if (STOPWORDS_SET.has(token)) continue;
+    finalTokens.push(token);
+  }
+  return [...new Set(finalTokens)].join(" ");
+}
+var STOPWORDS_SET;
+var init_hotelNormalize = __esm({
+  "server/common/hotelNormalize.ts"() {
+    STOPWORDS_SET = /* @__PURE__ */ new Set([
+      "hotel",
+      "hotels",
+      "the",
+      "by",
+      "resort",
+      "resorts",
+      "spa",
+      "suite",
+      "suites",
+      "inn",
+      "unit",
+      "of",
+      "a",
+      "an",
+      "and",
+      "near",
+      "in",
+      "at",
+      "pvt",
+      "ltd",
+      "private",
+      "limited",
+      "heritage",
+      "boutique",
+      "luxury",
+      "premium",
+      "collection",
+      "grand",
+      "palace",
+      "stay",
+      "stays",
+      "room",
+      "rooms",
+      "residency",
+      "residence",
+      "residences",
+      "international",
+      "intl",
+      "airport",
+      "apt",
+      "city",
+      "center",
+      "centre",
+      "best"
+    ]);
+  }
+});
+
+// server/search/hotelPriceNormalize.ts
+function inclusiveOf(o) {
+  const a = o && o.attributes || {};
+  const direct = Number(a.price_inclusive ?? a.priceInclusive ?? 0) || 0;
+  if (direct > 0) return direct;
+  const m = /(?:total|inclusive)\s*\u20B9?\s*([\d,]+)/i.exec(String(a.price_basis || ""));
+  if (m) {
+    const n = Number(m[1].replace(/,/g, ""));
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return 0;
+}
+function normalizeHotelRows(rows, city) {
+  const stats2 = { deduped: 0, inclusiveAdjusted: 0, groups: 0 };
+  const list = Array.isArray(rows) ? rows : [];
+  const priceOf4 = (o) => Number(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? o?.price ?? 0) || 0;
+  const groups = /* @__PURE__ */ new Map();
+  for (const r of list) {
+    const seller = String(r?.seller || r?.vendor || "").toLowerCase().trim();
+    const key = `${normalizeHotelName(String(r?.title || ""), city)}|${seller}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  stats2.groups = groups.size;
+  const kept = [];
+  for (const [, members] of groups) {
+    if (members.length > 1) {
+      members.sort((a, b) => (priceOf4(a) || Infinity) - (priceOf4(b) || Infinity));
+      stats2.deduped += members.length - 1;
+    }
+    const row = members[0];
+    const inclusive = inclusiveOf(row);
+    const shown = priceOf4(row);
+    if (inclusive > 0 && inclusive > shown + 0.5) {
+      const prices = { ...row.prices || {} };
+      const base = Number(prices.basePrice ?? prices.price ?? row.price ?? shown) || shown;
+      prices.basePrice = base;
+      prices.mandatoryTotal = inclusive;
+      prices.effectivePrice = inclusive;
+      kept.push({ ...row, prices, attributes: { ...row.attributes || {}, price_basis_ranked: "inclusive" } });
+      stats2.inclusiveAdjusted += 1;
+    } else {
+      const exclusive = Number(row?.attributes?.price_exclusive ?? 0) || 0;
+      if (exclusive > 0 && exclusive < shown) {
+        kept.push({ ...row, prices: { ...row.prices || {}, basePrice: exclusive } });
+      } else {
+        kept.push(row);
+      }
+    }
+  }
+  return { rows: kept, stats: stats2 };
+}
+var init_hotelPriceNormalize = __esm({
+  "server/search/hotelPriceNormalize.ts"() {
+    init_hotelNormalize();
   }
 });
 
@@ -40536,6 +41159,25 @@ function gateTravelDateResponseUncached(input, response) {
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || "") }) };
     });
   }
+  if (vertical === "hotels" || vertical === "hotel") {
+    try {
+      const before = response.results.length;
+      const { rows: hotelRows, stats: stats2 } = normalizeHotelRows(response.results, String(input.city || ""));
+      if (stats2.deduped || stats2.inclusiveAdjusted) {
+        log.info("Search", "hotel rows normalised for like-for-like comparison", {
+          city: input.city,
+          before,
+          after: hotelRows.length,
+          deduped: stats2.deduped,
+          inclusiveAdjusted: stats2.inclusiveAdjusted,
+          groups: stats2.groups
+        });
+      }
+      response.results = hotelRows;
+    } catch (e2) {
+      log.warn("Search", "hotel price normalisation skipped", { error: String(e2?.message || e2).slice(0, 120) });
+    }
+  }
   const verified = reconcileVerifiedSources(response.results, response.state?.sourcesSucceeded);
   if (verified.length !== (response.state?.sourcesSucceeded || []).length) {
     log.info("Search", "verified-source count reconciled to the rows in the answer", {
@@ -40590,7 +41232,7 @@ function gateEcommerceResponse(input, response, parsedVertical) {
   const vertical = String(parsedVertical || response.query?.vertical || input.vertical || "");
   const query = String(input.query || "").trim();
   if (vertical !== "ecommerce" || query.length < 2) return response;
-  const priceOf3 = (o) => Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.listPrice ?? 0) || 0;
+  const priceOf4 = (o) => Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.listPrice ?? 0) || 0;
   const dept = getEcomDepartment(input.browseDepartmentId) || resolveEcomDepartment(query);
   if (dept) {
     const kept = filterRowsForDepartment(response.results, dept);
@@ -40602,13 +41244,13 @@ function gateEcommerceResponse(input, response, parsedVertical) {
       });
     }
     response.results = backfillRowImages(kept);
-    response.results = collapseSellerVariants(response.results, priceOf3);
+    response.results = collapseSellerVariants(response.results, priceOf4);
     return response;
   }
-  const gated = gateFeedProductRows(response.results, query, priceOf3);
+  const gated = gateFeedProductRows(response.results, query, priceOf4);
   if (!gated.dropped.length) {
     response.results = backfillRowImages(response.results);
-    response.results = collapseSellerVariants(response.results, priceOf3);
+    response.results = collapseSellerVariants(response.results, priceOf4);
     return response;
   }
   log.info("Search", "Withheld off-product e-commerce rows", {
@@ -40623,7 +41265,7 @@ function gateEcommerceResponse(input, response, parsedVertical) {
     path: String(response.state?.servedFrom || "")
   });
   response.results = backfillRowImages(gated.kept);
-  response.results = collapseSellerVariants(response.results, priceOf3);
+  response.results = collapseSellerVariants(response.results, priceOf4);
   return response;
 }
 async function runSearch(input) {
@@ -41467,6 +42109,7 @@ var init_searchOrchestrator = __esm({
     init_merchantLinks();
     init_pollBudget();
     init_verticalExclusions();
+    init_hotelPriceNormalize();
     BUS_PRIMARY_LIVE_SELLERS = ["abhibus", "redbus"];
     inflightPipelines = /* @__PURE__ */ new Map();
     pipelineByQuestion = /* @__PURE__ */ new Map();
@@ -41849,8 +42492,8 @@ function cacheable(res) {
 function store3(key, res) {
   if (!cacheable(res)) return;
   if (repeatCache.size >= REPEAT_CACHE_MAX) {
-    const entries2 = [...repeatCache.entries()].sort((a, b) => a[1].at - b[1].at);
-    for (const [k] of entries2.slice(0, Math.ceil(entries2.length / 3))) repeatCache.delete(k);
+    const entries3 = [...repeatCache.entries()].sort((a, b) => a[1].at - b[1].at);
+    for (const [k] of entries3.slice(0, Math.ceil(entries3.length / 3))) repeatCache.delete(k);
   }
   repeatCache.set(key, { at: Date.now(), body: res });
 }
@@ -41998,7 +42641,7 @@ var init_readPathCache = __esm({
 
 // server/search/deepLinkHub.ts
 function fallbackFor(m, vertical, ctx) {
-  const path21 = m.path?.[vertical] ?? "";
+  const path22 = m.path?.[vertical] ?? "";
   if (m.domain === "booking.com" && vertical === "hotels") {
     const q3 = new URLSearchParams({ ss: ctx.city || "India", selected_currency: "INR", lang: "en-gb" });
     if (ctx.depart) q3.set("checkin", ctx.depart);
@@ -42006,9 +42649,9 @@ function fallbackFor(m, vertical, ctx) {
     return `https://www.booking.com/searchresults.html?${q3.toString()}`;
   }
   if (m.domain === "agoda.com") return `https://www.agoda.com/search?q=${encodeURIComponent(ctx.city || "India")}`;
-  const base = `https://www.${m.domain}/${path21}`;
-  if (!path21) return `https://www.${m.domain}/`;
-  return /\.html?$/.test(path21) || path21.includes("searchresults") ? base : `${base.replace(/\/+$/, "")}/`;
+  const base = `https://www.${m.domain}/${path22}`;
+  if (!path22) return `https://www.${m.domain}/`;
+  return /\.html?$/.test(path22) || path22.includes("searchresults") ? base : `${base.replace(/\/+$/, "")}/`;
 }
 function sellersPresent(rows) {
   const out = /* @__PURE__ */ new Set();
@@ -42994,6 +43637,62 @@ var init_basket = __esm({
   }
 });
 
+// server/search/movieCityGate.ts
+function movieCityFromUrl(rawUrl) {
+  const url = String(rawUrl || "");
+  if (!url) return "";
+  let path22 = "";
+  try {
+    path22 = new URL(url).pathname;
+  } catch {
+    return "";
+  }
+  const segs = path22.split("/").filter(Boolean).map((s) => s.toLowerCase());
+  if (!segs.length) return "";
+  const mi = segs.indexOf("movies");
+  if (mi >= 0) {
+    const after = segs.slice(mi + 1);
+    if (after.length >= 2 && /^[a-z][a-z-]{2,}$/.test(after[1]) && !after[1].includes("buytickets")) {
+      return canonicalCity(after[1].replace(/-/g, " "));
+    }
+  }
+  if (segs.length >= 2 && segs[1] === "movies" && /^[a-z][a-z-]{2,}$/.test(segs[0])) {
+    return canonicalCity(segs[0].replace(/-/g, " "));
+  }
+  return "";
+}
+function enforceRequestedMovieCity(rows, city) {
+  const want = norm7(canonicalCity(city) || city);
+  if (!want) return { kept: rows, dropped: 0, droppedCities: {}, examples: [] };
+  const wantVariants = /* @__PURE__ */ new Set([want, ...cityVariants(city).map(norm7)]);
+  const kept = [];
+  const droppedCities = {};
+  const examples = [];
+  for (const row of rows || []) {
+    const src2 = row;
+    const url = String(src2?.sellerUrl || src2?.seller_url || src2?.attributes?.booking_url || src2?.attributes?.movie_page_url || "");
+    const rowCity = norm7(movieCityFromUrl(url));
+    if (!rowCity) {
+      kept.push(row);
+      continue;
+    }
+    if (wantVariants.has(rowCity)) {
+      kept.push(row);
+      continue;
+    }
+    droppedCities[rowCity] = (droppedCities[rowCity] || 0) + 1;
+    if (examples.length < 4) examples.push(String(src2?.title || url).slice(0, 60));
+  }
+  return { kept, dropped: (rows || []).length - kept.length, droppedCities, examples };
+}
+var norm7;
+var init_movieCityGate = __esm({
+  "server/search/movieCityGate.ts"() {
+    init_cityAlias();
+    norm7 = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  }
+});
+
 // server/search/routeGate.ts
 function normPlace3(raw) {
   return String(raw ?? "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\b(tahsil|tehsil|taluka|district|village|gram|nagar|cantt|city|india|airport|intl|international|terminal)\b/g, " ").replace(/\s+/g, " ").trim();
@@ -43138,9 +43837,21 @@ function sameProduct(a, b) {
   const shared = small.words.filter((w) => lw.has(w)).length;
   return shared >= 2 && shared / small.words.length >= 0.75;
 }
+function stripFormatGroups(lowered) {
+  return lowered.replace(/\(([^)]*)\)/g, (whole, inner) => {
+    const words3 = String(inner || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (!words3.length) return whole;
+    return words3.every((w) => FORMAT_WORDS.has(w)) ? " " : whole;
+  });
+}
 function movieKey(title, city) {
-  const t = String(title || "").toLowerCase().replace(/\((?:hindi|english|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|gujarati|imax|3d|2d|4dx|dolby[^)]*|u\/?a?|a|s)\)/g, " ").replace(/\b(hindi|english|tamil|telugu|malayalam|kannada|3d|2d|imax|4dx)\b/g, " ").replace(/[^a-z0-9\s]/g, " ").replace(/\b(the|a|an|movie|film|tickets?)\b/g, " ").replace(/\s+/g, " ").trim();
-  if (t.length < 3) return null;
+  const withoutPresenter = String(title || "").replace(/\s+by\s+[a-z0-9&'. -]{2,40}$/i, " ").trim();
+  let t = stripFormatGroups(withoutPresenter.toLowerCase()).replace(/\((?:hindi|english|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|gujarati|imax|3d|2d|4dx|dolby[^)]*|u\/?a?|a|s)\)/g, " ").replace(/\b(hindi|english|tamil|telugu|malayalam|kannada|3d|2d|imax|4dx|atmos|dolby|ice|epiq|4k)\b/g, " ").replace(/[^a-z0-9\s]/g, " ").replace(/\b(the|a|an|movie|film|tickets?)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length < 3) {
+    const raw = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    if (raw.length < 3) return null;
+    return `${raw}|${String(city || "").toLowerCase()}`;
+  }
   return `${t}|${String(city || "").toLowerCase()}`;
 }
 function groupSameProduct(items, extra = () => ({})) {
@@ -43266,7 +43977,7 @@ function groupSameProduct(items, extra = () => ({})) {
   }
   return out;
 }
-var UNIT_RE, NOISE2, UNIT_CANON, CC_GENERIC;
+var UNIT_RE, NOISE2, UNIT_CANON, CC_GENERIC, FORMAT_WORDS;
 var init_productGrouping = __esm({
   "server/pipeline/productGrouping.ts"() {
     UNIT_RE = /(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|gram|grams|ml|l|ltr|litre|liter|litres|liters|pcs|pc|pack|units?|tb|gb|mb|mm|cm|inch|in)\b/g;
@@ -43324,6 +44035,60 @@ var init_productGrouping = __esm({
       in: "in"
     };
     CC_GENERIC = /* @__PURE__ */ new Set(["bank", "credit", "card", "cards", "visa", "mastercard", "master", "rupay", "infinite"]);
+    FORMAT_WORDS = /* @__PURE__ */ new Set([
+      "2d",
+      "3d",
+      "4dx",
+      "mx4d",
+      "imax",
+      "atmos",
+      "dolby",
+      "dts",
+      "dtsx",
+      "epiq",
+      "ice",
+      "pxl",
+      "luxe",
+      "gold",
+      "screen",
+      "x",
+      "screenx",
+      "ms",
+      "infinity",
+      "vision",
+      "laser",
+      "4k",
+      "2k",
+      "hdr",
+      "hindi",
+      "english",
+      "tamil",
+      "telugu",
+      "malayalam",
+      "kannada",
+      "bengali",
+      "marathi",
+      "punjabi",
+      "gujarati",
+      "bhojpuri",
+      "eng",
+      "hin",
+      "tam",
+      "tel",
+      "mal",
+      "kan",
+      "ben",
+      "mar",
+      "pun",
+      "guj",
+      "ua",
+      "u",
+      "a",
+      "s",
+      "and",
+      "with",
+      "in"
+    ]);
   }
 });
 
@@ -43570,8 +44335,8 @@ async function resolveCatalogueImage(query, vertical, opts = {}) {
   }
   return null;
 }
-function extractOgImage2(html) {
-  const source = String(html || "");
+function extractOgImage2(html2) {
+  const source = String(html2 || "");
   if (!source) return null;
   const patterns = [
     /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]*content=["']([^"']+)["']/gi,
@@ -43679,7 +44444,7 @@ var init_relatedRowImages = __esm({
 });
 
 // server/auth/mailer.ts
-async function post(from, to, subject, html, text) {
+async function post(from, to, subject, html2, text) {
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -43687,7 +44452,7 @@ async function post(from, to, subject, html, text) {
         Authorization: `Bearer ${settings.resendApiKey}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ from, to: [to], subject, html, text: text || html.replace(/<[^>]+>/g, " ") })
+      body: JSON.stringify({ from, to: [to], subject, html: html2, text: text || html2.replace(/<[^>]+>/g, " ") })
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -43702,15 +44467,15 @@ async function post(from, to, subject, html, text) {
     return { ok: false, error: e2?.message || "network failure" };
   }
 }
-async function sendEmail(to, subject, html, text) {
+async function sendEmail(to, subject, html2, text) {
   if (!settings.resendApiKey) return { ok: false, error: "Email delivery is not configured (RESEND_API_KEY missing)" };
   const from = settings.mailFrom || TEST_SENDER;
-  const first = await post(from, to, subject, html, text);
+  const first = await post(from, to, subject, html2, text);
   if (first.ok) return { ok: true, id: first.id };
   const domainProblem = /not verified|domain|not allowed|testing emails/i.test(String(first.error || ""));
   if (domainProblem && from !== TEST_SENDER) {
     log.warn("Mailer", `Retrying ${to} from the Resend test sender after: ${first.error}`);
-    const second = await post(TEST_SENDER, to, subject, html, text);
+    const second = await post(TEST_SENDER, to, subject, html2, text);
     if (second.ok) return { ok: true, id: second.id };
     return { ok: false, error: second.error || first.error };
   }
@@ -44280,11 +45045,11 @@ async function deleteSpendEntry(userId, id) {
   await store7.execute("UPDATE spend_entries SET is_active = ? WHERE id = ?", [0, Number(id)]);
   return true;
 }
-function summarizeSpend(entries2) {
-  const total = entries2.reduce((s, e2) => s + e2.amount, 0);
+function summarizeSpend(entries3) {
+  const total = entries3.reduce((s, e2) => s + e2.amount, 0);
   const merchantMap = /* @__PURE__ */ new Map();
   const monthMap = /* @__PURE__ */ new Map();
-  for (const e2 of entries2) {
+  for (const e2 of entries3) {
     const key = e2.merchant.trim();
     const cur = merchantMap.get(key) || { merchant: key, total: 0, count: 0 };
     cur.total += e2.amount;
@@ -44295,11 +45060,11 @@ function summarizeSpend(entries2) {
   }
   const byMerchant = [...merchantMap.values()].sort((a, b) => b.total - a.total);
   const byMonth = [...monthMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-12).map(([month, tot]) => ({ month, total: tot }));
-  return { total, entries: entries2.length, byMerchant, byMonth };
+  return { total, entries: entries3.length, byMerchant, byMonth };
 }
 async function spendSummary(userId) {
-  const entries2 = await listSpendEntries(userId);
-  return { entries: entries2, summary: summarizeSpend(entries2) };
+  const entries3 = await listSpendEntries(userId);
+  return { entries: entries3, summary: summarizeSpend(entries3) };
 }
 var MERCHANT_RE, isActive;
 var init_spendLens = __esm({
@@ -44542,19 +45307,19 @@ async function upsertAdSlot(input) {
     }
     return { ok: true };
   }
-  const html = String(input.custom_html || "").slice(0, 8e3);
-  if (!html.trim()) return { ok: false, error: "Custom HTML is required for the custom_html provider" };
+  const html2 = String(input.custom_html || "").slice(0, 8e3);
+  if (!html2.trim()) return { ok: false, error: "Custom HTML is required for the custom_html provider" };
   const store7 = getStore();
   const existing = await store7.query("SELECT id FROM ad_slots WHERE slot_key = ?", [slot_key]);
   if (existing.length) {
     await store7.execute(
       "UPDATE ad_slots SET provider=?, custom_html=?, adsense_client=NULL, adsense_slot=NULL, is_active=? WHERE slot_key=?",
-      ["custom_html", html, input.is_active === false ? 0 : 1, slot_key]
+      ["custom_html", html2, input.is_active === false ? 0 : 1, slot_key]
     );
   } else {
     await store7.execute(
       "INSERT INTO ad_slots (slot_key, provider, custom_html, is_active) VALUES (?, ?, ?, ?)",
-      [slot_key, "custom_html", html, input.is_active === false ? 0 : 1]
+      [slot_key, "custom_html", html2, input.is_active === false ? 0 : 1]
     );
   }
   return { ok: true };
@@ -44635,7 +45400,7 @@ function errorPage(title, message) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc2(title)}</title><meta name="robots" content="noindex,nofollow"></head><body style="margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f8fafc;color:#0f172a;display:flex;min-height:100vh;align-items:center;justify-content:center"><div style="text-align:center;max-width:420px;padding:32px"><div style="font-size:34px;line-height:1">\u26A0\uFE0F</div><h1 style="font-size:19px;font-weight:800;margin:14px 0 8px">${esc2(title)}</h1><p style="font-size:13.5px;color:#475569;line-height:1.55;margin:0 0 22px">${esc2(message)}</p><a href="/" style="display:inline-block;background:#e11d48;color:#fff;font-weight:700;font-size:13px;padding:11px 22px;border-radius:10px;text-decoration:none">Search again on Try1Second</a></div></body></html>`;
 }
 async function adBlockHtml(slotKey) {
-  const esc11 = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const esc12 = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   let client = "";
   let slot2 = "";
   let customHtml = "";
@@ -44656,7 +45421,7 @@ async function adBlockHtml(slotKey) {
   }
   if (customHtml.trim()) return customHtml;
   if (!client || !slot2) return "";
-  return `<ins class="adsbygoogle" style="display:block" data-ad-client="${esc11(client)}" data-ad-slot="${esc11(slot2)}" data-ad-format="auto" data-full-width-responsive="true"></ins><script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(client)}" crossorigin="anonymous"></script><script>(adsbygoogle=window.adsbygoogle||[]).push({});</script>`;
+  return `<ins class="adsbygoogle" style="display:block" data-ad-client="${esc12(client)}" data-ad-slot="${esc12(slot2)}" data-ad-format="auto" data-full-width-responsive="true"></ins><script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(client)}" crossorigin="anonymous"></script><script>(adsbygoogle=window.adsbygoogle||[]).push({});</script>`;
 }
 function renderInterstitialPage(opts) {
   const seconds = Math.max(1, Math.round(opts.seconds ?? COUNTDOWN_SECONDS));
@@ -44911,7 +45676,7 @@ function androidIntentUrl(target, webUrl) {
 function isAndroid(ua) {
   return /android/i.test(String(ua || ""));
 }
-var BY_HOST, norm7, BY_NAME, WEBVIEW_ONLY_HOSTS;
+var BY_HOST, norm8, BY_NAME, WEBVIEW_ONLY_HOSTS;
 var init_appTargets = __esm({
   "server/affiliate/appTargets.ts"() {
     BY_HOST = [
@@ -44968,8 +45733,8 @@ var init_appTargets = __esm({
       [/(^|\.)insurancedekho\.com$/, { label: "InsuranceDekho", pkg: "com.insurancedekho.pos" }],
       [/(^|\.)acko\.com$/, { label: "Acko", pkg: "com.acko.android" }]
     ];
-    norm7 = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    BY_NAME = BY_HOST.map(([, t]) => [norm7(t.label), t]);
+    norm8 = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    BY_NAME = BY_HOST.map(([, t]) => [norm8(t.label), t]);
     WEBVIEW_ONLY_HOSTS = [
       [/(^|\.)bookmyshow\.com$/, "BookMyShow"],
       [/(^|\.)district\.in$/, "District"],
@@ -45280,9 +46045,9 @@ function statedDiscountPct(attributes) {
   if (!att || typeof att !== "object") return 0;
   const raw = att.discount ?? att.discount_pct ?? att.discount_percentage;
   if (raw == null) return 0;
-  const str4 = String(raw);
-  if (/up\s*to/i.test(str4)) return 0;
-  const m = str4.match(/(\d+(?:\.\d+)?)\s*%?/);
+  const str5 = String(raw);
+  if (/up\s*to/i.test(str5)) return 0;
+  const m = str5.match(/(\d+(?:\.\d+)?)\s*%?/);
   const pct2 = m ? Math.round(parseFloat(m[1])) : 0;
   return pct2 >= 1 && pct2 <= 95 ? pct2 : 0;
 }
@@ -45420,7 +46185,7 @@ async function resolveMerchantLogo(row) {
 function itemFromAffiliate(row, resolvedLogo = null) {
   const url = row.affiliate_url || row.original_url;
   if (!url) return null;
-  const dv = num13(row.discount_value);
+  const dv = num14(row.discount_value);
   const badge = row.coupon_code ? `Code: ${row.coupon_code}` : dv && row.discount_type === "percent" ? `${dv}% OFF` : dv ? `Upto \u20B9${dv} off` : null;
   const logo = resolvedLogo ?? merchantLogoCandidates(row)[0] ?? null;
   return {
@@ -45513,7 +46278,7 @@ async function fetchAffiliateRows(limit) {
        FROM affiliate_offers WHERE status = 'active' ORDER BY id DESC LIMIT 600`,
       []
     );
-    rows.sort((a, b) => (num13(b.discount_value) ?? 0) - (num13(a.discount_value) ?? 0) || tsOf(b.last_seen_at) - tsOf(a.last_seen_at));
+    rows.sort((a, b) => (num14(b.discount_value) ?? 0) - (num14(a.discount_value) ?? 0) || tsOf(b.last_seen_at) - tsOf(a.last_seen_at));
     return rows.slice(0, limit);
   } catch (e2) {
     log.debug("Showcase", "affiliate pool query failed", { error: String(e2).slice(0, 100) });
@@ -45774,7 +46539,7 @@ async function buildShowcase() {
   cached = { at: Date.now(), sections };
   return sections;
 }
-var num13, tsOf, ageDays, priceOf2, mrpOf, pctOf, saveOf, servableRow, AFFILIATE_HOST, logoCache, LOGO_TTL_MS, poolCache, cityPoolCache, POOL_TTL_MS, TECH_CATS, FAMOUS, cached, SHOWCASE_TTL_MS, TECH_RX, TECH_BRAND_RX, ART_TRUST_MS, artTrust;
+var num14, tsOf, ageDays, priceOf2, mrpOf, pctOf, saveOf, servableRow, AFFILIATE_HOST, logoCache, LOGO_TTL_MS, poolCache, cityPoolCache, POOL_TTL_MS, TECH_CATS, FAMOUS, cached, SHOWCASE_TTL_MS, TECH_RX, TECH_BRAND_RX, ART_TRUST_MS, artTrust;
 var init_showcase = __esm({
   "server/home/showcase.ts"() {
     init_db();
@@ -45782,7 +46547,7 @@ var init_showcase = __esm({
     init_deeplink();
     init_merchantCrispLogo();
     init_merchantLogos();
-    num13 = (v) => {
+    num14 = (v) => {
       if (v === null || v === void 0 || v === "") return null;
       const n = Number(v);
       return Number.isFinite(n) ? n : null;
@@ -45793,8 +46558,8 @@ var init_showcase = __esm({
       return Number.isFinite(t) ? t : 0;
     };
     ageDays = (r) => (Date.now() - tsOf(r.fetched_at)) / 864e5;
-    priceOf2 = (r) => num13(r.effective_price) ?? num13(r.mandatory_total) ?? 0;
-    mrpOf = (r) => num13(r.list_price) ?? 0;
+    priceOf2 = (r) => num14(r.effective_price) ?? num14(r.mandatory_total) ?? 0;
+    mrpOf = (r) => num14(r.list_price) ?? 0;
     pctOf = (r) => {
       const p = priceOf2(r), m = mrpOf(r);
       if (m && m > p) return (m - p) / m;
@@ -46163,8 +46928,8 @@ function isErrorPageTitle(title) {
   if (!title) return false;
   return ERROR_TITLE_RE.test(title.trim()) || /^\d{3}(\s*[-:]?\s*\w+)?$/.test(title.trim());
 }
-function parseProductHtml(html) {
-  const $ = cheerio6.load(html);
+function parseProductHtml(html2) {
+  const $ = cheerio6.load(html2);
   let title = null;
   let titleSource = "none";
   let pagePrice = null;
@@ -48143,13 +48908,13 @@ function istToday(now = /* @__PURE__ */ new Date()) {
   return new Date(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
 }
 function interpretAssistantQuestion(raw, now = istToday()) {
-  const norm10 = normalizeAssistantQuestion(raw);
-  const text = norm10.text;
+  const norm11 = normalizeAssistantQuestion(raw);
+  const text = norm11.text;
   if (text.replace(/\s/g, "").length < 2) return { understood: false, vertical: null, query: "", reply: 'Type or say what you want to compare, e.g. "Delhi to Mumbai flight".' };
   const parsed = understandQuery(text);
   let vertical = parsed.vertical || null;
   const lower = text.toLowerCase();
-  const route2 = extractRoute(text) || norm10.routeHint || null;
+  const route2 = extractRoute(text) || norm11.routeHint || null;
   if (!vertical && route2) vertical = "flights";
   if (vertical === "movies" || vertical === "movie") vertical = "movies";
   if (vertical === "banking") vertical = "account";
@@ -48157,16 +48922,16 @@ function interpretAssistantQuestion(raw, now = istToday()) {
   const category = detectCategoryVertical(text);
   if (category && (!vertical || vertical === "ecommerce")) vertical = category;
   if (category && (vertical === "grocery" || vertical === "food") && vertical !== category) vertical = category;
-  const keyword = norm10.keywordVertical;
+  const keyword = norm11.keywordVertical;
   if (keyword && keyword in LABEL && (!vertical || vertical === "ecommerce" && !category)) vertical = keyword;
   const STRONG_SUPPORTED = /\b(flight|flights|hotel|hotels|bus|buses|cab|cabs|taxi|movie|movies|loan|loans|insurance|policy|grocery|groceries|food|biryani|pizza|account|savings)\b/i;
-  const unsupportedWins = norm10.unsupported && !STRONG_SUPPORTED.test(text);
+  const unsupportedWins = norm11.unsupported && !STRONG_SUPPORTED.test(text);
   if (unsupportedWins) {
     return {
       understood: false,
       vertical: null,
-      query: norm10.text,
-      reply: `We do not compare ${norm10.unsupported} yet. Try flights, hotels, bus, cabs, movie tickets, shopping, grocery, food delivery, loans, insurance, credit cards or bank accounts.`
+      query: norm11.text,
+      reply: `We do not compare ${norm11.unsupported} yet. Try flights, hotels, bus, cabs, movie tickets, shopping, grocery, food delivery, loans, insurance, credit cards or bank accounts.`
     };
   }
   if (!vertical || !(vertical in LABEL)) {
@@ -48197,7 +48962,7 @@ function interpretAssistantQuestion(raw, now = istToday()) {
     }
   }
   if (!query) query = text;
-  const assumed = vertical === "ecommerce" && !norm10.keywordVertical;
+  const assumed = vertical === "ecommerce" && !norm11.keywordVertical;
   const when = date ? ` for ${date}` : "";
   const categoryReply = vertical === "grocery" ? `"${query}" is a grocery staple, so I am checking the 10-minute delivery apps (Blinkit, Zepto, Instamart, BigBasket, Flipkart Minutes) for the lowest price.` : vertical === "food" ? `"${query}" is a food order, so I am checking the restaurant delivery apps (Zomato, Swiggy, Domino's, EatSure\u2026) for the lowest price.` : `Opening ${LABEL[vertical]} and searching "${query}"${when}. Live prices from every site are loading.`;
   return {
@@ -48205,9 +48970,9 @@ function interpretAssistantQuestion(raw, now = istToday()) {
     vertical,
     query,
     ...date ? { date } : {},
-    ...norm10.budget ? { budget: norm10.budget } : {},
+    ...norm11.budget ? { budget: norm11.budget } : {},
     ...assumed ? { assumed: true } : {},
-    ...norm10.transliterated || norm10.repaired.length ? { normalized: { transliterated: norm10.transliterated, repaired: norm10.repaired } } : {},
+    ...norm11.transliterated || norm11.repaired.length ? { normalized: { transliterated: norm11.transliterated, repaired: norm11.repaired } } : {},
     reply: categoryReply
   };
 }
@@ -48705,7 +49470,7 @@ var init_dualVertical = __esm({
 });
 
 // server/rewards/referralQualification.ts
-function num14(v) {
+function num15(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 }
@@ -48717,12 +49482,12 @@ async function qualificationEvidence(refereeId, store7, now = Date.now()) {
       `SELECT COUNT(*) AS c FROM funnel_events WHERE user_id = ? AND event = 'outbound_click' AND created_at >= ?`,
       [refereeId, since]
     );
-    if (num14(rows?.[0]?.c) > 0) return "outbound_click";
+    if (num15(rows?.[0]?.c) > 0) return "outbound_click";
   } catch {
   }
   try {
     const rows = await store7.query("SELECT COUNT(*) AS c FROM affiliate_clicks WHERE user_id = ?", [refereeId]);
-    if (num14(rows?.[0]?.c) > 0) return "affiliate_click";
+    if (num15(rows?.[0]?.c) > 0) return "affiliate_click";
   } catch {
   }
   try {
@@ -48730,13 +49495,13 @@ async function qualificationEvidence(refereeId, store7, now = Date.now()) {
       `SELECT COUNT(DISTINCT query) AS c FROM funnel_events WHERE user_id = ? AND event = 'search' AND created_at >= ?`,
       [refereeId, since]
     );
-    const distinct = num14(rows?.[0]?.c);
+    const distinct = num15(rows?.[0]?.c);
     if (distinct >= MIN_SEARCHES) {
       const viewed = await store7.query(
         `SELECT COUNT(*) AS c FROM funnel_events WHERE user_id = ? AND event = 'results_view' AND created_at >= ?`,
         [refereeId, since]
       );
-      if (num14(viewed?.[0]?.c) > 0) return `compared_${distinct}_searches`;
+      if (num15(viewed?.[0]?.c) > 0) return `compared_${distinct}_searches`;
     }
   } catch {
   }
@@ -48751,21 +49516,21 @@ async function qualifyReferral(refereeId, trigger, store7, now = Date.now()) {
   const row = pending?.[0];
   if (!row) return { ok: false, awarded: false, reason: "no_pending_referral" };
   const status = String(row.status || "");
-  if (status === "valid") return { ok: true, awarded: false, reason: "already_valid", referralId: num14(row.id) };
+  if (status === "valid") return { ok: true, awarded: false, reason: "already_valid", referralId: num15(row.id) };
   const evidence = await qualificationEvidence(refereeId, store7, now);
-  if (!evidence) return { ok: false, awarded: false, reason: "not_qualified_yet", referralId: num14(row.id) };
-  const referrerId = num14(row.referrer_id);
+  if (!evidence) return { ok: false, awarded: false, reason: "not_qualified_yet", referralId: num15(row.id) };
+  const referrerId = num15(row.referrer_id);
   try {
     const cap2 = await store7.query(
       `SELECT COUNT(*) AS c FROM referral_point_events WHERE user_id = ? AND created_at >= ?`,
       [referrerId, new Date(now - 864e5).toISOString().slice(0, 19).replace("T", " ")]
     );
-    if (num14(cap2?.[0]?.c) >= DAILY_AWARD_CAP) {
-      return { ok: false, awarded: false, reason: "daily_cap", referralId: num14(row.id), evidence };
+    if (num15(cap2?.[0]?.c) >= DAILY_AWARD_CAP) {
+      return { ok: false, awarded: false, reason: "daily_cap", referralId: num15(row.id), evidence };
     }
   } catch {
   }
-  const referralId = num14(row.id);
+  const referralId = num15(row.id);
   await store7.execute(`UPDATE referrals SET status = ?, validated_at = NOW() WHERE id = ?`, ["valid", referralId]);
   try {
     await store7.execute(
@@ -49776,7 +50541,7 @@ var init_assistantThread = __esm({
 
 // server/lens/searchMemory.ts
 function memoryKey(k) {
-  return [norm8(k.vertical), norm8(k.query), norm8(k.city), norm8(k.depart || "")].join("|");
+  return [norm9(k.vertical), norm9(k.query), norm9(k.city), norm9(k.depart || "")].join("|");
 }
 async function ensureSearchMemoryTable() {
   const store7 = getStore();
@@ -49965,12 +50730,12 @@ async function rememberQuestionRoute(sig, learned) {
     log.debug("memory", "question route remember skipped", { error: String(e2) });
   }
 }
-var norm8, TABLE, parseJson, reliabilityMemo, RELIABILITY_TTL_MS, ROUTE_TABLE, routeTableReady, ROUTE_TTL_MS;
+var norm9, TABLE, parseJson, reliabilityMemo, RELIABILITY_TTL_MS, ROUTE_TABLE, routeTableReady, ROUTE_TTL_MS;
 var init_searchMemory = __esm({
   "server/lens/searchMemory.ts"() {
     init_db();
     init_logger();
-    norm8 = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+    norm9 = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
     TABLE = "assistant_search_memory";
     parseJson = (raw, fallback) => {
       try {
@@ -50785,10 +51550,10 @@ async function createNotification(i) {
   return { ok: true, id };
 }
 function priceDropCopy(a, price2, seller) {
-  const inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
+  const inr6 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
   const pct2 = Math.round((1 - price2 / Number(a.target_price)) * 100);
-  const title = `Price drop: ${a.product_title.slice(0, 90)} is now ${inr5(price2)}`;
-  const body = pct2 > 0 ? `Your tracked product just hit ${inr5(price2)} on ${seller} \u2014 ${pct2}% below your ${inr5(a.target_price)} target. Live price verified by Try1second a moment ago. Tap to open the product page and grab the deal.` : `Your tracked product just hit ${inr5(price2)} on ${seller}, matching your ${inr5(a.target_price)} target. Live price verified by Try1second a moment ago. Tap to open the product page.`;
+  const title = `Price drop: ${a.product_title.slice(0, 90)} is now ${inr6(price2)}`;
+  const body = pct2 > 0 ? `Your tracked product just hit ${inr6(price2)} on ${seller} \u2014 ${pct2}% below your ${inr6(a.target_price)} target. Live price verified by Try1second a moment ago. Tap to open the product page and grab the deal.` : `Your tracked product just hit ${inr6(price2)} on ${seller}, matching your ${inr6(a.target_price)} target. Live price verified by Try1second a moment ago. Tap to open the product page.`;
   return { title, body };
 }
 async function recordPriceDropNotification(alert, live) {
@@ -50970,16 +51735,16 @@ function shouldNotify(alert, livePrice) {
   return Number.isFinite(livePrice) && livePrice > 0 && livePrice <= Number(alert.target_price);
 }
 function alertEmail(a, price2, seller, url) {
-  const inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
-  const subject = `Price drop: ${a.product_title.slice(0, 70)} is now ${inr5(price2)}`;
-  const html = `<div style="font-family:Arial,sans-serif;max-width:520px">
+  const inr6 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
+  const subject = `Price drop: ${a.product_title.slice(0, 70)} is now ${inr6(price2)}`;
+  const html2 = `<div style="font-family:Arial,sans-serif;max-width:520px">
   <h2 style="color:#E7000B;margin:0 0 8px">Your Try1Second price alert hit</h2>
   <p><strong>${escapeHtml(a.product_title)}</strong></p>
-  <p style="font-size:22px;margin:6px 0"><strong>${inr5(price2)}</strong> on ${escapeHtml(seller)}</p>
-  <p style="color:#475569">Your target was ${inr5(a.target_price)}.</p>
+  <p style="font-size:22px;margin:6px 0"><strong>${inr6(price2)}</strong> on ${escapeHtml(seller)}</p>
+  <p style="color:#475569">Your target was ${inr6(a.target_price)}.</p>
   <p><a href="${url}" style="background:#E7000B;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Open the deal</a></p>
   <p style="color:#94a3b8;font-size:12px">Price observed live by Try1Second. Prices can change quickly.</p></div>`;
-  return { subject, html };
+  return { subject, html: html2 };
 }
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -52978,7 +53743,7 @@ function pointer(url, category) {
     direct: true
   });
 }
-function norm9(name) {
+function norm10(name) {
   return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 async function resolveNearbyLocation(lat, lng, city) {
@@ -53248,8 +54013,8 @@ async function wikidataNearby(lat, lng, category) {
     const plng = Number(m[1]);
     const plat = Number(m[2]);
     if (!Number.isFinite(plat) || !Number.isFinite(plng)) continue;
-    if (isJunkName(name) || seen.has(norm9(name))) continue;
-    seen.add(norm9(name));
+    if (isJunkName(name) || seen.has(norm10(name))) continue;
+    seen.add(norm10(name));
     rows.push(baseOsmRow({
       name,
       cat: category,
@@ -53596,7 +54361,7 @@ async function catalogueNearby(city, category) {
       [city]
     ).catch(() => []);
     return rows.map((r) => ({
-      id: `c-${norm9(r.title).replace(/ /g, "-").slice(0, 40)}`,
+      id: `c-${norm10(r.title).replace(/ /g, "-").slice(0, 40)}`,
       name: String(r.title || r.seller),
       category: "hotels",
       subcategory: "live catalogue price",
@@ -53629,8 +54394,8 @@ function dedupe(rows) {
   const contains = (a, b) => a.length >= 8 && b.length >= 8 && (a.includes(b) || b.includes(a));
   const weight = (r) => (r.rating !== null ? 4 : 0) + (r.price !== null ? 3 : 0) + (r.imageUrl && !isTileUrl(r.imageUrl) ? 2 : 0) + (r.website ? 1 : 0);
   for (const row of rows) {
-    const name = norm9(row.name);
-    const clash = kept.find((k) => (norm9(k.name) === name || contains(norm9(k.name), name)) && sameSpot(k, row));
+    const name = norm10(row.name);
+    const clash = kept.find((k) => (norm10(k.name) === name || contains(norm10(k.name), name)) && sameSpot(k, row));
     if (clash) {
       const [win, lose] = weight(row) > weight(clash) ? [row, clash] : [clash, row];
       const merged = {
@@ -53784,7 +54549,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
   if (oyo.note) notes.push(`OYO: ${oyo.note}`);
   const coordBy = /* @__PURE__ */ new Map();
   for (const row of [...google.rows, ...osm.rows]) {
-    if (row.lat !== null && row.lng !== null) coordBy.set(norm9(row.name), { lat: row.lat, lng: row.lng, distance: row.distanceKm });
+    if (row.lat !== null && row.lng !== null) coordBy.set(norm10(row.name), { lat: row.lat, lng: row.lng, distance: row.distanceKm });
   }
   const wanted = [...swiggy.rows, ...oyo.rows].filter((p) => category === "all" || p.category === category);
   const head3 = wanted.slice(0, 8);
@@ -53802,7 +54567,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
     return out;
   };
   const lookedStage = politePool(head3, 3, async (p) => {
-    const hit = coordBy.get(norm9(p.name));
+    const hit = coordBy.get(norm10(p.name));
     if (hit) return { p, coords: { lat: hit.lat, lng: hit.lng }, distance: hit.distance };
     let geo = await photonCoords(p.name, { lat: location.lat, lng: location.lng });
     if (!geo && p.address) {
@@ -53812,10 +54577,10 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
   });
   const looked = await stage("photon", lookedStage, Math.max(150, Math.min(400, budgetMs / 2)), []);
   const lookedByRow = /* @__PURE__ */ new Map();
-  for (const l of looked || []) if (l && l.p) lookedByRow.set(norm9(l.p.name), l);
+  for (const l of looked || []) if (l && l.p) lookedByRow.set(norm10(l.p.name), l);
   const enriched = [
     ...wanted.slice(0, 8).map((p) => {
-      const hit = lookedByRow.get(norm9(p.name));
+      const hit = lookedByRow.get(norm10(p.name));
       return enrichedToRow(p, hit ? hit.coords : null, hit ? hit.distance : null);
     }),
     ...wanted.slice(8).map((p) => enrichedToRow(p, null, null))
@@ -54209,7 +54974,7 @@ async function nearbyEmergencyAnswer(input) {
   }
   if (!rows.length) {
     rows = serviceNetworks(category).map((n) => ({
-      id: `net-${category}-${norm9(n.name).replace(/ /g, "-").slice(0, 30)}`,
+      id: `net-${category}-${norm10(n.name).replace(/ /g, "-").slice(0, 30)}`,
       name: n.name,
       category,
       subcategory: n.sub || null,
@@ -54666,6 +55431,499 @@ var init_tilePng = __esm({
       ev_charging: 130,
       all: 250
     };
+  }
+});
+
+// server/trip/tripPlanner.ts
+var tripPlanner_exports = {};
+__export(tripPlanner_exports, {
+  fallbackPlan: () => fallbackPlan,
+  normalizeTripInput: () => normalizeTripInput,
+  planTrip: () => planTrip
+});
+function addDays(iso3, n) {
+  const d = /* @__PURE__ */ new Date(`${iso3}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function startDateOf(input, now = /* @__PURE__ */ new Date()) {
+  const given = String(input.startDate || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(given) && given >= now.toISOString().slice(0, 10)) return given;
+  return addDays(now.toISOString().slice(0, 10), 30);
+}
+function normalizeTripInput(raw) {
+  const destination = str3(raw?.destination, 60).replace(/[^\p{L}\p{N}\s,.'-]/gu, "").trim();
+  const days = clampInt(raw?.days, 2, 14, 0);
+  if (destination.length < 2 || !days) return null;
+  return {
+    destination,
+    days,
+    startDate: str3(raw?.startDate, 10),
+    travellers: str3(raw?.travellers, 40) || "2 Adults"
+  };
+}
+function prompt(input, start) {
+  return `Plan a ${input.days}-day trip (${input.days - 1} nights) to "${input.destination}" for ${input.travellers}, starting ${start}.
+Return JSON exactly in this shape:
+{
+ "title": "short catchy trip name, e.g. Memorable Thailand Holiday",
+ "summary": "2-3 sentence overview of the trip and its highlights",
+ "stays": [{"place":"area/city","nights":2}],
+ "days": [{
+   "day":1, "place":"must equal one stays[].place", "theme":"short line about the day",
+   "stayName":"real hotel suggestion (only on the day of check-in to a new stay, else empty)",
+   "stayNote":"area and star category, e.g. Ao Nang, 4 Star",
+   "checkIn":"hotel name on check-in day else empty", "checkOut":"hotel name on check-out day else empty",
+   "activities":[{"name":"activity or transfer","duration":"e.g. 4 hrs","detail":"1-2 sentences with real specifics"}],
+   "meals":"e.g. Breakfast included at the hotel"
+ }],
+ "budget": {"stay":0,"activities":0,"transport":0,"food":0,"note":"one sentence on what the estimate covers"},
+ "tips": {"bestTime":"one sentence","visa":["..."],"money":["..."],"safety":["..."]}
+}
+Constraints: sum of stays[].nights must equal ${input.days - 1}; days must have exactly ${input.days} entries numbered 1..${input.days}; 1 to 3 activities per day; 3 to 5 tips per list.`;
+}
+function validate(raw, input, start) {
+  if (!raw || typeof raw !== "object") return null;
+  const nights = input.days - 1;
+  const stays = (Array.isArray(raw.stays) ? raw.stays : []).map((s) => ({ place: str3(s?.place, 40), nights: clampInt(s?.nights, 1, 14, 0) })).filter((s) => s.place && s.nights > 0);
+  if (!stays.length) return null;
+  let total = stays.reduce((a, s) => a + s.nights, 0);
+  while (total > nights && stays.length) {
+    const last = stays[stays.length - 1];
+    const cut = Math.min(last.nights, total - nights);
+    last.nights -= cut;
+    total -= cut;
+    if (last.nights <= 0) stays.pop();
+  }
+  if (total < nights && stays.length) stays[stays.length - 1].nights += nights - total;
+  if (!stays.length) return null;
+  const rawDays = Array.isArray(raw.days) ? raw.days : [];
+  if (rawDays.length < input.days) return null;
+  const places2 = new Set(stays.map((s) => s.place));
+  const itinerary = [];
+  for (let i = 0; i < input.days; i++) {
+    const d = rawDays[i] || {};
+    const acts = (Array.isArray(d.activities) ? d.activities : []).slice(0, 4).map((a) => ({ name: str3(a?.name, 120), duration: str3(a?.duration, 20) || "2 hrs", detail: str3(a?.detail, 420) })).filter((a) => a.name);
+    const place = places2.has(str3(d.place, 40)) ? str3(d.place, 40) : stays[Math.min(i, stays.length - 1)].place;
+    itinerary.push({
+      day: i + 1,
+      date: addDays(start, i),
+      place,
+      theme: str3(d.theme, 160) || `Day ${i + 1} in ${place}`,
+      stayName: str3(d.stayName, 100) || void 0,
+      stayNote: str3(d.stayNote, 100) || void 0,
+      checkIn: str3(d.checkIn, 100) || void 0,
+      checkOut: str3(d.checkOut, 100) || void 0,
+      activities: acts,
+      meals: str3(d.meals, 160)
+    });
+  }
+  const b = raw.budget || {};
+  const stay = money3(b.stay), activities = money3(b.activities), transport2 = money3(b.transport), food = money3(b.food);
+  const sum = stay + activities + transport2 + food;
+  if (!(sum > 0)) return null;
+  const tipList = (x) => (Array.isArray(x) ? x : []).map((t) => str3(t, 220)).filter(Boolean).slice(0, 5);
+  const tips = raw.tips || {};
+  return {
+    destination: input.destination,
+    days: input.days,
+    nights,
+    title: str3(raw.title, 70) || `${input.destination} Holiday`,
+    summary: str3(raw.summary, 600) || `A ${input.days}-day plan for ${input.destination}.`,
+    travellers: input.travellers || "2 Adults",
+    createdOn: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    stays,
+    itinerary,
+    activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
+    budget: { stay, activities, transport: transport2, food, total: sum, note: str3(b.note, 240) || "Estimate for the whole group." },
+    tips: { bestTime: str3(tips.bestTime, 240) || "Check the season before you book.", visa: tipList(tips.visa), money: tipList(tips.money), safety: tipList(tips.safety) },
+    source: "ai"
+  };
+}
+function fallbackPlan(input, start) {
+  const nights = input.days - 1;
+  const place = input.destination;
+  const itinerary = [];
+  for (let i = 0; i < input.days; i++) {
+    const first = i === 0, last = i === input.days - 1;
+    itinerary.push({
+      day: i + 1,
+      date: addDays(start, i),
+      place,
+      theme: first ? `Arrive in ${place} and settle in` : last ? "Last morning and departure" : `Explore ${place}`,
+      stayName: first ? `A well-rated hotel in ${place}` : void 0,
+      stayNote: first ? "Pick by budget on try1second.com" : void 0,
+      checkIn: first ? `Hotel in ${place}` : void 0,
+      checkOut: last ? `Hotel in ${place}` : void 0,
+      activities: first ? [{ name: `Airport or station transfer to your hotel in ${place}`, duration: "1 hr", detail: "Book a cab or use pre-paid transport on arrival." }] : last ? [{ name: `Transfer from your hotel in ${place} to the airport or station`, duration: "1 hr", detail: "Leave early to allow for traffic and check-in." }] : [{ name: `Local sightseeing in ${place}`, duration: "6 hrs", detail: `Visit the top attractions in ${place}. Ask your hotel for current timings.` }],
+      meals: "Breakfast, if included by your hotel"
+    });
+  }
+  const stay = 4500 * nights * 1, activities = 1800 * input.days, transport2 = 1200 * input.days, food = 900 * input.days;
+  return {
+    destination: place,
+    days: input.days,
+    nights,
+    title: `${place} Getaway`,
+    summary: `A ${input.days}-day plan for ${place}. The AI planner was busy, so this is a simple outline you can customise. Compare live hotel and flight prices on Try1Second.`,
+    travellers: input.travellers || "2 Adults",
+    createdOn: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    stays: [{ place, nights }],
+    itinerary,
+    activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
+    budget: { stay, activities, transport: transport2, food, total: stay + activities + transport2 + food, note: "Generic mid-range estimate for the whole group." },
+    tips: {
+      bestTime: "Check the weather for your dates before you book.",
+      visa: ["Check entry rules and visa needs for your passport before booking."],
+      money: ["Carry some local cash and a card that works abroad or in the city."],
+      safety: ["Keep copies of your ID and bookings.", "Buy travel insurance for longer trips."]
+    },
+    source: "fallback"
+  };
+}
+async function planTrip(input) {
+  const start = startDateOf(input);
+  if (!settings.aiAssistEnabled || !settings.geminiApiKey) return fallbackPlan(input, start);
+  try {
+    const { GoogleGenAI } = await import("@google/genai");
+    const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
+    const call = ai.models.generateContent({
+      model: MASTER_MODEL,
+      contents: [{ role: "user", parts: [{ text: prompt(input, start) }] }],
+      config: {
+        systemInstruction: SYSTEM,
+        temperature: 0.6,
+        responseMimeType: "application/json",
+        maxOutputTokens: 8e3
+      }
+    });
+    const res = await Promise.race([
+      call,
+      new Promise((_, rej) => setTimeout(() => rej(new Error("trip planner timeout")), 45e3))
+    ]);
+    const out = String(res?.text || "").replace(/```json|```/g, "").trim();
+    const plan = validate(JSON.parse(out), input, start);
+    return plan || fallbackPlan(input, start);
+  } catch {
+    return fallbackPlan(input, start);
+  }
+}
+var clampInt, str3, money3, SYSTEM;
+var init_tripPlanner = __esm({
+  "server/trip/tripPlanner.ts"() {
+    init_settings();
+    init_masterPrompt();
+    clampInt = (n, lo, hi, d) => {
+      const v = Math.round(Number(n));
+      return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+    };
+    str3 = (x, max) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+    money3 = (x) => {
+      const v = Math.round(Number(x));
+      return Number.isFinite(v) && v > 0 ? Math.min(v, 5e6) : 0;
+    };
+    SYSTEM = `You are Try1Second's trip planner. You write realistic, well-paced holiday itineraries for travellers from India.
+Rules:
+- Output ONLY the JSON object requested, no prose, no markdown.
+- Use real places, real attractions and realistic travel times. Do not invent venues.
+- Hotel names must be real, well-known properties in that area, described only as a suggestion.
+- NEVER include phone numbers, email addresses, agent or person names, payment links or booking URLs.
+- Prices are rough estimates in Indian rupees (INR) for the whole group, and must be plausible for the destination.
+- Group days by area: do not zig-zag between distant places. Allow a day for arrival and a day for departure.`;
+  }
+});
+
+// server/trip/tripPdf.ts
+var tripPdf_exports = {};
+__export(tripPdf_exports, {
+  renderTripPdf: () => renderTripPdf
+});
+function findRoot() {
+  const here = typeof __dirname === "string" ? __dirname : process.cwd();
+  const cands = [process.cwd(), here, import_path9.default.resolve(here, ".."), import_path9.default.resolve(here, "..", "..")];
+  for (const c of cands) {
+    if (import_fs9.default.existsSync(import_path9.default.join(c, "server", "assets", "fonts", "NotoSans-Regular.ttf"))) return c;
+  }
+  return process.cwd();
+}
+function fmtDate(iso3) {
+  const d = /* @__PURE__ */ new Date(`${iso3}T00:00:00Z`);
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+function fmtDateLong(iso3) {
+  const d = /* @__PURE__ */ new Date(`${iso3}T00:00:00Z`);
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+function renderTripPdf(plan) {
+  return new Promise((resolve, reject) => {
+    const doc = new import_pdfkit.default({ size: "A4", margin: M, bufferPages: true, info: {
+      Title: `${plan.title} - Try1Second Trip Plan`,
+      Author: "Try1Second",
+      Subject: `${plan.nights}N/${plan.days}D trip to ${plan.destination}`
+    } });
+    const chunks = [];
+    doc.on("data", (c) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+    doc.registerFont("R", FONT_REG);
+    doc.registerFont("B", FONT_BOLD);
+    const hasLogo = import_fs9.default.existsSync(LOGO);
+    const room = (h) => {
+      if (doc.y + h > PAGE_H - 60) doc.addPage();
+    };
+    const heading = (t) => {
+      room(60);
+      doc.moveDown(0.4);
+      doc.font("B").fontSize(20).fillColor(BLUE).text(t, M, doc.y);
+      doc.moveDown(0.3);
+    };
+    if (hasLogo) doc.image(LOGO, PAGE_W - M - 150, M - 6, { width: 150 });
+    doc.font("R").fontSize(22).fillColor(INK).text("Your trip to", M, M + 8);
+    doc.font("B").fontSize(46).fillColor("#3b82c4").text(plan.destination, M, doc.y - 2, { width: W2 - 160 });
+    doc.moveDown(0.2);
+    const tagY = doc.y;
+    doc.roundedRect(M, tagY, 62, 22, 6).fill("#e5e7eb");
+    doc.font("B").fontSize(11).fillColor(INK).text(`${plan.nights}N/${plan.days}D`, M, tagY + 5, { width: 62, align: "center" });
+    doc.font("B").fontSize(15).fillColor(INK).text(plan.title, M + 74, tagY + 3);
+    doc.moveDown(1);
+    doc.font("B").fontSize(10).fillColor(GREY).text(plan.stays.map((s) => `${s.nights}N ${s.place}`).join("   \u2022   "), M, doc.y);
+    doc.moveDown(0.6);
+    doc.moveTo(M, doc.y).lineTo(M + W2, doc.y).strokeColor(LINE).lineWidth(1).stroke();
+    doc.moveDown(0.8);
+    doc.font("R").fontSize(11).fillColor("#374151").text(plan.summary, M, doc.y, { width: W2, lineGap: 3 });
+    doc.moveDown(1.4);
+    const boxY = doc.y;
+    doc.font("B").fontSize(15).fillColor(INK).text("Contents", M, boxY);
+    const items = ["Your Itinerary", "Day Wise Details", "Estimated Budget", "Good To Know"];
+    items.forEach((t, i) => {
+      const y = boxY + 30 + i * 36;
+      doc.circle(M + 12, y + 8, 12).fill(SOFT);
+      doc.font("B").fontSize(11).fillColor(BLUE).text(String(i + 1), M, y + 3, { width: 24, align: "center" });
+      doc.font("B").fontSize(11).fillColor(BLUE).text(t, M + 34, y + 3);
+    });
+    doc.roundedRect(M + 280, boxY - 6, W2 - 280, 150, 12).fill(SOFT);
+    doc.font("R").fontSize(10).fillColor(GREY).text("Trip plan created on", M + 296, boxY + 8);
+    doc.font("B").fontSize(14).fillColor(INK).text(fmtDateLong(plan.createdOn), M + 296, boxY + 24, { width: W2 - 310 });
+    doc.font("R").fontSize(10).fillColor(GREY).text("Planned by", M + 296, boxY + 60);
+    doc.font("B").fontSize(14).fillColor(INK).text("Try1Second AI", M + 296, boxY + 76);
+    doc.font("R").fontSize(9).fillColor(GREY).text(
+      "AI-generated plan. Prices are estimates; confirm on the partner site before you pay.",
+      M + 296,
+      boxY + 104,
+      { width: W2 - 312, lineGap: 2 }
+    );
+    doc.y = boxY + 175;
+    doc.font("B").fontSize(14).fillColor("#1f2937").text("Highlights", M, doc.y);
+    doc.moveDown(0.5);
+    const hy = doc.y;
+    const hl = [
+      [`${plan.stays.length}`, plan.stays.length === 1 ? "Stay area" : "Stay areas"],
+      [`${plan.activityCount}`, "Activities"],
+      [`${plan.days}`, "Days"]
+    ];
+    hl.forEach(([n, label], i) => {
+      const x = M + i * 132;
+      doc.roundedRect(x, hy, 120, 74, 4).lineWidth(1).strokeColor(LINE).stroke();
+      doc.font("B").fontSize(24).fillColor(BLUE).text(n, x, hy + 12, { width: 120, align: "center" });
+      doc.font("B").fontSize(10).fillColor(INK).text(label, x, hy + 48, { width: 120, align: "center" });
+    });
+    doc.y = hy + 96;
+    const ty = doc.y;
+    doc.roundedRect(M, ty, W2, 128, 12).fill(SOFT);
+    doc.font("B").fontSize(18).fillColor(INK).text("Estimated Cost", M + 16, ty + 14);
+    doc.font("R").fontSize(9.5).fillColor(GREY).text(
+      "An AI estimate for the whole trip, built from typical prices for this destination. Real prices change with dates and availability, so treat this as a planning budget, not a quotation.",
+      M + 16,
+      ty + 40,
+      { width: W2 - 32, lineGap: 2 }
+    );
+    doc.font("B").fontSize(26).fillColor(BLUE).text(inr3(plan.budget.total), M + 16, ty + 84, { continued: true });
+    doc.font("B").fontSize(10).fillColor(GREY).text(`   for ${plan.travellers}`, { continued: false });
+    doc.y = ty + 146;
+    doc.font("R").fontSize(9).fillColor(GREY).text("Please think twice before printing. Save paper, it is good for the environment.", M, doc.y);
+    doc.addPage();
+    doc.font("B").fontSize(18).fillColor(BLUE).text("Your Itinerary", M, M);
+    doc.font("B").fontSize(32).fillColor(INK).text(plan.title, M, doc.y, { width: W2 });
+    doc.moveDown(0.6);
+    for (const stay of plan.stays) {
+      room(60);
+      const y0 = doc.y;
+      doc.rect(M, y0, W2, 24).fill(ROSE);
+      doc.font("B").fontSize(11).fillColor(INK).text(stay.place, M + 10, y0 + 6, { continued: true });
+      doc.font("R").text(`  -  ${stay.nights} Night${stay.nights > 1 ? "s" : ""} Stay`);
+      doc.y = y0 + 28;
+      const stayDays = plan.itinerary.filter((d) => d.place === stay.place);
+      for (const d of stayDays) {
+        const lines = [];
+        if (d.checkIn) lines.push(`Check in to ${d.checkIn}`);
+        for (const a of d.activities) lines.push(a.name);
+        if (d.checkOut) lines.push(`Checkout from ${d.checkOut}`);
+        if (!lines.length) lines.push("Day at leisure");
+        const rowH = Math.max(34, lines.length * 16 + 12);
+        room(rowH + 4);
+        const y = doc.y;
+        doc.rect(M, y, W2, rowH).strokeColor("#e5e7eb").lineWidth(0.8).stroke();
+        doc.rect(M, y, 140, rowH).fillAndStroke("#f9fafb", "#e5e7eb");
+        doc.font("B").fontSize(10).fillColor(GREY).text(`${fmtDate(d.date)}, Day ${d.day}`, M + 10, y + 11, { width: 124 });
+        let ly = y + 9;
+        for (const l of lines) {
+          doc.font(/^(Check in|Checkout)/.test(l) ? "B" : "R").fontSize(10).fillColor(INK).text(l, M + 152, ly, { width: W2 - 162 });
+          ly += 16;
+        }
+        doc.y = y + rowH + 2;
+      }
+      doc.moveDown(0.4);
+    }
+    doc.addPage();
+    doc.font("B").fontSize(18).fillColor(BLUE).text("Day Wise Details", M, M);
+    doc.moveDown(0.4);
+    for (const d of plan.itinerary) {
+      room(120);
+      doc.moveDown(0.4);
+      const y0 = doc.y;
+      doc.font("B").fontSize(26).fillColor(INK).text(`Day ${d.day}`, M, y0);
+      doc.font("B").fontSize(14).fillColor(INK).text(fmtDateLong(d.date), M, y0 + 8, { width: W2, align: "right" });
+      doc.moveDown(0.3);
+      doc.font("R").fontSize(10).fillColor(GREY).text(d.theme, M, doc.y, { width: W2 });
+      doc.moveDown(0.5);
+      if (d.stayName) {
+        room(70);
+        const y = doc.y;
+        doc.roundedRect(M, y, W2, 56, 6).fill("#f3f4f6");
+        doc.font("B").fontSize(9).fillColor("#ffffff");
+        doc.roundedRect(M + 12, y + 12, 40, 16, 4).fill("#4f46e5");
+        doc.font("B").fontSize(8.5).fillColor("#ffffff").text("Stay", M + 12, y + 16, { width: 40, align: "center" });
+        doc.font("B").fontSize(12).fillColor(INK).text(d.stayName, M + 62, y + 10, { width: W2 - 74 });
+        doc.font("R").fontSize(9.5).fillColor(GREY).text(
+          `${d.stayNote || d.place}   |   Check in 2 PM, check out 12 PM`,
+          M + 62,
+          y + 30,
+          { width: W2 - 74 }
+        );
+        doc.y = y + 64;
+      }
+      for (const a of d.activities) {
+        const detail = a.detail || "";
+        const h = 38 + Math.ceil(detail.length / 95) * 13;
+        room(h + 10);
+        const y = doc.y;
+        doc.font("B").fontSize(9.5).fillColor(GREY).text(`Activity  ${a.duration}`, M, y);
+        doc.font("B").fontSize(12.5).fillColor(INK).text(a.name, M, y + 15, { width: W2 - 20 });
+        const after = doc.y;
+        if (detail) doc.font("R").fontSize(9.5).fillColor("#374151").text(detail, M, after + 3, { width: W2 - 10, lineGap: 2 });
+        doc.moveDown(0.6);
+      }
+      if (d.meals) {
+        room(30);
+        doc.font("B").fontSize(10).fillColor(INK).text("Day Meals  ", M, doc.y, { continued: true });
+        doc.font("R").fillColor("#374151").text(d.meals);
+        doc.moveDown(0.3);
+      }
+      if (!d.activities.length && !d.stayName) {
+        room(50);
+        const y = doc.y;
+        doc.roundedRect(M, y, W2, 44, 6).fill("#fde8df");
+        doc.font("B").fontSize(11).fillColor(INK).text("Day At Leisure", M + 12, y + 8);
+        doc.font("R").fontSize(9.5).fillColor(GREY).text("Spend the day at leisure and explore at your own pace.", M + 12, y + 25);
+        doc.y = y + 52;
+      }
+      doc.moveTo(M, doc.y).lineTo(M + W2, doc.y).strokeColor(LINE).lineWidth(0.8).stroke();
+      doc.moveDown(0.3);
+    }
+    doc.addPage();
+    doc.font("B").fontSize(18).fillColor(BLUE).text("Estimated Budget", M, M);
+    doc.font("R").fontSize(9.5).fillColor(GREY).text(
+      `For ${plan.travellers}. Estimates only, in Indian rupees, taxes included where typical.`,
+      M,
+      doc.y + 2,
+      { width: W2 }
+    );
+    doc.moveDown(0.8);
+    const rows = [
+      ["Stay", plan.budget.stay],
+      ["Activities and tours", plan.budget.activities],
+      ["Local transfers and transport", plan.budget.transport],
+      ["Food (beyond included breakfast)", plan.budget.food]
+    ];
+    const hy2 = doc.y;
+    doc.rect(M, hy2, W2, 24).fill(SOFT);
+    doc.font("B").fontSize(10).fillColor(INK).text("Component", M + 10, hy2 + 7);
+    doc.text("Estimate", M, hy2 + 7, { width: W2 - 10, align: "right" });
+    doc.y = hy2 + 26;
+    for (const [label, val] of rows) {
+      const y = doc.y;
+      doc.rect(M, y, W2, 26).strokeColor("#e5e7eb").lineWidth(0.8).stroke();
+      doc.font("R").fontSize(10.5).fillColor(INK).text(label, M + 10, y + 7);
+      doc.font("B").text(inr3(val), M, y + 7, { width: W2 - 10, align: "right" });
+      doc.y = y + 26;
+    }
+    const y3 = doc.y;
+    doc.rect(M, y3, W2, 32).fill(SOFT);
+    doc.font("B").fontSize(12).fillColor(INK).text("Total estimate", M + 10, y3 + 9);
+    doc.font("B").fontSize(14).fillColor(BLUE).text(inr3(plan.budget.total), M, y3 + 8, { width: W2 - 10, align: "right" });
+    doc.y = y3 + 44;
+    doc.font("R").fontSize(9.5).fillColor(GREY).text(plan.budget.note, M, doc.y, { width: W2, lineGap: 2 });
+    doc.addPage();
+    doc.font("B").fontSize(18).fillColor(BLUE).text("Good To Know", M, M);
+    doc.moveDown(0.6);
+    const block = (title, lines) => {
+      if (!lines.length) return;
+      room(40 + lines.length * 16);
+      doc.font("B").fontSize(13).fillColor(INK).text(title, M, doc.y);
+      doc.moveDown(0.3);
+      for (const l of lines) {
+        room(24);
+        const y = doc.y;
+        doc.circle(M + 4, y + 6, 2.4).fill(BLUE);
+        doc.font("R").fontSize(10).fillColor("#374151").text(l, M + 16, y, { width: W2 - 20, lineGap: 2 });
+        doc.moveDown(0.25);
+      }
+      doc.moveDown(0.6);
+    };
+    block("Best time to visit", [plan.tips.bestTime]);
+    block("Visa and documents", plan.tips.visa);
+    block("Money and getting around", plan.tips.money);
+    block("Packing and safety", plan.tips.safety);
+    room(90);
+    const ny = doc.y;
+    doc.roundedRect(M, ny, W2, 82, 8).fill("#f3f4f6");
+    doc.font("B").fontSize(11).fillColor(INK).text("About this plan", M + 14, ny + 12);
+    doc.font("R").fontSize(9.5).fillColor(GREY).text(
+      "This itinerary was generated by Try1Second AI from your destination and trip length. Hotel names and prices are suggestions and are not a booking. Check availability, entry rules and prices with the hotel or operator before you pay. Compare live prices for flights, hotels and cabs on try1second.com.",
+      M + 14,
+      ny + 30,
+      { width: W2 - 28, lineGap: 2 }
+    );
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      doc.page.margins.bottom = 0;
+      doc.font("R").fontSize(8).fillColor(GREY).text(`Try1Second  |  try1second.com  |  Page ${i + 1} of ${range.count}`, M, PAGE_H - 34, { width: W2, align: "center", lineBreak: false });
+    }
+    doc.end();
+  });
+}
+var import_path9, import_fs9, import_pdfkit, ROOT, FONT_REG, FONT_BOLD, LOGO, BLUE, INK, GREY, SOFT, ROSE, LINE, PAGE_W, PAGE_H, M, W2, inr3;
+var init_tripPdf = __esm({
+  "server/trip/tripPdf.ts"() {
+    import_path9 = __toESM(require("path"), 1);
+    import_fs9 = __toESM(require("fs"), 1);
+    import_pdfkit = __toESM(require("pdfkit"), 1);
+    ROOT = findRoot();
+    FONT_REG = import_path9.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Regular.ttf");
+    FONT_BOLD = import_path9.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Bold.ttf");
+    LOGO = import_path9.default.join(ROOT, "public", "logo-full.png");
+    BLUE = "#1a8cff";
+    INK = "#0b0b0b";
+    GREY = "#6b7280";
+    SOFT = "#eaf4ff";
+    ROSE = "#e8b4a6";
+    LINE = "#dbeafe";
+    PAGE_W = 595.28;
+    PAGE_H = 841.89;
+    M = 40;
+    W2 = PAGE_W - M * 2;
+    inr3 = (n) => `\u20B9 ${Math.round(n).toLocaleString("en-IN")}`;
   }
 });
 
@@ -55217,12 +56475,12 @@ async function ensureLeadsTable() {
   ensured4 = true;
 }
 function validateLead(i) {
-  const firstName = str3(i.firstName, 80);
-  const lastName = str3(i.lastName, 80);
+  const firstName = str4(i.firstName, 80);
+  const lastName = str4(i.lastName, 80);
   const source = ["lead_form", "partner_inquiry", "cpl"].includes(i.source) ? i.source : "lead_form";
   if (source === "partner_inquiry") {
-    if (!str3(i.business, 160)) return { ok: false, error: "Business name is required" };
-    if (!str3(i.email, 160) && !str3(i.phone, 20)) return { ok: false, error: "Email or phone is required" };
+    if (!str4(i.business, 160)) return { ok: false, error: "Business name is required" };
+    if (!str4(i.email, 160) && !str4(i.phone, 20)) return { ok: false, error: "Email or phone is required" };
   } else {
     if (!firstName) return { ok: false, error: "First name is required" };
     if (!lastName) return { ok: false, error: "Last name is required" };
@@ -55232,13 +56490,13 @@ function validateLead(i) {
       const salary = Number(i.salary);
       if (!Number.isFinite(salary) || salary < 0) return { ok: false, error: "Salary must be zero or more" };
     }
-    if (!str3(i.location, 120)) return { ok: false, error: "Location is required" };
+    if (!str4(i.location, 120)) return { ok: false, error: "Location is required" };
     let digits = String(i.phone || "").replace(/\D/g, "");
     if (!digits) return { ok: false, error: "Mobile number is required" };
     if (/^(91|0)/.test(digits) && digits.length === 12 || /^0/.test(digits) && digits.length === 11) digits = digits.replace(/^(91|0)/, "");
     if (!/^[6-9]\d{9}$/.test(digits))
       return { ok: false, error: "Enter a valid 10-digit Indian mobile number" };
-    const email = str3(i.email, 160);
+    const email = str4(i.email, 160);
     if (!email) return { ok: false, error: "Email is required" };
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Enter a valid email address" };
     if (i.vertical && !VERTICALS2.includes(i.vertical)) return { ok: false, error: "Unsupported vertical" };
@@ -55256,21 +56514,21 @@ async function saveLead(i) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
     [
       c.source || "lead_form",
-      str3(c.vertical, 20),
-      str3(c.serviceType, 160),
-      str3(c.accountType, 20),
-      str3(c.firstName, 80),
-      str3(c.lastName, 80),
+      str4(c.vertical, 20),
+      str4(c.serviceType, 160),
+      str4(c.accountType, 20),
+      str4(c.firstName, 80),
+      str4(c.lastName, 80),
       c.age ?? null,
       c.salary ?? null,
-      str3(c.location, 120),
-      str3(c.phone, 20),
-      str3(c.email, 160),
-      str3(c.business, 160),
-      str3(c.website, 200),
-      str3(c.category, 60),
-      str3(c.message, 1e3),
-      str3(c.destUrl, 600)
+      str4(c.location, 120),
+      str4(c.phone, 20),
+      str4(c.email, 160),
+      str4(c.business, 160),
+      str4(c.website, 200),
+      str4(c.category, 60),
+      str4(c.message, 1e3),
+      str4(c.destUrl, 600)
     ]
   );
   const r = result;
@@ -55306,13 +56564,13 @@ async function updateLeadStatus(id, status) {
   const s = ["new", "contacted", "converted", "closed"].includes(status) ? status : "new";
   await getStore().execute("UPDATE leads SET status = ? WHERE id = ?", [s, Number(id) || 0]);
 }
-var ensured4, VERTICALS2, str3;
+var ensured4, VERTICALS2, str4;
 var init_leads = __esm({
   "server/marketing/leads.ts"() {
     init_db();
     ensured4 = false;
     VERTICALS2 = ["loans", "insurance", "creditcards", "account"];
-    str3 = (v, max) => {
+    str4 = (v, max) => {
       const s = String(v ?? "").trim();
       return s ? s.slice(0, max) : null;
     };
@@ -55744,19 +57002,19 @@ async function importRows(store7, table, cols, rows) {
 async function importFileStoreIntoMysql() {
   const store7 = getStore();
   if (store7.kind !== "mysql") return;
-  const src2 = import_path9.default.join(dataDir, "devstore.json");
-  const lock = import_path9.default.join(dataDir, LOCK);
-  if (!import_fs9.default.existsSync(src2) && !import_fs9.default.existsSync(lock)) return;
+  const src2 = import_path10.default.join(dataDir, "devstore.json");
+  const lock = import_path10.default.join(dataDir, LOCK);
+  if (!import_fs10.default.existsSync(src2) && !import_fs10.default.existsSync(lock)) return;
   let claimed = false;
   try {
-    if (import_fs9.default.existsSync(src2)) import_fs9.default.renameSync(src2, lock);
+    if (import_fs10.default.existsSync(src2)) import_fs10.default.renameSync(src2, lock);
     claimed = true;
-    const data = JSON.parse(import_fs9.default.readFileSync(lock, "utf8"));
+    const data = JSON.parse(import_fs10.default.readFileSync(lock, "utf8"));
     const tables = Object.keys(data).filter((t) => Array.isArray(data[t]) && data[t].length > 0).sort((a, b) => {
       const ai = TABLE_ORDER.indexOf(a), bi = TABLE_ORDER.indexOf(b);
       return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
     });
-    log.info("FileImport", `Importing file-store history into MySQL (${tables.length} tables, resume=${import_fs9.default.existsSync(lock) && claimed})`);
+    log.info("FileImport", `Importing file-store history into MySQL (${tables.length} tables, resume=${import_fs10.default.existsSync(lock) && claimed})`);
     for (const table of tables) {
       const cols = await tableColumns(store7, table);
       if (!cols) {
@@ -55766,18 +57024,18 @@ async function importFileStoreIntoMysql() {
       const { ok: ok3, skipped } = await importRows(store7, table, cols, data[table]);
       log.info("FileImport", `'${table}': imported ${ok3}, skipped ${skipped} of ${data[table].length}`);
     }
-    const done = import_path9.default.join(dataDir, `devstore.imported-${Date.now()}.json`);
-    import_fs9.default.renameSync(lock, done);
-    log.info("FileImport", `File-store history import complete \u2014 snapshot kept at ${import_path9.default.basename(done)}`);
+    const done = import_path10.default.join(dataDir, `devstore.imported-${Date.now()}.json`);
+    import_fs10.default.renameSync(lock, done);
+    log.info("FileImport", `File-store history import complete \u2014 snapshot kept at ${import_path10.default.basename(done)}`);
   } catch (err) {
     log.error("FileImport", `Import failed (will resume next boot): ${err && err.message}`);
   }
 }
-var import_fs9, import_path9, LOCK, TABLE_ORDER;
+var import_fs10, import_path10, LOCK, TABLE_ORDER;
 var init_fileImport = __esm({
   "server/common/fileImport.ts"() {
-    import_fs9 = __toESM(require("fs"), 1);
-    import_path9 = __toESM(require("path"), 1);
+    import_fs10 = __toESM(require("fs"), 1);
+    import_path10 = __toESM(require("path"), 1);
     init_db();
     init_settings();
     init_logger();
@@ -55901,7 +57159,7 @@ async function buildQuickAppsList() {
       byName.set(name, bucket);
       seen.add(name.toLowerCase());
     }
-    const entries2 = Array.from(byName.entries()).map(([name, b]) => {
+    const entries3 = Array.from(byName.entries()).map(([name, b]) => {
       const dom = Array.from(b.domains)[0] || nameDomainOf(name) || "example.com";
       const homepage = `https://${dom}`;
       return {
@@ -55977,7 +57235,7 @@ async function buildQuickAppsList() {
     } catch {
     }
     const knownNames = new Set([...homeSix, ...curatedExtra, ...customApps].map((x) => String(x.name).toLowerCase()));
-    const ordered = quickAppsPartnerFirst(entries2.filter((e2) => !knownNames.has(e2.name.toLowerCase())));
+    const ordered = quickAppsPartnerFirst(entries3.filter((e2) => !knownNames.has(e2.name.toLowerCase())));
     const logos = await Promise.all(ordered.map((e2) => resolveMerchantCrispLogo(e2.name).catch(() => null)));
     const registryAffiliates = ordered.filter((e2) => !curatedDomains.has(e2.dom)).map((e2, i) => ({
       ...e2.payload,
@@ -55987,6 +57245,12 @@ async function buildQuickAppsList() {
   } catch {
     throw new Error("quick_apps_build_failed");
   }
+}
+function cityForVertical(vertical, query, fallback) {
+  const v = String(vertical || "").toLowerCase();
+  if (PLACE_IN_QUERY_VERTICALS.has(v)) return cityFromTypedQuery(query, fallback);
+  const own = String(fallback || "").trim();
+  return own.slice(0, 60);
 }
 function cityFromTypedQuery(query, fallback) {
   const raw = String(query ?? "");
@@ -56089,6 +57353,24 @@ async function finaliseLiveAnswer(response, vertical, dates2, query) {
   } catch {
   }
   const gated = gateRowsForDate(response.results || [], vertical, dates2 || {});
+  if (query && ["movies", "movie"].includes(String(vertical))) {
+    try {
+      const answerCity = String(response?.location?.city || dates2?.city || "");
+      const movieCityGate = enforceRequestedMovieCity(gated.rows, answerCity);
+      if (movieCityGate.dropped) {
+        log.info("Search", "movies city gate dropped rows for another city", {
+          vertical,
+          city: answerCity,
+          dropped: movieCityGate.dropped,
+          droppedCities: movieCityGate.droppedCities,
+          kept: movieCityGate.kept.length,
+          examples: movieCityGate.examples
+        });
+        gated.rows = movieCityGate.kept;
+      }
+    } catch {
+    }
+  }
   if (query && ["flights", "bus", "cab"].includes(String(vertical))) {
     try {
       const requested = parseRouteQuery(String(query));
@@ -56449,6 +57731,18 @@ function verticalForScanUrl(url, domain) {
   if (/(bankbazaar|paisabazaar|kreditbee|moneyview|navi)/.test(u)) return "loans";
   return "ecommerce";
 }
+function tripPlanAllowed(key) {
+  const now = Date.now();
+  const hits = (tripPlanHits.get(key) || []).filter((t) => now - t < 10 * 6e4);
+  if (hits.length >= 5) {
+    tripPlanHits.set(key, hits);
+    return false;
+  }
+  hits.push(now);
+  tripPlanHits.set(key, hits);
+  if (tripPlanHits.size > 5e3) tripPlanHits.clear();
+  return true;
+}
 async function optionalUserId(req) {
   const auth = String(req?.headers?.authorization || "");
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -56748,7 +58042,7 @@ async function bootstrapBackend() {
   log.info("Bootstrap", `Sources loaded (db: ${loaded.dbKind}, overlay rows: ${loaded.loaded})`);
   await initCache();
 }
-var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
+var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, PLACE_IN_QUERY_VERTICALS, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, tripPlanHits, tripPlanCache, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
 var init_routes = __esm({
   "server/api/routes.ts"() {
     import_promises2 = require("node:fs/promises");
@@ -56778,6 +58072,7 @@ var init_routes = __esm({
     init_basket();
     init_registry();
     init_verticalEngine();
+    init_movieCityGate();
     init_routeGate();
     init_geoProxy();
     init_cityAlias();
@@ -57282,12 +58577,13 @@ var init_routes = __esm({
         res.status(500).json({ success: false, error: e2?.message || "history lookup failed" });
       }
     });
+    PLACE_IN_QUERY_VERTICALS = /* @__PURE__ */ new Set(["hotels", "hotel", "flights", "flight", "bus", "cab", "trains", "train", "nearby"]);
     apiRouter.post("/search", async (req, res) => {
       const input = {
         query: String(req.body.query || "").slice(0, 300),
         vertical: normalizeVerticalId(req.body.vertical),
         pincode: req.body.pincode,
-        city: cityFromTypedQuery(req.body.query, req.body.city),
+        city: cityForVertical(req.body.vertical, req.body.query, req.body.city),
         locality: req.body.locality,
         lat: req.body.lat,
         lng: req.body.lng,
@@ -57610,10 +58906,10 @@ var init_routes = __esm({
     });
     apiRouter.get("/version", async (_req, res) => {
       let bundle = null;
-      let html = null;
+      let html2 = null;
       try {
-        html = await (0, import_promises2.readFile)((0, import_node_path10.join)(process.cwd(), "dist/index.html"), "utf8");
-        bundle = (html.match(/assets\/index-[A-Za-z0-9_-]+\.js/) || [null])[0];
+        html2 = await (0, import_promises2.readFile)((0, import_node_path10.join)(process.cwd(), "dist/index.html"), "utf8");
+        bundle = (html2.match(/assets\/index-[A-Za-z0-9_-]+\.js/) || [null])[0];
       } catch {
         bundle = null;
       }
@@ -57624,8 +58920,8 @@ var init_routes = __esm({
       } catch {
         assetsOnDisk = 0;
       }
-      if (html) {
-        const refs = [...html.matchAll(/\/assets\/([A-Za-z0-9_.-]+\.(?:js|css))/g)].map((m) => m[1]);
+      if (html2) {
+        const refs = [...html2.matchAll(/\/assets\/([A-Za-z0-9_.-]+\.(?:js|css))/g)].map((m) => m[1]);
         const onDisk = /* @__PURE__ */ new Set();
         try {
           for (const f of await (0, import_promises2.readdir)((0, import_node_path10.join)(process.cwd(), "dist/assets"))) onDisk.add(f);
@@ -58181,6 +59477,41 @@ var init_routes = __esm({
         rawScan: { vertical, title: product.title, titleSource: product.titleSource, fetchStatus: product.fetchStatus, latencyMs: Date.now() - started4 }
       });
     });
+    tripPlanHits = /* @__PURE__ */ new Map();
+    tripPlanCache = /* @__PURE__ */ new Map();
+    apiRouter.post("/trip/plan", async (req, res) => {
+      try {
+        const { normalizeTripInput: normalizeTripInput2, planTrip: planTrip2 } = await Promise.resolve().then(() => (init_tripPlanner(), tripPlanner_exports));
+        const { renderTripPdf: renderTripPdf2 } = await Promise.resolve().then(() => (init_tripPdf(), tripPdf_exports));
+        const input = normalizeTripInput2(req.body || {});
+        if (!input) return res.status(400).json({ success: false, error: "Tell me where you want to go and for how many days (2 to 14)." });
+        const key = String(req.ip || sessionKeyOf(req) || "anon");
+        const cacheKey2 = `${input.destination.toLowerCase()}|${input.days}|${input.startDate || ""}|${input.travellers || ""}`;
+        let hit = tripPlanCache.get(cacheKey2);
+        if (!hit || Date.now() - hit.at > 20 * 6e4) {
+          if (!tripPlanAllowed(key)) return res.status(429).json({ success: false, error: "You have planned a few trips just now. Please try again in a few minutes." });
+          const plan = await planTrip2(input);
+          hit = { at: Date.now(), plan };
+          tripPlanCache.set(cacheKey2, hit);
+          if (tripPlanCache.size > 200) tripPlanCache.delete(tripPlanCache.keys().next().value);
+        }
+        const pdf = await renderTripPdf2(hit.plan);
+        const safeName = `Try1Second-${input.destination.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Trip"}-${input.days}D.pdf`;
+        return res.json({
+          success: true,
+          fileName: safeName,
+          source: hit.plan.source,
+          title: hit.plan.title,
+          destination: hit.plan.destination,
+          days: hit.plan.days,
+          total: hit.plan.budget.total,
+          pdfBase64: pdf.toString("base64")
+        });
+      } catch (e2) {
+        log.warn("Trip", "plan failed", { error: String(e2?.message || e2).slice(0, 160) });
+        return res.status(500).json({ success: false, error: "Could not build your trip plan right now. Please try again." });
+      }
+    });
     apiRouter.post("/lens", async (req, res) => {
       const input = String(req.body?.input || req.body?.url || "").trim().slice(0, 2e3);
       const url = extractUrl(input);
@@ -58342,8 +59673,8 @@ var init_routes = __esm({
       });
       const responses = gathered;
       const seenIds = /* @__PURE__ */ new Set();
-      const priceOf3 = (o) => Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0;
-      let all = responses.flatMap((r) => r.results || []).filter((o) => !seenIds.has(String(o.id)) && seenIds.add(String(o.id))).map((o) => ({ o, price: priceOf3(o) })).filter((x) => x.price > 0);
+      const priceOf4 = (o) => Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0;
+      let all = responses.flatMap((r) => r.results || []).filter((o) => !seenIds.has(String(o.id)) && seenIds.add(String(o.id))).map((o) => ({ o, price: priceOf4(o) })).filter((x) => x.price > 0);
       {
         const { findProductCatalogueRows: findProductCatalogueRows2 } = await Promise.resolve().then(() => (init_productCatalogue(), productCatalogue_exports));
         const haveKey = new Set(all.map((x) => `${String(x.o.seller || "").toLowerCase()}|${String(x.o.title || "").toLowerCase()}`));
@@ -59567,18 +60898,18 @@ var init_routes = __esm({
       } catch {
       }
       const appName = (scheme.split("://")[0] || "app").replace(/^olacabs$/, "ola");
-      const esc11 = (x) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const esc12 = (x) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
       res.setHeader("content-type", "text/html; charset=utf-8");
       res.send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Opening ${esc11(appName)}\u2026</title>
+<title>Opening ${esc12(appName)}\u2026</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#fff;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
 .card{max-width:380px}.btn{display:block;margin-top:18px;background:#E11D48;color:#fff;text-decoration:none;font-weight:800;padding:14px 18px;border-radius:12px}
 .muted{color:#94a3b8;font-size:13px;margin-top:10px}.ad{margin-top:18px;background:#fff;border-radius:12px;padding:8px;color:#0f172a}</style></head><body><div class="card">
-<h2 style="margin:0 0 6px">Opening ${esc11(appName)}</h2>
-<p class="muted">Handing your pickup and drop to the ${esc11(appName)} app\u2026</p>
-<a class="btn" href="${esc11(tracked)}">Continue on the website</a>
+<h2 style="margin:0 0 6px">Opening ${esc12(appName)}</h2>
+<p class="muted">Handing your pickup and drop to the ${esc12(appName)} app\u2026</p>
+<a class="btn" href="${esc12(tracked)}">Continue on the website</a>
 ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
-<p class="muted">Fare and availability are shown by ${esc11(appName)} itself.</p>
+<p class="muted">Fare and availability are shown by ${esc12(appName)} itself.</p>
 </div>
 <script>
   var scheme = ${JSON.stringify(scheme)};
@@ -60186,16 +61517,16 @@ function usd(n) {
   const v = Number(n);
   return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
 }
-function parseMyx(html) {
-  const start = /window\.__myx\s*=\s*\{/.exec(html);
+function parseMyx(html2) {
+  const start = /window\.__myx\s*=\s*\{/.exec(html2);
   if (!start) return null;
   const from = start.index + start[0].length - 1;
-  let depth = 0, inStr = false, esc11 = false, end = -1;
-  for (let i = from; i < html.length; i++) {
-    const ch = html[i];
+  let depth = 0, inStr = false, esc12 = false, end = -1;
+  for (let i = from; i < html2.length; i++) {
+    const ch = html2[i];
     if (inStr) {
-      if (esc11) esc11 = false;
-      else if (ch === "\\") esc11 = true;
+      if (esc12) esc12 = false;
+      else if (ch === "\\") esc12 = true;
       else if (ch === '"') inStr = false;
       continue;
     }
@@ -60211,7 +61542,7 @@ function parseMyx(html) {
   }
   if (end < 0) return null;
   try {
-    return JSON.parse(html.slice(from, end + 1));
+    return JSON.parse(html2.slice(from, end + 1));
   } catch {
     return null;
   }
@@ -60330,11 +61661,11 @@ async function amazonSessionFetch(url) {
   }
   return body;
 }
-function extractAmazonCardDeals(html) {
+function extractAmazonCardDeals(html2) {
   const out = [];
-  const idx = [...html.matchAll(/data-asin="([A-Z0-9]{10})"/g)].map((m) => m.index);
+  const idx = [...html2.matchAll(/data-asin="([A-Z0-9]{10})"/g)].map((m) => m.index);
   for (let c = 0; c < idx.length && out.length < 30; c++) {
-    const chunk2 = html.slice(idx[c], c + 1 < idx.length ? idx[c + 1] : html.length);
+    const chunk2 = html2.slice(idx[c], c + 1 < idx.length ? idx[c + 1] : html2.length);
     const coupon = COUPON_TXT.exec(chunk2);
     if (!coupon) continue;
     const asin = /data-asin="([A-Z0-9]{10})"/.exec(chunk2)[1];
@@ -60582,7 +61913,7 @@ function parsePsiResponse(json, strategy) {
   try {
     const lr = json?.lighthouseResult;
     const scoreRaw = lr?.categories?.performance?.score;
-    const num15 = (v) => {
+    const num16 = (v) => {
       const n = Number(v);
       return Number.isFinite(n) ? Math.round(n) : null;
     };
@@ -60593,8 +61924,8 @@ function parsePsiResponse(json, strategy) {
     return {
       strategy,
       score: Math.round(Number(scoreRaw) * 100),
-      lcp_ms: num15(lr.audits?.["largest-contentful-paint"]?.numericValue),
-      tbt_ms: num15(lr.audits?.["total-blocking-time"]?.numericValue),
+      lcp_ms: num16(lr.audits?.["largest-contentful-paint"]?.numericValue),
+      tbt_ms: num16(lr.audits?.["total-blocking-time"]?.numericValue),
       cls: Math.round(Number(lr.audits?.["cumulative-layout-shift"]?.numericValue) * 1e4) / 1e4 || null,
       url: String(lr.finalDisplayedUrl || json?.id || ""),
       scanned_at,
@@ -61813,9 +63144,9 @@ function splitCsvLine(line) {
 }
 function headerIndex(headers, key) {
   const wanted = HEADER_ALIASES[key] || [];
-  const norm10 = headers.map((h) => h.toLowerCase().replace(/[()]/g, " ").replace(/\s+/g, " ").trim());
+  const norm11 = headers.map((h) => h.toLowerCase().replace(/[()]/g, " ").replace(/\s+/g, " ").trim());
   for (const w of wanted) {
-    const i = norm10.findIndex((h) => h === w || h.startsWith(`${w} `));
+    const i = norm11.findIndex((h) => h === w || h.startsWith(`${w} `));
     if (i >= 0) return i;
   }
   return -1;
@@ -63688,6 +65019,14 @@ var init_adminRoutes = __esm({
         res.status(500).json({ success: false, error: e2?.message || "Conversions unavailable" });
       }
     });
+    adminRouter.get("/traffic/geo", async (req, res) => {
+      try {
+        const { trafficSnapshot: trafficSnapshot2 } = await Promise.resolve().then(() => (init_trafficTruth(), trafficTruth_exports));
+        res.json({ success: true, ...trafficSnapshot2(Math.max(1, Math.min(Number(req.query.days) || 1, 14))) });
+      } catch (e2) {
+        res.status(500).json({ success: false, error: e2?.message || "Traffic counters unavailable" });
+      }
+    });
     adminRouter.get("/traffic/real", async (req, res) => {
       try {
         const store7 = getStore();
@@ -64379,18 +65718,18 @@ var init_admitad = __esm({
         this.token = { access_token: j.access_token, expires_in: Number(j.expires_in || 300), fetchedAt: Date.now() };
         log.info("Affiliate", "Admitad OAuth2 token acquired", { expires_in: this.token.expires_in });
       }
-      async apiGet(path21, params = {}) {
+      async apiGet(path22, params = {}) {
         await this.authenticate();
         const qs = new URLSearchParams(params).toString();
-        const res = await fetch(`${settings.admitad.baseUrl}${path21}${qs ? `?${qs}` : ""}`, {
+        const res = await fetch(`${settings.admitad.baseUrl}${path22}${qs ? `?${qs}` : ""}`, {
           headers: { Authorization: `Bearer ${this.token.access_token}` }
         });
         if (res.status === 401) {
           this.token = null;
           await this.authenticate();
-          return this.apiGet(path21, params);
+          return this.apiGet(path22, params);
         }
-        if (!res.ok) throw new Error(`admitad: GET ${path21} failed (HTTP ${res.status})`);
+        if (!res.ok) throw new Error(`admitad: GET ${path22} failed (HTTP ${res.status})`);
         return res.json();
       }
       async fetchOffers(opts = {}) {
@@ -64430,9 +65769,9 @@ var init_admitad = __esm({
         }
         for (const wid of websiteIds) {
           if (offers.length >= maxOffers) break;
-          const path21 = `/coupons/website/${encodeURIComponent(wid)}/`;
+          const path22 = `/coupons/website/${encodeURIComponent(wid)}/`;
           for (let page = 0; page < maxPages && offers.length < maxOffers; page++) {
-            const j = await this.apiGet(path21, { limit: Math.min(100, maxOffers - offers.length), offset: page * 100 });
+            const j = await this.apiGet(path22, { limit: Math.min(100, maxOffers - offers.length), offset: page * 100 });
             const results = j?.results || [];
             if (results.length === 0) break;
             for (const c of results) {
@@ -64607,12 +65946,12 @@ var init_cuelinks = __esm({
       }
       async authenticate() {
       }
-      async api(path21, init) {
-        const res = await fetch(`${settings.cuelinks.apiBase}${path21}`, {
+      async api(path22, init) {
+        const res = await fetch(`${settings.cuelinks.apiBase}${path22}`, {
           ...init,
           headers: { Authorization: `Token ${settings.cuelinks.apiKey}`, "Content-Type": "application/json", ...init?.headers || {} }
         });
-        if (!res.ok) throw new Error(`cuelinks: ${path21} HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`cuelinks: ${path22} HTTP ${res.status}`);
         return res.json();
       }
       /** Live coupons/deals across joined campaigns. Paginates a few pages; every
@@ -65881,7 +67220,7 @@ __export(pricePages_exports, {
   PRICE_FRESH_MS: () => PRICE_FRESH_MS,
   findPriceEntry: () => findPriceEntry,
   groupOffers: () => groupOffers,
-  inr: () => inr3,
+  inr: () => inr4,
   isPriceFresh: () => isPriceFresh,
   loadPriceIndex: () => loadPriceIndex,
   pricePath: () => pricePath,
@@ -65893,7 +67232,7 @@ __export(pricePages_exports, {
 function slugify2(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70);
 }
-function inr3(n) {
+function inr4(n) {
   const v = Math.round(Number(n) || 0);
   return `\u20B9${v.toLocaleString("en-IN")}`;
 }
@@ -65903,7 +67242,7 @@ function pricePath(product, city) {
 function groupOffers(offers, now = Date.now()) {
   const cities = /* @__PURE__ */ new Map();
   for (const c of INDIAN_CITIES) cities.set(c.name.trim().toLowerCase(), { name: c.name, slug: c.slug });
-  const buckets3 = /* @__PURE__ */ new Map();
+  const buckets4 = /* @__PURE__ */ new Map();
   const meta = /* @__PURE__ */ new Map();
   for (const o of offers) {
     const title = String(o.title || "").trim();
@@ -65914,18 +67253,18 @@ function groupOffers(offers, now = Date.now()) {
     const city = cities.get(cityKey);
     if (!city) continue;
     const key = `${slugify2(title)}|${city.slug}`;
-    if (!buckets3.has(key)) {
-      buckets3.set(key, /* @__PURE__ */ new Map());
+    if (!buckets4.has(key)) {
+      buckets4.set(key, /* @__PURE__ */ new Map());
       meta.set(key, { product: title, city: city.name, vertical: String(o.vertical || "") });
     }
-    const perCity = buckets3.get(key);
+    const perCity = buckets4.get(key);
     const prev = perCity.get(vendor.toLowerCase());
     if (!prev || price2 < prev.price) {
       perCity.set(vendor.toLowerCase(), { vendor, price: price2, url: o.url || null, checkedAt: Number(o.checkedAt) || now });
     }
   }
   const out = [];
-  for (const [key, perCity] of buckets3) {
+  for (const [key, perCity] of buckets4) {
     if (perCity.size < MIN_VENDORS) continue;
     const m = meta.get(key);
     const vendors = [...perCity.values()].sort((a, b) => a.price - b.price);
@@ -65983,10 +67322,10 @@ async function loadPriceIndex() {
   cache13.building = true;
   try {
     const offers = await fetchOffers();
-    const entries2 = groupOffers(offers, now).slice(0, MAX_PAGES);
-    const grew = entries2.length !== cache13.entries.length;
-    cache13 = { at: now, entries: entries2, building: false };
-    log.info("Seo", `price pages built: ${entries2.length} product x city comparisons from ${offers.length} offers`);
+    const entries3 = groupOffers(offers, now).slice(0, MAX_PAGES);
+    const grew = entries3.length !== cache13.entries.length;
+    cache13 = { at: now, entries: entries3, building: false };
+    log.info("Seo", `price pages built: ${entries3.length} product x city comparisons from ${offers.length} offers`);
     if (grew) {
       void (async () => {
         try {
@@ -65997,7 +67336,7 @@ async function loadPriceIndex() {
         }
       })();
     }
-    return entries2;
+    return entries3;
   } catch (e2) {
     cache13.building = false;
     log.warn("Seo", "price page index failed (kept the previous one)", { error: String(e2?.message || e2).slice(0, 120) });
@@ -66008,8 +67347,8 @@ function pricePathsNow() {
   const now = Date.now();
   return cache13.entries.filter((e2) => isPriceFresh(e2, now));
 }
-function findPriceEntry(path21) {
-  const p = path21.replace(/\/+$/, "").toLowerCase();
+function findPriceEntry(path22) {
+  const p = path22.replace(/\/+$/, "").toLowerCase();
   return pricePathsNow().find((e2) => e2.path === p) || null;
 }
 function esc5(s) {
@@ -66023,13 +67362,13 @@ function renderPriceHtml(entry, siblings, origin2) {
   const cheapest2 = entry.vendors[0];
   const dearest = entry.vendors[entry.vendors.length - 1];
   const save = entry.high - entry.low;
-  const title = `${entry.product} price in ${entry.city} - ${inr3(entry.low)} at ${cheapest2.vendor}${entry.vendors[1] ? ` vs ${inr3(entry.vendors[1].price)} at ${entry.vendors[1].vendor}` : ""}`;
-  const desc = `${entry.product} price in ${entry.city} today: cheapest is ${inr3(entry.low)} at ${cheapest2.vendor}${save > 0 ? `, ${inr3(save)} less than ${dearest.vendor} at ${inr3(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores, checked ${asOf(entry.checkedAt)}.`;
+  const title = `${entry.product} price in ${entry.city} - ${inr4(entry.low)} at ${cheapest2.vendor}${entry.vendors[1] ? ` vs ${inr4(entry.vendors[1].price)} at ${entry.vendors[1].vendor}` : ""}`;
+  const desc = `${entry.product} price in ${entry.city} today: cheapest is ${inr4(entry.low)} at ${cheapest2.vendor}${save > 0 ? `, ${inr4(save)} less than ${dearest.vendor} at ${inr4(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores, checked ${asOf(entry.checkedAt)}.`;
   const canonical = `${origin2}${entry.path}`;
   const rows = entry.vendors.map((v, i) => `
       <tr${i === 0 ? ' class="best"' : ""}>
         <td>${i === 0 ? '<span class="tag">Cheapest</span> ' : ""}${esc5(v.vendor)}</td>
-        <td class="num">${inr3(v.price)}</td>
+        <td class="num">${inr4(v.price)}</td>
         <td>${v.url ? `<a href="${esc5(v.url)}" rel="sponsored nofollow noopener" target="_blank">Go to store</a>` : '<span class="muted">no direct link</span>'}</td>
         <td class="muted">${asOf(v.checkedAt)}</td>
       </tr>`).join("");
@@ -66038,11 +67377,11 @@ function renderPriceHtml(entry, siblings, origin2) {
   const faqs = [
     [
       `What is the price of ${entry.product} in ${entry.city} today?`,
-      `${inr3(entry.low)} at ${cheapest2.vendor}${save > 0 ? `, the lowest of ${entry.vendors.length} stores we checked` : ""}. The same item is ${inr3(entry.high)} at ${dearest.vendor}. Prices checked ${asOf(entry.checkedAt)}.`
+      `${inr4(entry.low)} at ${cheapest2.vendor}${save > 0 ? `, the lowest of ${entry.vendors.length} stores we checked` : ""}. The same item is ${inr4(entry.high)} at ${dearest.vendor}. Prices checked ${asOf(entry.checkedAt)}.`
     ],
     [
       `Where is ${entry.product} cheapest in ${entry.city}?`,
-      `${cheapest2.vendor} shows ${inr3(cheapest2.price)}, which is ${save > 0 ? `${inr3(save)} below the highest price we found` : "the only price we could verify"}.`
+      `${cheapest2.vendor} shows ${inr4(cheapest2.price)}, which is ${save > 0 ? `${inr4(save)} below the highest price we found` : "the only price we could verify"}.`
     ],
     [
       "How often are these prices updated?",
@@ -66066,7 +67405,7 @@ function renderPriceHtml(entry, siblings, origin2) {
     { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(([q3, a]) => ({ "@type": "Question", name: q3, acceptedAnswer: { "@type": "Answer", text: a } })) }
   ].map((b) => `<script type="application/ld+json">${JSON.stringify(b)}</script>`).join("\n");
   const linkList = (items, label) => items.length ? `<h2>${esc5(label)}</h2>
-<ul class="links">${items.map((s) => `<li><a href="${esc5(s.path)}">${esc5(s.product)} in ${esc5(s.city)} - ${inr3(s.low)}</a></li>`).join("")}</ul>` : "";
+<ul class="links">${items.map((s) => `<li><a href="${esc5(s.path)}">${esc5(s.product)} in ${esc5(s.city)} - ${inr4(s.low)}</a></li>`).join("")}</ul>` : "";
   return `<!doctype html>
 <html lang="en-IN">
 <head>
@@ -66105,7 +67444,7 @@ ${ld}
 <main>
 <nav class="crumbs"><a href="/">Try1Second</a> / <a href="/price">Price comparisons</a> / ${esc5(entry.product)} in ${esc5(entry.city)}</nav>
 <h1>${esc5(entry.product)} price in ${esc5(entry.city)}</h1>
-<p class="lede">Cheapest today: <b>${inr3(entry.low)}</b> at ${esc5(cheapest2.vendor)}${save > 0 ? `, ${inr3(save)} less than ${esc5(dearest.vendor)} at ${inr3(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores.</p>
+<p class="lede">Cheapest today: <b>${inr4(entry.low)}</b> at ${esc5(cheapest2.vendor)}${save > 0 ? `, ${inr4(save)} less than ${esc5(dearest.vendor)} at ${inr4(dearest.price)}` : ""}. Compared across ${entry.vendors.length} stores.</p>
 <p class="stamp">Prices last verified ${asOf(entry.checkedAt)} IST.${fresh ? "" : " This comparison is due for a refresh and is not offered for indexing until it is."}</p>
 <table>
 <thead><tr><th>Store</th><th>Price</th><th>Buy</th><th>Checked</th></tr></thead>
@@ -66113,7 +67452,7 @@ ${ld}
 </tbody></table>
 <p class="muted">Prices and stock change through the day; the store's own checkout is the price you pay. We do not add a markup or invent a discount.</p>
 <h2>${esc5(entry.product)} price in ${esc5(entry.city)}: what the numbers mean</h2>
-<p>The table lists every seller we could verify for ${esc5(entry.product)} in ${esc5(entry.city)}. The spread between the cheapest and the dearest of them is ${inr3(save)}${save > 0 ? `, about ${Math.round(save / entry.high * 100)}% of the highest price` : ""}. Delivery fees, surge and membership offers are applied at the store's checkout, so the best total can differ from the best sticker price when your basket is small.</p>
+<p>The table lists every seller we could verify for ${esc5(entry.product)} in ${esc5(entry.city)}. The spread between the cheapest and the dearest of them is ${inr4(save)}${save > 0 ? `, about ${Math.round(save / entry.high * 100)}% of the highest price` : ""}. Delivery fees, surge and membership offers are applied at the store's checkout, so the best total can differ from the best sticker price when your basket is small.</p>
 ${faqHtml}
 ${linkList(otherCities, `${esc5(entry.product)} in other cities`)}
 ${linkList(sameCity, `Other price comparisons in ${esc5(entry.city)}`)}
@@ -66124,8 +67463,8 @@ ${linkList(sameCity, `Other price comparisons in ${esc5(entry.city)}`)}
 </body>
 </html>`;
 }
-function renderPriceIndexHtml(entries2, origin2) {
-  const fresh = entries2.filter((e2) => isPriceFresh(e2));
+function renderPriceIndexHtml(entries3, origin2) {
+  const fresh = entries3.filter((e2) => isPriceFresh(e2));
   const byVertical = /* @__PURE__ */ new Map();
   for (const e2 of fresh) {
     const k = e2.vertical || "ecommerce";
@@ -66135,7 +67474,7 @@ function renderPriceIndexHtml(entries2, origin2) {
   const sections = [...byVertical.entries()].sort((a, b) => b[1].length - a[1].length).map(([vertical, list]) => {
     const top = list.slice(0, 40);
     return `<h2>${esc5(vertical)} - ${list.length} verified comparisons</h2>
-<ul class="links">${top.map((e2) => `<li><a href="${esc5(e2.path)}">${esc5(e2.product)} in ${esc5(e2.city)} - ${inr3(e2.low)}</a> <span class="muted">${e2.vendors.length} stores</span></li>`).join("")}</ul>`;
+<ul class="links">${top.map((e2) => `<li><a href="${esc5(e2.path)}">${esc5(e2.product)} in ${esc5(e2.city)} - ${inr4(e2.low)}</a> <span class="muted">${e2.vendors.length} stores</span></li>`).join("")}</ul>`;
   }).join("\n");
   const title = `Product price comparison - ${fresh.length} live comparisons across India`;
   const desc = `Today's verified prices for everyday products and gadgets in ${new Set(fresh.map((e2) => e2.city)).size} Indian cities, compared across the stores that sell them. Cheapest seller first, with the time we checked.`;
@@ -66294,6 +67633,23 @@ var init_movieCities = __esm({
   }
 });
 
+// server/seo/filmIndex.ts
+function rememberFilm(e2) {
+  entries2.set(`${e2.citySlug}|${e2.filmSlug}`, e2);
+}
+function cachedFilmPaths() {
+  return Array.from(entries2.values()).sort((a, b) => a.readAt < b.readAt ? 1 : -1);
+}
+function filmsForCity(citySlug2) {
+  return cachedFilmPaths().filter((e2) => e2.citySlug === citySlug2);
+}
+var entries2;
+var init_filmIndex = __esm({
+  "server/seo/filmIndex.ts"() {
+    entries2 = /* @__PURE__ */ new Map();
+  }
+});
+
 // server/seo/indexPolicy.ts
 var indexPolicy_exports = {};
 __export(indexPolicy_exports, {
@@ -66302,13 +67658,13 @@ __export(indexPolicy_exports, {
   isIndexableCityPage: () => isIndexableCityPage,
   isTemplatedCityPath: () => isTemplatedCityPath
 });
-function isTemplatedCityPath(path21) {
-  const segs = String(path21 || "").split("?")[0].split("/").filter(Boolean);
+function isTemplatedCityPath(path22) {
+  const segs = String(path22 || "").split("?")[0].split("/").filter(Boolean);
   return segs.length === 2 && TEMPLATED_CITY_VERTICALS.has(segs[0]);
 }
-function isIndexableCityPage(path21) {
-  if (!isTemplatedCityPath(path21)) return true;
-  const [vertical, city] = String(path21).split("?")[0].split("/").filter(Boolean);
+function isIndexableCityPage(path22) {
+  if (!isTemplatedCityPath(path22)) return true;
+  const [vertical, city] = String(path22).split("?")[0].split("/").filter(Boolean);
   if (INDEXABLE_METROS.has(city)) return true;
   if (vertical === "movies" && MOVIE_CITY_CONTENT[city]) return true;
   return false;
@@ -66359,20 +67715,20 @@ __export(seo_exports, {
 function titleCase(slug5) {
   return slug5.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
-function resolveNearbyPage(path21) {
-  const parts = String(path21 || "").split("?")[0].split("/").filter(Boolean);
+function resolveNearbyPage(path22) {
+  const parts = String(path22 || "").split("?")[0].split("/").filter(Boolean);
   if (parts[0] !== "nearby") return null;
-  if (parts.length === 1) return { path: path21, category: "all", city: "", areaLabel: null };
+  if (parts.length === 1) return { path: path22, category: "all", city: "", areaLabel: null };
   const category = normalizeNearbyCategory(parts[1]);
   if (category === "all" && parts[1] !== "all") return null;
-  if (parts.length === 2) return { path: path21, category, city: "", areaLabel: null };
+  if (parts.length === 2) return { path: path22, category, city: "", areaLabel: null };
   const citySlug2 = String(parts[2] || "").toLowerCase();
   const city = CITY_SLUGS.get(citySlug2);
   if (!city) return null;
-  if (parts.length === 3) return { path: path21, category, city, areaLabel: null };
+  if (parts.length === 3) return { path: path22, category, city, areaLabel: null };
   const areaLabel = AREA_SLUGS.get(`${citySlug2}/${String(parts[3] || "").toLowerCase()}`);
   if (!areaLabel) return null;
-  return { path: path21, category, city, areaLabel };
+  return { path: path22, category, city, areaLabel };
 }
 function listNearbyPaths() {
   const paths = ["/nearby"];
@@ -66405,20 +67761,20 @@ function card(row) {
 function escapeHtml2(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function isKnownThinNearbyPath(path21) {
-  return thinPaths.has(path21);
+function isKnownThinNearbyPath(path22) {
+  return thinPaths.has(path22);
 }
-function isRichNearbyPath(path21) {
-  return richPaths.has(path21);
+function isRichNearbyPath(path22) {
+  return richPaths.has(path22);
 }
-function recordNearbyVerdict(path21, rowCount, floor = MIN_INDEXABLE_ROWS) {
+function recordNearbyVerdict(path22, rowCount, floor = MIN_INDEXABLE_ROWS) {
   const rich = rowCount >= floor;
   if (rich) {
-    richPaths.add(path21);
-    thinPaths.delete(path21);
+    richPaths.add(path22);
+    thinPaths.delete(path22);
   } else {
-    thinPaths.add(path21);
-    richPaths.delete(path21);
+    thinPaths.add(path22);
+    richPaths.delete(path22);
   }
   return rich;
 }
@@ -66433,13 +67789,13 @@ function startNearbyThinAudit(onDone) {
   let done = 0;
   const worker = async () => {
     while (i < paths.length) {
-      const path21 = paths[i];
+      const path22 = paths[i];
       i += 1;
-      const page = resolveNearbyPage(path21);
+      const page = resolveNearbyPage(path22);
       if (!page) continue;
       try {
         const ans = await nearbyAnswer({ city: page.areaLabel || page.city, category: page.category, limit: 24, preferFull: true, noPhotos: true });
-        recordNearbyVerdict(path21, ans?.results?.length || 0);
+        recordNearbyVerdict(path22, ans?.results?.length || 0);
         done += 1;
         if (done % 20 === 0) {
           try {
@@ -66786,8 +68142,8 @@ function listSeoPaths(includeThin = false) {
   const unique = [...new Set(paths)];
   return includeThin ? unique : unique.filter(isIndexableCityPage);
 }
-function resolveAppRoute(path21) {
-  const seg = path21.replace(/\/+$/, "").split("/").filter(Boolean);
+function resolveAppRoute(path22) {
+  const seg = path22.replace(/\/+$/, "").split("/").filter(Boolean);
   if (seg.length === 0) return null;
   const head3 = seg[0];
   const tail = seg[1];
@@ -66840,8 +68196,8 @@ function resolveAppRoute(path21) {
   }
   return { vertical: vid };
 }
-function resolveSeoPage(path21) {
-  let clean4 = path21.split("?")[0].replace(/\/+$/, "") || "/";
+function resolveSeoPage(path22) {
+  let clean4 = path22.split("?")[0].replace(/\/+$/, "") || "/";
   if (clean4 === BRAND_PAGE_PATH) return brandPage();
   const ALIAS = {
     movie: "movies",
@@ -67120,7 +68476,10 @@ function resolveSeoPage(path21) {
         // sites' strongest existing pages.
         ...stateForCity(c) ? [{ label: `Best ${vmeta.label.toLowerCase()} in ${stateForCity(c).name}`, href: `/best/${head3}/${stateForCity(c).slug}` }] : [],
         { label: `Best ${vmeta.label.toLowerCase()} in India`, href: `/best/${head3}` },
-        ...head3 === "hotels" ? [{ label: `${c} flights search`, href: "/flights" }] : []
+        ...head3 === "hotels" ? [{ label: `${c} flights search`, href: "/flights" }] : [],
+        // OWNER 2 Dec: films we have really priced in this city get their own page; linking them from the city page
+        // is what lets a crawler find them without a sitemap entry (and gives the city page fresh, unique links).
+        ...head3 === "movies" ? filmsForCity(tail).slice(0, 8).map((f) => ({ label: `${f.film} ticket price`, href: f.path })) : []
       ]
     };
   }
@@ -67196,6 +68555,7 @@ var init_data = __esm({
     init_cityCorpus();
     init_pricePages();
     init_movieCities();
+    init_filmIndex();
     init_seo();
     init_brandPage();
     init_indexPolicy();
@@ -67757,14 +69117,14 @@ var init_staticPages = __esm({
   .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 22px; margin: 14px 0; }
   footer { border-top: 1px solid #e2e8f0; margin-top: 30px; padding-top: 16px; color: #64748b; font-size: 13px; }
 `;
-    shell = (title, description, path21, body) => `<!doctype html>
+    shell = (title, description, path22, body) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${title}</title>
 <meta name="description" content="${description}" />
-<link rel="canonical" href="${SEO_HOST}${path21}" />
+<link rel="canonical" href="${SEO_HOST}${path22}" />
 <meta name="robots" content="index, follow" />
 <meta property="og:title" content="${title}" />
 <meta property="og:description" content="${description}" />
@@ -67813,6 +69173,34 @@ function robotsText() {
     // OWNER 10 Nov: "saare ai v humere site k bata paye" - name the crawlers instead of trusting a wildcard,
     // so every major assistant has an explicit allowance to read the site for answers (ai-input=yes) while
     // training stays declined by the Content-Signal below.
+    // OWNER 2 Dec ("why visitor is more in united nation"): these SEO audit crawlers run from US data centres,
+    // fetch thousands of pages and never send a shopper. They were most of the "United States" traffic while
+    // contributing nothing to rankings (Google and Bing do not use their index). Disallowed explicitly, and the
+    // real search engines plus the AI crawlers above stay allowed.
+    "User-agent: SemrushBot",
+    "Disallow: /",
+    "",
+    "User-agent: AhrefsBot",
+    "Disallow: /",
+    "",
+    "User-agent: MJ12bot",
+    "Disallow: /",
+    "",
+    "User-agent: DotBot",
+    "Disallow: /",
+    "",
+    "User-agent: DataForSeoBot",
+    "Disallow: /",
+    "",
+    "User-agent: BLEXBot",
+    "Disallow: /",
+    "",
+    "User-agent: Screaming Frog SEO Spider",
+    "Disallow: /",
+    "",
+    "User-agent: serpstatbot",
+    "Disallow: /",
+    "",
     "User-agent: GPTBot",
     "Allow: /",
     "",
@@ -67892,18 +69280,18 @@ async function productSitemapPaths(limit = 200) {
 }
 function readWarmFile() {
   try {
-    const fs21 = require("node:fs");
-    if (fs21.existsSync(WARM_FILE)) return fs21.readFileSync(WARM_FILE, "utf8");
+    const fs22 = require("node:fs");
+    if (fs22.existsSync(WARM_FILE)) return fs22.readFileSync(WARM_FILE, "utf8");
   } catch {
   }
   return null;
 }
 function writeWarmFile(xml) {
   try {
-    const fs21 = require("node:fs");
-    const path21 = require("node:path");
-    fs21.mkdirSync(path21.dirname(WARM_FILE), { recursive: true });
-    fs21.writeFileSync(WARM_FILE, xml);
+    const fs22 = require("node:fs");
+    const path22 = require("node:path");
+    fs22.mkdirSync(path22.dirname(WARM_FILE), { recursive: true });
+    fs22.writeFileSync(WARM_FILE, xml);
   } catch {
   }
 }
@@ -67923,7 +69311,8 @@ function buildDocuments(paths) {
 }
 async function buildWarm() {
   const extras = await productSitemapPaths().catch(() => []);
-  const docs = buildDocuments([...listSeoPaths(), ...extras]);
+  const filmPaths = cachedFilmPaths().map((f) => f.path);
+  const docs = buildDocuments([...listSeoPaths(), ...extras, ...filmPaths]);
   warm = { xml: docs.index, at: Date.now(), buckets: docs.buckets, counts: docs.counts };
   writeWarmFile(docs.index);
   return docs.index;
@@ -67971,14 +69360,14 @@ function warmSitemapSoon() {
     warming = null;
   });
 }
-function churnsDaily(path21) {
-  if (path21 === "/" || !path21.startsWith("/")) return true;
-  if (/^\/(best|answers|guides|product|about|privacy|terms|contact)\b/.test(path21)) return false;
-  return path21.split("/").filter(Boolean).length > 1;
+function churnsDaily(path22) {
+  if (path22 === "/" || !path22.startsWith("/")) return true;
+  if (/^\/(best|answers|guides|product|about|privacy|terms|contact)\b/.test(path22)) return false;
+  return path22.split("/").filter(Boolean).length > 1;
 }
-function sitemapPriority(path21) {
-  if (path21 === "/") return "1.0";
-  const segs = path21.split("/").filter(Boolean);
+function sitemapPriority(path22) {
+  if (path22 === "/") return "1.0";
+  const segs = path22.split("/").filter(Boolean);
   if (segs.length === 1) return "0.9";
   if (segs[0] === "best" && segs.length === 2) return "0.8";
   if (segs[0] === "guides") return "0.8";
@@ -67990,8 +69379,8 @@ function sitemapPriority(path21) {
   }
   return "0.7";
 }
-function sitemapBucketOf(path21) {
-  const segs = path21.split("/").filter(Boolean);
+function sitemapBucketOf(path22) {
+  const segs = path22.split("/").filter(Boolean);
   if (segs[0] === "product") return "products";
   if (CITY_VERTICALS.includes(segs[0]) && segs.length === 2) return "cities";
   return "core";
@@ -68018,9 +69407,9 @@ ${body}
 </urlset>
 `;
 }
-function sitemapIndexXml(buckets3, today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
+function sitemapIndexXml(buckets4, today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
   const order = ["core", "cities", "products"];
-  const body = order.filter((b) => (buckets3[b] || 0) > 0).map((b) => [
+  const body = order.filter((b) => (buckets4[b] || 0) > 0).map((b) => [
     "  <sitemap>",
     `    <loc>${SEO_HOST}/sitemap-${b}.xml</loc>`,
     `    <lastmod>${b === "core" ? RELEASE_DATE : today2}</lastmod>`,
@@ -68065,6 +69454,7 @@ var productPathCache, WARM_FILE, WARM_TTL_MS, warm, warming, RELEASE_DATE, CITY_
 var init_sitemap = __esm({
   "server/seo/sitemap.ts"() {
     init_data();
+    init_filmIndex();
     init_staticPages();
     productPathCache = null;
     WARM_FILE = "data/sitemap-cache.xml";
@@ -68340,8 +69730,8 @@ __export(agentReady_exports, {
   registerAgentFileRoutes: () => registerAgentFileRoutes,
   serverCard: () => serverCard
 });
-function isSecretPortalPath(path21) {
-  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
+function isSecretPortalPath(path22) {
+  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
   return SECRET_PORTAL_PATHS.has(clean4);
 }
 function knownPaths() {
@@ -68354,16 +69744,16 @@ function knownPaths() {
   knownCache = { set, at: Date.now() };
   return set;
 }
-function isKnownPath(path21) {
-  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+function isKnownPath(path22) {
+  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
   if (clean4 === "/") return true;
   if (clean4 === "/llms.txt" || clean4 === "/llms-full.txt" || clean4 === "/mcp") return true;
   if (clean4.startsWith("/.well-known/")) return true;
   if (knownPaths().has(clean4)) return true;
   return APP_PREFIXES.some((p) => clean4.startsWith(p));
 }
-function origin(path21) {
-  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "");
+function origin(path22) {
+  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "");
   return `${SEO_HOST}${clean4 || "/"}`;
 }
 function keyPages() {
@@ -68442,8 +69832,8 @@ function llmsFullText() {
   lines.push("");
   return lines.join("\n");
 }
-function markdownForPath(path21) {
-  const clean4 = String(path21 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+function markdownForPath(path22) {
+  const clean4 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
   const page = resolveSeoPage(clean4);
   const title = page?.title || (clean4 === "/" ? `${BRAND} \u2014 one second price comparison` : clean4);
   const description = page?.description || SUMMARY;
@@ -68514,8 +69904,8 @@ function serverCard() {
     documentation: `${SEO_HOST}/llms.txt`
   };
 }
-function notFoundHtml(path21) {
-  const safe = String(path21 || "/").replace(/[<>&"]/g, "");
+function notFoundHtml(path22) {
+  const safe = String(path22 || "/").replace(/[<>&"]/g, "");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -69158,8 +70548,8 @@ function hubPage() {
     ]
   };
 }
-function resolveAnswerPage(path21) {
-  const clean4 = ("/" + String(path21 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
+function resolveAnswerPage(path22) {
+  const clean4 = ("/" + String(path22 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
   if (clean4 === "/answers" || clean4 === "/best") return hubPage();
   const m = /^\/best\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(clean4);
   if (!m) return null;
@@ -69370,8 +70760,8 @@ __export(liveSnapshot_exports, {
   snapshotForPath: () => snapshotForPath,
   snapshotJsonLd: () => snapshotJsonLd
 });
-function pagePlacement(path21) {
-  const clean4 = (path21 || "/").replace(/\/+$/, "");
+function pagePlacement(path22) {
+  const clean4 = (path22 || "/").replace(/\/+$/, "");
   if (clean4 === "" || clean4 === "/") return {};
   if (/^\/(product|best|guides|answers)\b/.test(clean4)) return {};
   const segs = clean4.split("/").filter(Boolean);
@@ -69404,12 +70794,12 @@ function pickCityDiverseRows(groups, max = MAX_ROWS) {
   }
   return out;
 }
-function placementTokens(path21) {
-  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(path21.replace(/\/+$/, ""));
+function placementTokens(path22) {
+  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(path22.replace(/\/+$/, ""));
   if (prod) {
     return prod[1].split("-").filter((t) => t.length > 1 && !/^(the|and|for|with)$/.test(t));
   }
-  const route2 = resolveAppRoute(path21);
+  const route2 = resolveAppRoute(path22);
   const hint = `${route2?.query || ""}`.replace(/\([^)]*\)/g, " ").toLowerCase();
   return hint.replace(/[^a-z0-9]+/g, " ").split(" ").filter((t) => t.length > 2 && !/^\d+$/.test(t));
 }
@@ -69421,9 +70811,9 @@ function productMatches(slug5, title) {
   const hit = want.filter((t) => have.has(t) || [...have].some((h) => h.startsWith(t) || t.startsWith(h))).length;
   return hit / want.length >= 0.8;
 }
-function selectSnapshotRows(candidates, path21, max = MAX_ROWS, bySlug = false) {
+function selectSnapshotRows(candidates, path22, max = MAX_ROWS, bySlug = false) {
   if (bySlug) {
-    const slug5 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path21.replace(/\/+$/, ""))?.[1] || "";
+    const slug5 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path22.replace(/\/+$/, ""))?.[1] || "";
     const pool3 = candidates.filter((r) => productMatches(slug5, r.title));
     const seen0 = /* @__PURE__ */ new Set();
     const out0 = [];
@@ -69436,7 +70826,7 @@ function selectSnapshotRows(candidates, path21, max = MAX_ROWS, bySlug = false) 
     }
     return out0;
   }
-  const tokens3 = placementTokens(path21);
+  const tokens3 = placementTokens(path22);
   const relevant = tokens3.length ? candidates.filter((r) => {
     const t = ` ${r.title.toLowerCase()} ${String(r.seller || "").toLowerCase()} `;
     return tokens3.every((tok) => t.includes(tok));
@@ -69460,7 +70850,7 @@ function renderSnapshotHtml(snapshot, heading) {
   const items = snapshot.rows.map((r) => `
     <li style="display:flex;gap:10px;align-items:baseline;justify-content:space-between;border-bottom:1px solid #eef2f7;padding:7px 0">
       <span style="min-width:0;font-size:13.5px;color:#111827">${esc8(r.title)}</span>
-      <span style="white-space:nowrap;font-size:13.5px;font-weight:800;color:#111827">${esc8(inr4(r.price))}</span>
+      <span style="white-space:nowrap;font-size:13.5px;font-weight:800;color:#111827">${esc8(inr5(r.price))}</span>
       <span style="white-space:nowrap;font-size:12px;color:#6b7280">${esc8(r.seller)}</span>
     </li>`).join("");
   return [
@@ -69471,9 +70861,9 @@ function renderSnapshotHtml(snapshot, heading) {
     `</section>`
   ].join("");
 }
-function snapshotJsonLd(snapshot, path21) {
+function snapshotJsonLd(snapshot, path22) {
   if (!snapshot || !snapshot.rows.length) return null;
-  const page = resolveSeoPage(path21);
+  const page = resolveSeoPage(path22);
   return JSON.stringify({
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -69495,8 +70885,8 @@ function snapshotJsonLd(snapshot, path21) {
     }))
   });
 }
-function isStateAnswerPath(path21) {
-  return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path21 || "").replace(/\/+$/, ""));
+function isStateAnswerPath(path22) {
+  return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path22 || "").replace(/\/+$/, ""));
 }
 function rememberSnapshot(key, entry) {
   cache14.set(key, entry);
@@ -69515,19 +70905,19 @@ function within(p, ms) {
     })
   ]);
 }
-async function snapshotForPath(path21) {
-  const key0 = (path21 || "/").replace(/\/+$/, "") || "/";
+async function snapshotForPath(path22) {
+  const key0 = (path22 || "/").replace(/\/+$/, "") || "/";
   const running3 = inFlight2.get(key0);
   if (running3) return running3;
-  const build2 = buildSnapshotForPath(path21).finally(() => inFlight2.delete(key0));
+  const build2 = buildSnapshotForPath(path22).finally(() => inFlight2.delete(key0));
   inFlight2.set(key0, build2);
   return build2;
 }
-async function buildSnapshotForPath(path21) {
-  const stateAnswer = isStateAnswerPath(path21);
-  const page = stateAnswer ? null : resolveSeoPage(path21);
+async function buildSnapshotForPath(path22) {
+  const stateAnswer = isStateAnswerPath(path22);
+  const page = stateAnswer ? null : resolveSeoPage(path22);
   if (!page && !stateAnswer) return null;
-  const key = (path21 || "/").replace(/\/+$/, "") || "/";
+  const key = (path22 || "/").replace(/\/+$/, "") || "/";
   const hit = cache14.get(key);
   if (hit && Date.now() - hit.at < (hit.ttl ?? SNAPSHOT_TTL_MS)) return hit.snap;
   let snap = null;
@@ -69570,7 +70960,7 @@ async function buildSnapshotForPath(path21) {
     return snap;
   }
   try {
-    const route2 = resolveAppRoute(path21);
+    const route2 = resolveAppRoute(path22);
     const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(key);
     const verticals = prod ? ["ecommerce", "grocery"] : route2?.vertical ? [route2.vertical] : [];
     if (verticals.length) {
@@ -69615,7 +71005,7 @@ async function buildSnapshotForPath(path21) {
 function clearSnapshotCache() {
   cache14.clear();
 }
-var SNAPSHOT_TTL_MS, MAX_ROWS, cache14, SNAPSHOT_CACHE_MAX, esc8, inr4, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
+var SNAPSHOT_TTL_MS, MAX_ROWS, cache14, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
 var init_liveSnapshot = __esm({
   "server/seo/liveSnapshot.ts"() {
     init_data();
@@ -69624,7 +71014,7 @@ var init_liveSnapshot = __esm({
     cache14 = /* @__PURE__ */ new Map();
     SNAPSHOT_CACHE_MAX = Number(process.env.T1S_SNAPSHOT_CACHE_MAX || 400);
     esc8 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-    inr4 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
+    inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
     slugOf3 = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/g, "");
     SNAPSHOT_BUILD_BUDGET_MS = Number(process.env.T1S_SNAPSHOT_BUDGET_MS || 4e3);
     SNAPSHOT_QUERY_TIMEOUT_MS = Number(process.env.T1S_SNAPSHOT_QUERY_MS || 1200);
@@ -69649,7 +71039,7 @@ function blocksHtml2(g) {
 function faqJsonLd(g) {
   const qa = g.blocks.filter((b) => b.t === "h2" && b.x.includes("?"));
   if (!qa.length) return "";
-  const entries2 = qa.map((q3) => {
+  const entries3 = qa.map((q3) => {
     const src2 = g.blocks[g.blocks.indexOf(q3) + 1];
     const answer = src2 ? src2.t === "p" ? src2.x : src2.t === "ul" ? src2.items.join(" ") : g.description : g.description;
     return {
@@ -69661,7 +71051,7 @@ function faqJsonLd(g) {
   return `<script type="application/ld+json">${JSON.stringify({
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    mainEntity: entries2
+    mainEntity: entries3
   })}</script>
 `;
 }
@@ -69784,14 +71174,285 @@ ${extra}</head>`;
   }
 });
 
+// server/seo/filmPages.ts
+var filmPages_exports = {};
+__export(filmPages_exports, {
+  FILM_CITY_SLUGS: () => FILM_CITY_SLUGS,
+  cachedFilmPaths: () => cachedFilmPaths,
+  filmSlugOf: () => filmSlugOf,
+  renderFilmPage: () => renderFilmPage
+});
+function filmSlugOf(title) {
+  return String(title || "").toLowerCase().replace(/\s+by\s+[a-z0-9&'. -]{2,40}$/, " ").replace(/\([^)]*\)/g, " ").replace(/\b(2d|3d|imax|4dx|atmos|dolby|ice|epiq|4k)\b/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+}
+function priceOf3(o) {
+  const p = o && o.prices || {};
+  return Number(p.effectivePrice ?? p.mandatoryTotal ?? p.finalPayablePrice ?? p.price ?? 0) || 0;
+}
+function showsOf(o) {
+  const raw = o && o.attributes && o.attributes.showtimes || [];
+  const out = [];
+  for (const s of Array.isArray(raw) ? raw : []) {
+    const time = String(s?.time || "").trim();
+    if (!time) continue;
+    const areas = (Array.isArray(s?.areas) ? s.areas : []).map((a) => ({ label: String(a?.label || "").trim(), price: Number(a?.price) || 0 })).filter((a) => a.label && a.price > 0).sort((a, b) => a.price - b.price).slice(0, 4);
+    out.push({ time, theatre: String(s?.theatre || "").trim(), areas });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+async function fetchFilm(citySlug2, filmSlug) {
+  const city = titleCase3(citySlug2.replace(/-/g, " "));
+  const filmQuery = titleCase3(filmSlug.replace(/-/g, " "));
+  let res;
+  try {
+    res = await runSearchPolled({ query: filmQuery, vertical: "movies", city }, 2e4);
+  } catch {
+    return null;
+  }
+  const rows = [];
+  for (const o of res?.results || []) {
+    const price2 = priceOf3(o);
+    if (!(price2 > 0) || !o?.seller) continue;
+    const slug5 = filmSlugOf(String(o.title || ""));
+    if (slug5 && slug5 !== filmSlug && !slug5.startsWith(filmSlug) && !filmSlug.startsWith(slug5)) continue;
+    rows.push({
+      seller: String(o.seller),
+      price: price2,
+      url: o.sellerUrl ? String(o.sellerUrl) : null,
+      title: String(o.title || filmQuery),
+      language: String(o.attributes?.language || ""),
+      shows: showsOf(o)
+    });
+  }
+  if (!rows.length) return null;
+  const bySeller = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const cur = bySeller.get(r.seller);
+    if (!cur || r.price < cur.price) bySeller.set(r.seller, r);
+  }
+  const sellers = Array.from(bySeller.values()).sort((a, b) => a.price - b.price);
+  return {
+    city,
+    citySlug: citySlug2,
+    film: sellers[0].title || filmQuery,
+    filmSlug,
+    rows: sellers,
+    cheapest: sellers[0] || null,
+    dearest: sellers[sellers.length - 1].price,
+    readAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function html(d) {
+  const path22 = `/movies/${d.citySlug}/${d.filmSlug}`;
+  const canonical = `${ORIGIN2}${path22}`;
+  const cheapest2 = d.cheapest;
+  const sellerNames = d.rows.map((r) => r.seller);
+  const showBlocks = d.rows.filter((r) => r.shows.length).map((r) => `
+      <section class="card">
+        <h3>${esc10(r.seller)} <span class="price">${rupees5(r.price)}</span></h3>
+        <ul class="shows">
+          ${r.shows.map((s) => `<li><strong>${esc10(s.time)}</strong>${s.theatre ? ` \xB7 ${esc10(s.theatre)}` : ""}${s.areas.length ? ` \xB7 ${s.areas.map((a) => `${esc10(a.label)} ${rupees5(a.price)}`).join(" / ")}` : ""}</li>`).join("")}
+        </ul>
+        ${r.url ? `<a class="cta" href="${esc10(r.url)}" rel="nofollow sponsored noopener">Book on ${esc10(r.seller)}</a>` : ""}
+      </section>`).join("");
+  const allSame = d.dearest === cheapest2.price;
+  const faqs = [
+    {
+      q: `Where is ${d.film} cheapest in ${d.city} right now?`,
+      a: `${cheapest2.seller} shows the lowest price we can read for ${d.film} in ${d.city}: ${rupees5(cheapest2.price)}. ` + (d.rows.length === 1 ? "No other platform returned a live price for this film in this city at the time of this reading." : allSame ? `Every platform we compared (${sellerNames.join(", ")}) lists it at the same price right now.` : `The other platform we compared, ${sellerNames.slice(1).join(", ")}, is priced up to ${rupees5(d.dearest)} for the same film.`)
+    },
+    {
+      q: `How much are ${d.film} ticket prices in ${d.city}?`,
+      a: (allSame ? `Every platform we read lists ${d.film} at ${rupees5(cheapest2.price)} in ${d.city} right now. ` : `The prices we read range from ${rupees5(cheapest2.price)} to ${rupees5(d.dearest)} depending on the platform, the cinema and the seat class. `) + `Seat classes are priced separately inside the same hall, so compare the exact class you want, not the cinema's "from" price.`
+    },
+    {
+      q: `Which seat classes are available for ${d.film} in ${d.city}?`,
+      a: (() => {
+        const labels = /* @__PURE__ */ new Set();
+        for (const r of d.rows) for (const s of r.shows) for (const a of s.areas) labels.add(a.label);
+        return labels.size ? `The showtimes we read list these classes: ${Array.from(labels).join(", ")}. Each class carries its own price in the same show.` : "The platforms we read did not publish per-class prices for this film right now; the seat map on the booking page is the final word.";
+      })()
+    },
+    {
+      q: `When was this price read?`,
+      a: `All prices on this page were read live on ${new Date(d.readAt).toUTCString()}. Ticket prices change through the day, so the booking platform's checkout is always the final price.`
+    }
+  ];
+  const ld = [
+    {
+      "@context": "https://schema.org",
+      "@type": "Movie",
+      name: d.film,
+      inLanguage: "en-IN",
+      url: canonical,
+      ...d.rows.some((r) => r.language) ? { inLanguage: d.rows.find((r) => r.language).language } : {},
+      aggregateOffer: {
+        "@type": "AggregateOffer",
+        priceCurrency: "INR",
+        lowPrice: cheapest2.price,
+        highPrice: d.dearest,
+        offerCount: d.rows.length,
+        availability: "https://schema.org/InStock"
+      }
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: `${ORIGIN2}/` },
+        { "@type": "ListItem", position: 2, name: "Movies", item: `${ORIGIN2}/movies` },
+        { "@type": "ListItem", position: 3, name: d.city, item: `${ORIGIN2}/movies/${d.citySlug}` },
+        { "@type": "ListItem", position: 4, name: d.film, item: canonical }
+      ]
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: faqs.map((f) => ({
+        "@type": "Question",
+        name: f.q,
+        acceptedAnswer: { "@type": "Answer", text: f.a }
+      }))
+    }
+  ];
+  const title = `${d.film} Ticket Price in ${d.city} \u2014 ${rupees5(cheapest2.price)} on ${cheapest2.seller} | Try1Second`;
+  const description = `${d.film} ticket prices in ${d.city} compared live across ${sellerNames.join(", ")}. Cheapest right now ${rupees5(cheapest2.price)} on ${cheapest2.seller}, showtimes and seat classes included.`;
+  return `<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${esc10(title)}</title>
+<meta name="description" content="${esc10(description)}" />
+<link rel="canonical" href="${esc10(canonical)}" />
+<meta name="robots" content="index,follow,max-image-preview:large" />
+<meta property="og:type" content="video.movie" />
+<meta property="og:title" content="${esc10(title)}" />
+<meta property="og:description" content="${esc10(description)}" />
+<meta property="og:url" content="${esc10(canonical)}" />
+<meta property="og:locale" content="en_IN" />
+<meta name="twitter:card" content="summary_large_image" />
+${ld.map((b) => `<script type="application/ld+json">${JSON.stringify(b)}</script>`).join("\n")}
+<style>
+:root{--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#ea580c;--green:#047857;--bg:#f8fafc}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);background:var(--bg);line-height:1.55}
+header{display:flex;align-items:center;gap:12px;padding:14px 18px;background:#fff;border-bottom:1px solid var(--line)}
+.brand{font-weight:900;color:var(--ink);text-decoration:none}
+.brand span{color:var(--brand)}
+nav{margin-left:auto;display:flex;gap:14px;font-size:14px}
+nav a{color:var(--muted);text-decoration:none}
+main{max-width:820px;margin:0 auto;padding:22px 16px 40px}
+h1{font-size:26px;line-height:1.25;margin:6px 0 8px}
+h2{font-size:19px;margin:26px 0 10px}
+h3{font-size:15px;margin:0 0 8px;display:flex;justify-content:space-between;gap:10px}
+.lead{color:var(--muted);margin:0 0 14px}
+.hero{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.hero .big{font-size:30px;font-weight:900;color:var(--green)}
+.hero .who{font-size:13px;color:var(--muted)}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.price{color:var(--green);font-weight:900}
+.shows{margin:6px 0 0;padding-left:18px;font-size:13.5px;color:#334155}
+.shows li{margin:3px 0}
+.cta{display:inline-block;margin-top:10px;background:var(--brand);color:#fff;text-decoration:none;font-weight:800;font-size:13px;padding:8px 12px;border-radius:9px}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line)}
+th{background:#f1f5f9;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+details{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}
+summary{font-weight:700;cursor:pointer}
+.stamp{font-size:12.5px;color:var(--muted);margin-top:18px}
+footer{max-width:820px;margin:0 auto;padding:0 16px 40px;color:var(--muted);font-size:13px}
+footer a{color:var(--muted);margin-right:10px}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">Try1<span>Second</span></a>
+  <nav><a href="/movies">Movies</a><a href="/movies/${esc10(d.citySlug)}">${esc10(d.city)} cinemas</a><a href="/guides">Guides</a></nav>
+</header>
+<main>
+  <p class="lead">Live price comparison \xB7 ${esc10(d.city)}</p>
+  <h1>${esc10(d.film)} ticket price in ${esc10(d.city)}</h1>
+  <div class="hero">
+    <div class="big">${rupees5(cheapest2.price)}</div>
+    <div class="who">cheapest ticket we can read right now \xB7 ${esc10(cheapest2.seller)}${d.rows.length > 1 ? ` \xB7 ${d.rows.length} platforms compared` : ""}</div>
+  </div>
+  <p class="lead">We ask every booking platform that sells ${esc10(d.film)} in ${esc10(d.city)} at the same moment and list what each one charges. ${esc10(d.film)} is listed at ${rupees5(cheapest2.price)} on ${esc10(cheapest2.seller)}${d.rows.length > 1 ? d.dearest === cheapest2.price ? `, the same price on every platform we compared` : `, against ${rupees5(d.dearest)} on ${esc10(d.rows[d.rows.length - 1].seller)}` : ""}.</p>
+
+  <h2>Platform prices for ${esc10(d.film)} in ${esc10(d.city)}</h2>
+  <table>
+    <thead><tr><th>Platform</th><th>Price</th><th>Book</th></tr></thead>
+    <tbody>
+      ${d.rows.map((r) => `<tr><td>${esc10(r.seller)}</td><td><strong>${rupees5(r.price)}</strong></td><td>${r.url ? `<a href="${esc10(r.url)}" rel="nofollow sponsored noopener">Open</a>` : "\u2014"}</td></tr>`).join("")}
+    </tbody>
+  </table>
+
+  ${showBlocks ? `<h2>Showtimes and seat classes we read</h2>${showBlocks}` : ""}
+
+  <h2>Questions about ${esc10(d.film)} tickets in ${esc10(d.city)}</h2>
+  ${faqs.map((f) => `<details><summary>${esc10(f.q)}</summary><p>${esc10(f.a)}</p></details>`).join("")}
+
+  <p class="stamp">Prices read live on ${esc10(new Date(d.readAt).toUTCString())}. Ticket prices move through the day and the
+  booking platform's checkout is always the final price. Try1Second compares; the sale belongs to the platform you choose.</p>
+
+  <p><a class="cta" href="/movies/${esc10(d.citySlug)}">All films in ${esc10(d.city)}</a></p>
+</main>
+<footer>
+  <p><a href="/">Compare prices</a><a href="/movies">Movies</a><a href="/guides">Guides</a><a href="/about">About</a><a href="/contact">Contact</a></p>
+</footer>
+</body>
+</html>`;
+}
+async function renderFilmPage(citySlugRaw, filmSlugRaw) {
+  const citySlug2 = String(citySlugRaw || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+  const filmSlug = filmSlugOf(String(filmSlugRaw || "").replace(/-/g, " "));
+  if (!citySlug2 || !filmSlug) return null;
+  if (!/^[a-z][a-z-]{2,}$/.test(citySlug2)) return null;
+  const key = `${citySlug2}|${filmSlug}`;
+  const hit = cache15.get(key);
+  if (hit && Date.now() - hit.at < TTL_MS4) return hit.html;
+  const data = await fetchFilm(citySlug2, filmSlug);
+  const out = data ? html(data) : null;
+  cache15.set(key, { at: Date.now(), data, html: out });
+  if (data && out && data.cheapest) {
+    rememberFilm({
+      path: `/movies/${data.citySlug}/${data.filmSlug}`,
+      citySlug: data.citySlug,
+      filmSlug: data.filmSlug,
+      film: data.film,
+      readAt: data.readAt,
+      cheapest: data.cheapest.price,
+      seller: data.cheapest.seller
+    });
+  }
+  return out;
+}
+var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache15, esc10, rupees5;
+var init_filmPages = __esm({
+  "server/seo/filmPages.ts"() {
+    init_searchOrchestrator();
+    init_movieCities();
+    init_filmIndex();
+    ORIGIN2 = "https://www.try1second.com";
+    TTL_MS4 = 10 * 6e4;
+    FILM_CITY_SLUGS = Object.keys(MOVIE_CITY_CONTENT);
+    titleCase3 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    cache15 = /* @__PURE__ */ new Map();
+    esc10 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    rupees5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
+  }
+});
+
 // server/seo/render.ts
 var render_exports = {};
 __export(render_exports, {
   enhanceHtml: () => enhanceHtml,
   listSeoPaths: () => listSeoPaths
 });
-function jsonLd2(path21) {
-  const page = resolveSeoPage(path21);
+function jsonLd2(path22) {
+  const page = resolveSeoPage(path22);
   const blocks = [];
   const org = {
     "@context": "https://schema.org",
@@ -69830,7 +71491,7 @@ function jsonLd2(path21) {
     description: "Independent metasearch engine comparing live prices across flights, hotels, bus, shopping, grocery, food, movies, loans, insurance, cabs, cards and banking in India."
   };
   blocks.push(JSON.stringify(org));
-  if (path21 === "/") {
+  if (path22 === "/") {
     blocks.push(JSON.stringify({
       "@context": "https://schema.org",
       "@type": "WebSite",
@@ -69890,7 +71551,7 @@ function prerenderLoader(page) {
       </div>`).join("");
   return `<div data-t1s-prerender="loader" style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#f9f9fb;min-height:100vh">
     <div style="max-width:720px;margin:0 auto;padding:28px 16px 8px">
-      <h2 style="font-size:19px;line-height:1.3;margin:0 0 12px;color:#0f172a">${esc10(page.h1)}</h2>
+      <h2 style="font-size:19px;line-height:1.3;margin:0 0 12px;color:#0f172a">${esc11(page.h1)}</h2>
       <div style="display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 12px;font-size:12.5px;color:#374151;margin-bottom:10px">
         <span style="width:8px;height:8px;border-radius:999px;background:#10b981;display:inline-block"></span>
         <span>Checking live prices&hellip;</span>
@@ -69906,20 +71567,20 @@ function prerenderLoader(page) {
     </div>
   </div>`;
 }
-function prerenderBody(path21) {
-  const page = resolveSeoPage(path21);
+function prerenderBody(path22) {
+  const page = resolveSeoPage(path22);
   if (!page) return "";
   const faqHtml = page.faqs.map((f) => `
-    <dt>${esc10(f.q)}</dt><dd>${esc10(f.a)}</dd>`).join("");
-  const links = page.links.slice(0, 10).map((l) => `<a href="${esc10(l.href)}">${esc10(l.label)}</a>`).join("");
+    <dt>${esc11(f.q)}</dt><dd>${esc11(f.a)}</dd>`).join("");
+  const links = page.links.slice(0, 10).map((l) => `<a href="${esc11(l.href)}">${esc11(l.label)}</a>`).join("");
   return [
     prerenderLoader(page),
     `<section style="font-family:system-ui,sans-serif;max-width:720px;margin:0 auto;padding:24px 16px 40px">`,
     `<nav aria-label="Breadcrumb" style="font-size:12px;color:#6b7280;margin-bottom:8px">`,
-    page.breadcrumbs.map((b, i) => (i ? " &rsaquo; " : "") + (i === page.breadcrumbs.length - 1 ? esc10(b.name) : `<a href="${esc10(b.path)}" style="color:#6b7280">${esc10(b.name)}</a>`)).join(""),
+    page.breadcrumbs.map((b, i) => (i ? " &rsaquo; " : "") + (i === page.breadcrumbs.length - 1 ? esc11(b.name) : `<a href="${esc11(b.path)}" style="color:#6b7280">${esc11(b.name)}</a>`)).join(""),
     `</nav>`,
-    `<h1 style="font-size:26px;line-height:1.2;margin:0 0 12px">${esc10(page.h1)}</h1>`,
-    ...page.intro.map((p) => `<p style="font-size:14.5px;line-height:1.65;color:#374151;margin:0 0 12px">${esc10(p)}</p>`),
+    `<h1 style="font-size:26px;line-height:1.2;margin:0 0 12px">${esc11(page.h1)}</h1>`,
+    ...page.intro.map((p) => `<p style="font-size:14.5px;line-height:1.65;color:#374151;margin:0 0 12px">${esc11(p)}</p>`),
     `<h2 style="font-size:15px;margin:20px 0 8px">Frequently asked questions</h2>`,
     `<dl style="font-size:13.5px;line-height:1.6;color:#374151">${faqHtml}</dl>`,
     links ? `<h2 style="font-size:15px;margin:20px 0 8px">Popular comparisons</h2><p style="font-size:13px;line-height:2">${links}</p>` : "",
@@ -69927,32 +71588,32 @@ function prerenderBody(path21) {
     `</section>`
   ].join("");
 }
-function enhanceHtml(html, path21) {
-  const page = resolveSeoPage(path21);
-  const isNoindex = /^\/(admin|merchant|api)/.test(path21);
-  const thinCity = !isNoindex && !isIndexableCityPage(path21.split("?")[0].replace(/\/+$/, "") || "/");
+function enhanceHtml(html2, path22) {
+  const page = resolveSeoPage(path22);
+  const isNoindex = /^\/(admin|merchant|api)/.test(path22);
+  const thinCity = !isNoindex && !isIndexableCityPage(path22.split("?")[0].replace(/\/+$/, "") || "/");
   const title = page ? page.title : DEFAULT_TITLE;
   const desc = page ? page.description : DEFAULT_DESC;
-  const canonical = `${SEO_HOST}${(path21 || "/").split("?")[0].replace(/\/+$/, "") || "/"}`;
-  let out = html;
-  out = out.replace(/<title>[^<]*<\/title>/, `<title>${esc10(title)}</title>`);
+  const canonical = `${SEO_HOST}${(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/"}`;
+  let out = html2;
+  out = out.replace(/<title>[^<]*<\/title>/, `<title>${esc11(title)}</title>`);
   out = out.replace(
     /<meta name="description" content="[^"]*" \/>/,
-    `<meta name="description" content="${esc10(desc)}" />`
+    `<meta name="description" content="${esc11(desc)}" />`
   );
   out = out.replace(
     /<meta property="og:title" content="[^"]*" \/>/,
-    `<meta property="og:title" content="${esc10(title)}" />`
+    `<meta property="og:title" content="${esc11(title)}" />`
   );
   out = out.replace(
     /<meta property="og:description" content="[^"]*" \/>/,
-    `<meta property="og:description" content="${esc10(desc)}" />`
+    `<meta property="og:description" content="${esc11(desc)}" />`
   );
   const head3 = [
-    `<link rel="canonical" href="${esc10(canonical)}" />`,
-    `<meta property="og:url" content="${esc10(canonical)}" />`,
-    `<meta name="twitter:title" content="${esc10(title)}" />`,
-    `<meta name="twitter:description" content="${esc10(desc)}" />`,
+    `<link rel="canonical" href="${esc11(canonical)}" />`,
+    `<meta property="og:url" content="${esc11(canonical)}" />`,
+    `<meta name="twitter:title" content="${esc11(title)}" />`,
+    `<meta name="twitter:description" content="${esc11(desc)}" />`,
     `<meta name="robots" content="${isNoindex ? "noindex, nofollow" : thinCity ? "noindex, follow" : "index, follow, max-image-preview:large, max-snippet:-1"}" />`,
     `<meta name="geo.region" content="IN" />`,
     `<meta name="geo.placename" content="India" />`,
@@ -69964,35 +71625,35 @@ function enhanceHtml(html, path21) {
     `<meta property="og:image:alt" content="Try1Second \u2014 live price comparison across flights, hotels, cabs, groceries and finance in India" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:image" content="${SEO_HOST}/og-image.jpg" />`,
-    `<link rel="alternate" hreflang="en-in" href="${esc10(canonical)}" />`,
-    `<link rel="alternate" hreflang="x-default" href="${esc10(canonical)}" />`
+    `<link rel="alternate" hreflang="en-in" href="${esc11(canonical)}" />`,
+    `<link rel="alternate" hreflang="x-default" href="${esc11(canonical)}" />`
   ];
-  if (!isNoindex) for (const b of jsonLd2(path21)) head3.push(`<script type="application/ld+json">${b}</script>`);
+  if (!isNoindex) for (const b of jsonLd2(path22)) head3.push(`<script type="application/ld+json">${b}</script>`);
   out = out.replace("</head>", `${head3.join("\n")}
 </head>`);
   if (!isNoindex) {
-    const body = prerenderBody(path21);
+    const body = prerenderBody(path22);
     if (body) {
       out = out.replace(/<div id="root"><\/div>/, `<div id="root">${body}</div>`);
     }
   }
   return out;
 }
-var esc10, DEFAULT_TITLE, DEFAULT_DESC;
+var esc11, DEFAULT_TITLE, DEFAULT_DESC;
 var init_render = __esm({
   "server/seo/render.ts"() {
     init_data();
     init_indexPolicy();
     init_agentReady();
-    esc10 = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    esc11 = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     DEFAULT_TITLE = "Try1Second \u2014 One Second Is All It Takes to Find the Lowest Price";
     DEFAULT_DESC = "Compare live prices across flights, hotels, bus, shopping, grocery, food, movies, loans, insurance, cabs, cards and banking in one second.";
   }
 });
 
 // server.prod.ts
-var import_path11 = __toESM(require("path"), 1);
-var import_fs11 = __toESM(require("fs"), 1);
+var import_path12 = __toESM(require("path"), 1);
+var import_fs12 = __toESM(require("fs"), 1);
 var import_express6 = __toESM(require("express"), 1);
 
 // server/index.ts
@@ -70100,17 +71761,20 @@ var TRUTH_POST_PATHS = [
   "/api/push/",
   "/api/notifications/",
   "/api/admin",
-  "/api/client-diag"
+  "/api/client-diag",
+  // Plan My Trip (owner 2 Dec): a bad destination or a rate limit must reach the user as the real message,
+  // not as a search-style "still gathering results, retrying automatically" notice.
+  "/api/trip/"
 ];
 var isMaskable = (req) => {
-  const path21 = (req.path || req.originalUrl || "").split("?")[0];
-  if (!path21.startsWith("/api/")) return false;
-  if (path21.startsWith("/api/admin")) return false;
-  if (path21.startsWith("/api/version") || path21.startsWith("/api/health")) return false;
-  if (path21.startsWith("/api/client-diag")) return false;
+  const path22 = (req.path || req.originalUrl || "").split("?")[0];
+  if (!path22.startsWith("/api/")) return false;
+  if (path22.startsWith("/api/admin")) return false;
+  if (path22.startsWith("/api/version") || path22.startsWith("/api/health")) return false;
+  if (path22.startsWith("/api/client-diag")) return false;
   if (req.method === "GET" || req.method === "HEAD") return true;
   if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH")
-    return !TRUTH_POST_PATHS.some((p) => path21.startsWith(p));
+    return !TRUTH_POST_PATHS.some((p) => path22.startsWith(p));
   return false;
 };
 function gracefulPublicStatus(app, options = {}) {
@@ -70136,8 +71800,8 @@ function gracefulPublicStatus(app, options = {}) {
         retryAfterSec: 4,
         notice: "Still gathering results from the sources. Retrying automatically."
       };
-      const path21 = String(req.path || req.originalUrl || "").split("?")[0];
-      if (options.fallbackRows && /^\/api\/(search|scrape\/live|compare)\//.test(path21)) {
+      const path22 = String(req.path || req.originalUrl || "").split("?")[0];
+      if (options.fallbackRows && /^\/api\/(search|scrape\/live|compare)\//.test(path22)) {
         const current = Array.isArray(masked.results) ? masked.results : [];
         if (!current.length) {
           try {
@@ -70160,31 +71824,34 @@ function gracefulPublicStatus(app, options = {}) {
 
 // server/index.ts
 init_lastKnownGood();
-var import_path10 = __toESM(require("path"), 1);
-var import_fs10 = __toESM(require("fs"), 1);
+var import_path11 = __toESM(require("path"), 1);
+var import_fs11 = __toESM(require("fs"), 1);
 var import_express5 = __toESM(require("express"), 1);
 var import_compression = __toESM(require("compression"), 1);
 init_jsonMemo();
 
 // server/common/canonicalHost.ts
 var APEX_HOST = "try1second.com";
-function isVerificationPath(path21) {
-  return String(path21 || "").toLowerCase().startsWith("/.well-known/");
+function isVerificationPath(path22) {
+  return String(path22 || "").toLowerCase().startsWith("/.well-known/");
 }
 function apexRedirectEnabled() {
   return String(process.env.FORCE_WWW_REDIRECT || "").trim() === "1";
 }
-function shouldRedirectApexToWww(host, path21) {
+function shouldRedirectApexToWww(host, path22) {
   if (!apexRedirectEnabled()) return false;
   const h = String(host || "").toLowerCase();
   const isApex = h === APEX_HOST || new RegExp(`^${APEX_HOST.replace(/\./g, "\\.")}:\\d+$`).test(h);
   if (!isApex) return false;
-  if (isVerificationPath(String(path21 || ""))) return false;
+  if (isVerificationPath(String(path22 || ""))) return false;
   return true;
 }
 function canonicalWwwUrl(originalUrl) {
   return `https://www.${APEX_HOST}${originalUrl || "/"}`;
 }
+
+// server/index.ts
+init_trafficTruth();
 
 // server/security/security.ts
 function securityHeaders(req, res, next) {
@@ -70213,25 +71880,25 @@ function securityHeaders(req, res, next) {
   );
   next();
 }
-var buckets = /* @__PURE__ */ new Map();
+var buckets2 = /* @__PURE__ */ new Map();
 var lastSweep = Date.now();
 function clientKey(req) {
   return String(req.ip || req.socket?.remoteAddress || "unknown");
 }
-var defaultMatch = (path21, method) => method !== "GET" && (path21.startsWith("/api/search") || path21.startsWith("/api/scrape") || path21.startsWith("/api/out") || path21.startsWith("/api/lead"));
+var defaultMatch = (path22, method) => method !== "GET" && (path22.startsWith("/api/search") || path22.startsWith("/api/scrape") || path22.startsWith("/api/out") || path22.startsWith("/api/lead"));
 function apiRateLimit(opts) {
   const match = opts.match || defaultMatch;
   return (req, res, next) => {
     try {
-      const path21 = String(req.path || "");
-      if (!match(path21, String(req.method || "GET").toUpperCase())) return next();
+      const path22 = String(req.path || "");
+      if (!match(path22, String(req.method || "GET").toUpperCase())) return next();
       const now = Date.now();
-      const key = `${clientKey(req)}|${path21.split("/").slice(0, 3).join("/")}`;
+      const key = `${clientKey(req)}|${path22.split("/").slice(0, 3).join("/")}`;
       const refillPerMs = opts.limit / opts.windowMs;
-      let b = buckets.get(key);
+      let b = buckets2.get(key);
       if (!b) {
         b = { tokens: opts.limit, updated: now };
-        buckets.set(key, b);
+        buckets2.set(key, b);
       }
       b.tokens = Math.min(opts.limit, b.tokens + (now - b.updated) * refillPerMs);
       b.updated = now;
@@ -70244,7 +71911,7 @@ function apiRateLimit(opts) {
       b.tokens -= 1;
       if (now - lastSweep > 3e5) {
         lastSweep = now;
-        for (const [k, v] of buckets) if (now - v.updated > 6e5) buckets.delete(k);
+        for (const [k, v] of buckets2) if (now - v.updated > 6e5) buckets2.delete(k);
       }
       next();
     } catch {
@@ -70271,8 +71938,8 @@ init_wallBudget();
 init_loadShed();
 var KEEP_ALIVE_TIMEOUT_MS = 65e3;
 var RESPONSE_WALL_MS2 = RESPONSE_WALL_MS;
-var isApiRequest = (path21) => {
-  const p = String(path21 || "");
+var isApiRequest = (path22) => {
+  const p = String(path22 || "");
   return p === "/api" || p.startsWith("/api/");
 };
 var requestIsApi = (req) => isApiRequest(req.path) || isApiRequest(req.originalUrl || "") || isApiRequest((req.baseUrl || "") + (req.path || ""));
@@ -70349,6 +72016,7 @@ async function createApp() {
   const app = (0, import_express5.default)();
   app.use(responseWall);
   app.use(securityHeaders);
+  app.use(trafficTruth);
   app.get("/.well-known/security.txt", (_req, res) => {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=86400");
@@ -70405,8 +72073,8 @@ async function createApp() {
       next(err);
       return;
     }
-    const path21 = String(req?.path || req?.originalUrl || "");
-    const publicRead = path21.startsWith("/api/") && !path21.startsWith("/api/admin");
+    const path22 = String(req?.path || req?.originalUrl || "");
+    const publicRead = path22.startsWith("/api/") && !path22.startsWith("/api/admin");
     res.status(publicRead ? 200 : 400).json({
       success: false,
       ok: false,
@@ -70502,7 +72170,7 @@ async function createApp() {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.status(200).send(shareLinks.renderSharePage({ origin: "https://www.try1second.com", payload }));
   });
-  const dist = import_path10.default.resolve(__dirname2, "dist");
+  const dist = import_path11.default.resolve(__dirname2, "dist");
   {
     const { registerIndexNowRoutes: registerIndexNowRoutes2 } = await Promise.resolve().then(() => (init_indexnow(), indexnow_exports));
     registerIndexNowRoutes2(app);
@@ -70529,13 +72197,13 @@ async function createApp() {
     });
   }, 3 * 6e4).unref?.();
   app.get(/^\/google[0-9a-f]+\.html$/i, (req, res) => {
-    const name = import_path10.default.basename(req.path);
-    const candidates = [import_path10.default.join(dist, name), import_path10.default.join(process.cwd(), "public", name)];
+    const name = import_path11.default.basename(req.path);
+    const candidates = [import_path11.default.join(dist, name), import_path11.default.join(process.cwd(), "public", name)];
     for (const file of candidates) {
-      if (import_fs10.default.existsSync(file)) {
+      if (import_fs11.default.existsSync(file)) {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "public, max-age=3600");
-        res.send(import_fs10.default.readFileSync(file, "utf8"));
+        res.send(import_fs11.default.readFileSync(file, "utf8"));
         return;
       }
     }
@@ -70551,15 +72219,15 @@ async function createApp() {
     app.get(["/price", "/price/:product"], async (req, res, next) => {
       if (/\.[a-z0-9]{2,5}$/i.test(req.path)) return next();
       const { loadPriceIndex: loadPriceIndex2, renderPriceIndexHtml: renderPriceIndexHtml2, findPriceEntry: findPriceEntry2, renderPriceHtml: renderPriceHtml2 } = await Promise.resolve().then(() => (init_pricePages(), pricePages_exports));
-      const entries2 = await loadPriceIndex2();
+      const entries3 = await loadPriceIndex2();
       const origin2 = `https://${req.headers.host || "www.try1second.com"}`;
       const entry = findPriceEntry2(req.path);
       if (entry) {
-        const html = renderPriceHtml2(entry, entries2, origin2);
+        const html2 = renderPriceHtml2(entry, entries3, origin2);
         const fresh = Date.now() - entry.checkedAt <= 7 * 24 * 60 * 60 * 1e3;
         res.setHeader("X-Robots-Tag", fresh ? "index, follow" : "noindex, follow");
         res.setHeader("Cache-Control", "public, max-age=900, stale-while-revalidate=86400");
-        res.type("html").send(html);
+        res.type("html").send(html2);
         return;
       }
       if (req.path.replace(/\/+$/, "") !== "/price") {
@@ -70567,7 +72235,7 @@ async function createApp() {
         return;
       }
       res.setHeader("Cache-Control", "public, max-age=900, stale-while-revalidate=86400");
-      res.type("html").send(renderPriceIndexHtml2(entries2, origin2));
+      res.type("html").send(renderPriceIndexHtml2(entries3, origin2));
     });
   }
   {
@@ -70581,10 +72249,10 @@ async function createApp() {
         return;
       }
       const origin2 = `https://${req.headers.host || "www.try1second.com"}`;
-      const html = await renderNearbyHtml2(page, origin2);
-      if (html.includes('<meta name="robots" content="noindex, follow">')) res.setHeader("X-Robots-Tag", "noindex, follow");
+      const html2 = await renderNearbyHtml2(page, origin2);
+      if (html2.includes('<meta name="robots" content="noindex, follow">')) res.setHeader("X-Robots-Tag", "noindex, follow");
       res.setHeader("Cache-Control", "public, max-age=3600");
-      res.status(200).type("html").send(html);
+      res.status(200).type("html").send(html2);
     });
     app.get(["/answers", "/best", "/best/:vertical", "/best/:vertical/:state"], async (req, res) => {
       const page = resolveAnswerPage2(req.path);
@@ -70599,57 +72267,75 @@ async function createApp() {
         res.type("text/markdown; charset=utf-8").send(renderAnswerMarkdown2(page));
         return;
       }
-      let html = renderAnswerHtml2(page);
+      let html2 = renderAnswerHtml2(page);
       try {
         const { snapshotForPath: snapshotForPath2, renderSnapshotHtml: renderSnapshotHtml2, snapshotJsonLd: snapshotJsonLd2 } = await Promise.resolve().then(() => (init_liveSnapshot(), liveSnapshot_exports));
         const snap = await snapshotForPath2(req.path);
         const block = renderSnapshotHtml2(snap);
         const ld = snapshotJsonLd2(snap, req.path);
-        if (block) html = html.replace("</main>", `<section class="answer-prices">${block}</section></main>`);
-        if (ld) html = html.replace("</head>", `<script type="application/ld+json">${ld}</script>
+        if (block) html2 = html2.replace("</main>", `<section class="answer-prices">${block}</section></main>`);
+        if (ld) html2 = html2.replace("</head>", `<script type="application/ld+json">${ld}</script>
 </head>`);
       } catch {
       }
-      res.type("text/html; charset=utf-8").send(html);
+      res.type("text/html; charset=utf-8").send(html2);
     });
   }
   {
     const { renderGuidePage: renderGuidePage2, renderGuidesIndex: renderGuidesIndex2, GUIDE_SLUGS: GUIDE_SLUGS3 } = await Promise.resolve().then(() => (init_guidePages(), guidePages_exports));
-    const ORIGIN2 = "https://www.try1second.com";
+    const ORIGIN3 = "https://www.try1second.com";
     app.get("/guides", (_req, res) => {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "public, max-age=3600");
-      res.send(renderGuidesIndex2(ORIGIN2));
+      res.send(renderGuidesIndex2(ORIGIN3));
     });
     app.get("/guides/:slug", (req, res) => {
-      const html = renderGuidePage2(String(req.params.slug || ""), ORIGIN2);
-      if (!html) {
+      const html2 = renderGuidePage2(String(req.params.slug || ""), ORIGIN3);
+      if (!html2) {
         res.status(404).type("text/plain").send("Guide not found");
         return;
       }
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "public, max-age=3600");
-      res.send(html);
+      res.send(html2);
     });
     void GUIDE_SLUGS3;
   }
   {
+    const { renderFilmPage: renderFilmPage2 } = await Promise.resolve().then(() => (init_filmPages(), filmPages_exports));
+    app.get("/movies/:city/:film", async (req, res) => {
+      const citySlug2 = String(req.params.city || "");
+      try {
+        const page = await renderFilmPage2(citySlug2, String(req.params.film || ""));
+        if (!page) {
+          res.redirect(302, `/movies/${encodeURIComponent(citySlug2.toLowerCase())}`);
+          return;
+        }
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=900");
+        res.send(page);
+      } catch {
+        res.redirect(302, `/movies/${encodeURIComponent(citySlug2.toLowerCase())}`);
+      }
+    });
+  }
+  {
     const { renderLegalPage: renderLegalPage2, LEGAL_ALIASES: LEGAL_ALIASES2 } = await Promise.resolve().then(() => (init_legalPages(), legalPages_exports));
-    const ORIGIN2 = "https://www.try1second.com";
+    const ORIGIN3 = "https://www.try1second.com";
     app.get(Object.keys(LEGAL_ALIASES2), (req, res) => {
       const slug5 = LEGAL_ALIASES2[req.path.toLowerCase()] || LEGAL_ALIASES2[req.path.replace(/\/$/, "").toLowerCase()];
-      const html = slug5 ? renderLegalPage2(slug5, ORIGIN2) : void 0;
-      if (!html) {
+      const html2 = slug5 ? renderLegalPage2(slug5, ORIGIN3) : void 0;
+      if (!html2) {
         res.status(404).type("text/plain").send("Not found");
         return;
       }
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "public, max-age=3600");
-      res.send(html);
+      res.send(html2);
     });
   }
-  const publicDir = import_path10.default.join(process.cwd(), "public");
-  if (import_fs10.default.existsSync(publicDir)) {
+  const publicDir = import_path11.default.join(process.cwd(), "public");
+  if (import_fs11.default.existsSync(publicDir)) {
     app.use(import_express5.default.static(publicDir, {
       index: false,
       setHeaders: (res, filePath) => {
@@ -70661,16 +72347,16 @@ async function createApp() {
       }
     }));
   }
-  if (import_fs10.default.existsSync(dist)) {
+  if (import_fs11.default.existsSync(dist)) {
     let assetFiles = function() {
       if (Date.now() - assetScan.at < 3e4) return assetScan.files;
       try {
-        assetScan = { at: Date.now(), files: import_fs10.default.readdirSync(assetDir) };
+        assetScan = { at: Date.now(), files: import_fs11.default.readdirSync(assetDir) };
       } catch {
         assetScan = { at: Date.now(), files: [] };
       }
       return assetScan.files;
-    }, healAssetRefs = function(html) {
+    }, healAssetRefs = function(html2) {
       const files = assetFiles();
       if (!files.length) {
         if (Date.now() - lastIntegrityWarn > 6e4) {
@@ -70679,10 +72365,10 @@ async function createApp() {
             dist
           });
         }
-        return html;
+        return html2;
       }
       const missing = [];
-      const healed = html.replace(/\/assets\/([A-Za-z0-9_]+)[-.]([A-Za-z0-9_-]+)\.(js|css)/g, (m, logical, hash2, ext) => {
+      const healed = html2.replace(/\/assets\/([A-Za-z0-9_]+)[-.]([A-Za-z0-9_-]+)\.(js|css)/g, (m, logical, hash2, ext) => {
         const exact = `${logical}-${hash2}.${ext}`;
         if (files.includes(exact)) return m;
         const cand = files.filter((f) => f.startsWith(`${logical}-`) && f.endsWith(`.${ext}`));
@@ -70718,8 +72404,8 @@ async function createApp() {
     const { enhanceHtml: enhanceHtml2 } = await Promise.resolve().then(() => (init_render(), render_exports));
     const { snapshotForPath: snapshotForPath2, renderSnapshotHtml: renderSnapshotHtml2, snapshotJsonLd: snapshotJsonLd2 } = await Promise.resolve().then(() => (init_liveSnapshot(), liveSnapshot_exports));
     const { isKnownPath: isKnownPath2, isSecretPortalPath: isSecretPortalPath2, markdownForPath: markdownForPath2, agentLinkHeader: agentLinkHeader2, notFoundHtml: notFoundHtml2, CONTACT_EMAIL: CONTACT_EMAIL2 } = await Promise.resolve().then(() => (init_agentReady(), agentReady_exports));
-    let baseHtml = import_fs10.default.readFileSync(import_path10.default.join(dist, "index.html"), "utf8");
-    const assetDir = import_path10.default.join(dist, "assets");
+    let baseHtml = import_fs11.default.readFileSync(import_path11.default.join(dist, "index.html"), "utf8");
+    const assetDir = import_path11.default.join(dist, "assets");
     let assetScan = { at: 0, files: [] };
     let lastIntegrityWarn = 0;
     baseHtml = healAssetRefs(baseHtml);
@@ -70778,7 +72464,7 @@ async function createApp() {
       }
       const wantsShell = acc === "" || acc.includes("text/html") || acc.includes("*/*");
       if (!wantsShell) {
-        res.sendFile(import_path10.default.join(dist, "index.html"));
+        res.sendFile(import_path11.default.join(dist, "index.html"));
         return;
       }
       if (!isKnownPath2(cleanPath)) {
@@ -70795,26 +72481,26 @@ async function createApp() {
         res.send(cachedShell.html);
         return;
       }
-      let html = enhanceHtml2(baseHtml, req.path);
+      let html2 = enhanceHtml2(baseHtml, req.path);
       let snapshotBlock = "";
       try {
         const snap = await snapshotForPath2(req.path);
         snapshotBlock = renderSnapshotHtml2(snap) || "";
         const ld = snapshotJsonLd2(snap, req.path);
-        if (ld) html = html.replace("</head>", `<script type="application/ld+json">${ld}</script>
+        if (ld) html2 = html2.replace("</head>", `<script type="application/ld+json">${ld}</script>
 </head>`);
       } catch {
       }
-      html = html.replace("</body>", `<noscript>${siteInfoBlock}${snapshotBlock}</noscript>${BUNDLE_WATCH_SCRIPT}</body>`);
+      html2 = html2.replace("</body>", `<noscript>${siteInfoBlock}${snapshotBlock}</noscript>${BUNDLE_WATCH_SCRIPT}</body>`);
       if (SHELL_TTL_MS > 0) {
         if (shellCache.size >= SHELL_MAX) {
           const oldest = [...shellCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
           if (oldest) shellCache.delete(oldest[0]);
         }
-        shellCache.set(cacheKey2, { html, at: Date.now() });
+        shellCache.set(cacheKey2, { html: html2, at: Date.now() });
         res.setHeader("X-T1S-Shell", "miss");
       }
-      res.send(html);
+      res.send(html2);
     });
   } else if (settings3.isProduction) {
     log3.warn("Bootstrap", "dist/ not found \u2014 build the frontend with `npm run build` before serving");
@@ -70918,8 +72604,8 @@ async function boot(start, label = "Try1Second") {
 // server.prod.ts
 async function startWorker() {
   const app = await createApp();
-  const dist = import_path11.default.resolve(process.cwd(), "dist");
-  if (import_fs11.default.existsSync(dist)) {
+  const dist = import_path12.default.resolve(process.cwd(), "dist");
+  if (import_fs12.default.existsSync(dist)) {
     app.use(import_express6.default.static(dist, {
       // index.html must never be cached (it names the current hashed bundle);
       // hashed /assets/* files are immutable and safe to cache for a year.
@@ -70933,7 +72619,7 @@ async function startWorker() {
     }));
     app.get("*", (_req, res) => {
       res.setHeader("Cache-Control", "no-store, must-revalidate");
-      res.sendFile(import_path11.default.join(dist, "index.html"));
+      res.sendFile(import_path12.default.join(dist, "index.html"));
     });
   }
   const PORT = Number(process.env.PORT || 3e3);

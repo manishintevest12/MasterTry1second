@@ -1,0 +1,313 @@
+/**
+ * PLAN MY TRIP - the PDF.
+ *
+ * OWNER 2 Dec: "Audit Deal Truth" is replaced by an AI trip planner. The user answers two questions
+ * (where, how many days) and gets a quotation-style PDF like the reference MakeMyTrip one, branded
+ * Try1Second. The reference's "Curated by / phone / email" block and the "Pay Now" / "Plan with MakeMyTrip"
+ * calls to action are deliberately NOT reproduced: this document is an AI plan, not an agent's quote.
+ *
+ * Pure Node (pdfkit + bundled Noto Sans, which carries the rupee glyph), so it needs no browser and runs
+ * on the shared host.
+ */
+import path from 'path';
+import fs from 'fs';
+import PDFDocument from 'pdfkit';
+import type { TripPlan } from './tripPlanner';
+
+// server.cjs is one esbuild bundle at the repo root, so __dirname there is the root itself and '../..' would
+// leave the project. Walk up from wherever we are until the bundled font exists, which works from source
+// (server/trip), from the bundle (root) and from a test run alike.
+function findRoot(): string {
+  // __dirname exists in the CJS bundle but not under tsx/ESM, so it is read defensively.
+  const here = typeof __dirname === 'string' ? __dirname : process.cwd();
+  const cands = [process.cwd(), here, path.resolve(here, '..'), path.resolve(here, '..', '..')];
+  for (const c of cands) {
+    if (fs.existsSync(path.join(c, 'server', 'assets', 'fonts', 'NotoSans-Regular.ttf'))) return c;
+  }
+  return process.cwd();
+}
+const ROOT = findRoot();
+const FONT_REG = path.join(ROOT, 'server', 'assets', 'fonts', 'NotoSans-Regular.ttf');
+const FONT_BOLD = path.join(ROOT, 'server', 'assets', 'fonts', 'NotoSans-Bold.ttf');
+const LOGO = path.join(ROOT, 'public', 'logo-full.png');
+
+const BLUE = '#1a8cff';
+const INK = '#0b0b0b';
+const GREY = '#6b7280';
+const SOFT = '#eaf4ff';
+const ROSE = '#e8b4a6';
+const LINE = '#dbeafe';
+const RED = '#dc2626';
+
+const PAGE_W = 595.28;
+const PAGE_H = 841.89;
+const M = 40;
+const W = PAGE_W - M * 2;
+
+const inr = (n: number) => `\u20B9 ${Math.round(n).toLocaleString('en-IN')}`;
+
+function fmtDate(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+function fmtDateLong(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: M, bufferPages: true, info: {
+      Title: `${plan.title} - Try1Second Trip Plan`,
+      Author: 'Try1Second',
+      Subject: `${plan.nights}N/${plan.days}D trip to ${plan.destination}`,
+    } });
+    const chunks: Buffer[] = [];
+    doc.on('data', (c: Buffer) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    doc.registerFont('R', FONT_REG);
+    doc.registerFont('B', FONT_BOLD);
+    const hasLogo = fs.existsSync(LOGO);
+
+    const room = (h: number) => { if (doc.y + h > PAGE_H - 60) doc.addPage(); };
+    const heading = (t: string) => {
+      room(60);
+      doc.moveDown(0.4);
+      doc.font('B').fontSize(20).fillColor(BLUE).text(t, M, doc.y);
+      doc.moveDown(0.3);
+    };
+
+    // ---------------------------------------------------------------- page 1: cover
+    if (hasLogo) doc.image(LOGO, PAGE_W - M - 150, M - 6, { width: 150 });
+    doc.font('R').fontSize(22).fillColor(INK).text('Your trip to', M, M + 8);
+    doc.font('B').fontSize(46).fillColor('#3b82c4').text(plan.destination, M, doc.y - 2, { width: W - 160 });
+    doc.moveDown(0.2);
+    const tagY = doc.y;
+    doc.roundedRect(M, tagY, 62, 22, 6).fill('#e5e7eb');
+    doc.font('B').fontSize(11).fillColor(INK).text(`${plan.nights}N/${plan.days}D`, M, tagY + 5, { width: 62, align: 'center' });
+    doc.font('B').fontSize(15).fillColor(INK).text(plan.title, M + 74, tagY + 3);
+    doc.moveDown(1.0);
+    doc.font('B').fontSize(10).fillColor(GREY).text(plan.stays.map((s) => `${s.nights}N ${s.place}`).join('   \u2022   '), M, doc.y);
+    doc.moveDown(0.6);
+    doc.moveTo(M, doc.y).lineTo(M + W, doc.y).strokeColor(LINE).lineWidth(1).stroke();
+    doc.moveDown(0.8);
+    doc.font('R').fontSize(11).fillColor('#374151').text(plan.summary, M, doc.y, { width: W, lineGap: 3 });
+    doc.moveDown(1.4);
+
+    // contents + trip card
+    const boxY = doc.y;
+    doc.font('B').fontSize(15).fillColor(INK).text('Contents', M, boxY);
+    const items = ['Your Itinerary', 'Day Wise Details', 'Estimated Budget', 'Good To Know'];
+    items.forEach((t, i) => {
+      const y = boxY + 30 + i * 36;
+      doc.circle(M + 12, y + 8, 12).fill(SOFT);
+      doc.font('B').fontSize(11).fillColor(BLUE).text(String(i + 1), M, y + 3, { width: 24, align: 'center' });
+      doc.font('B').fontSize(11).fillColor(BLUE).text(t, M + 34, y + 3);
+    });
+    doc.roundedRect(M + 280, boxY - 6, W - 280, 150, 12).fill(SOFT);
+    doc.font('R').fontSize(10).fillColor(GREY).text('Trip plan created on', M + 296, boxY + 8);
+    doc.font('B').fontSize(14).fillColor(INK).text(fmtDateLong(plan.createdOn), M + 296, boxY + 24, { width: W - 310 });
+    doc.font('R').fontSize(10).fillColor(GREY).text('Planned by', M + 296, boxY + 60);
+    doc.font('B').fontSize(14).fillColor(INK).text('Try1Second AI', M + 296, boxY + 76);
+    doc.font('R').fontSize(9).fillColor(GREY).text(
+      'AI-generated plan. Prices are estimates; confirm on the partner site before you pay.',
+      M + 296, boxY + 104, { width: W - 312, lineGap: 2 },
+    );
+    doc.y = boxY + 175;
+
+    // highlights
+    doc.font('B').fontSize(14).fillColor('#1f2937').text('Highlights', M, doc.y);
+    doc.moveDown(0.5);
+    const hy = doc.y;
+    const hl = [
+      [`${plan.stays.length}`, plan.stays.length === 1 ? 'Stay area' : 'Stay areas'],
+      [`${plan.activityCount}`, 'Activities'],
+      [`${plan.days}`, 'Days'],
+    ];
+    hl.forEach(([n, label], i) => {
+      const x = M + i * 132;
+      doc.roundedRect(x, hy, 120, 74, 4).lineWidth(1).strokeColor(LINE).stroke();
+      doc.font('B').fontSize(24).fillColor(BLUE).text(n, x, hy + 12, { width: 120, align: 'center' });
+      doc.font('B').fontSize(10).fillColor(INK).text(label, x, hy + 48, { width: 120, align: 'center' });
+    });
+    doc.y = hy + 96;
+
+    // total
+    const ty = doc.y;
+    doc.roundedRect(M, ty, W, 128, 12).fill(SOFT);
+    doc.font('B').fontSize(18).fillColor(INK).text('Estimated Cost', M + 16, ty + 14);
+    doc.font('R').fontSize(9.5).fillColor(GREY).text(
+      'An AI estimate for the whole trip, built from typical prices for this destination. Real prices change with dates and availability, so treat this as a planning budget, not a quotation.',
+      M + 16, ty + 40, { width: W - 32, lineGap: 2 },
+    );
+    doc.font('B').fontSize(26).fillColor(BLUE).text(inr(plan.budget.total), M + 16, ty + 84, { continued: true });
+    doc.font('B').fontSize(10).fillColor(GREY).text(`   for ${plan.travellers}`, { continued: false });
+    doc.y = ty + 146;
+    doc.font('R').fontSize(9).fillColor(GREY).text('Please think twice before printing. Save paper, it is good for the environment.', M, doc.y);
+
+    // ---------------------------------------------------------------- itinerary table
+    doc.addPage();
+    doc.font('B').fontSize(18).fillColor(BLUE).text('Your Itinerary', M, M);
+    doc.font('B').fontSize(32).fillColor(INK).text(plan.title, M, doc.y, { width: W });
+    doc.moveDown(0.6);
+    for (const stay of plan.stays) {
+      room(60);
+      const y0 = doc.y;
+      doc.rect(M, y0, W, 24).fill(ROSE);
+      doc.font('B').fontSize(11).fillColor(INK).text(stay.place, M + 10, y0 + 6, { continued: true });
+      doc.font('R').text(`  -  ${stay.nights} Night${stay.nights > 1 ? 's' : ''} Stay`);
+      doc.y = y0 + 28;
+      const stayDays = plan.itinerary.filter((d) => d.place === stay.place);
+      for (const d of stayDays) {
+        const lines: string[] = [];
+        if (d.checkIn) lines.push(`Check in to ${d.checkIn}`);
+        for (const a of d.activities) lines.push(a.name);
+        if (d.checkOut) lines.push(`Checkout from ${d.checkOut}`);
+        if (!lines.length) lines.push('Day at leisure');
+        const rowH = Math.max(34, lines.length * 16 + 12);
+        room(rowH + 4);
+        const y = doc.y;
+        doc.rect(M, y, W, rowH).strokeColor('#e5e7eb').lineWidth(0.8).stroke();
+        doc.rect(M, y, 140, rowH).fillAndStroke('#f9fafb', '#e5e7eb');
+        doc.font('B').fontSize(10).fillColor(GREY).text(`${fmtDate(d.date)}, Day ${d.day}`, M + 10, y + 11, { width: 124 });
+        let ly = y + 9;
+        for (const l of lines) {
+          doc.font(/^(Check in|Checkout)/.test(l) ? 'B' : 'R').fontSize(10).fillColor(INK).text(l, M + 152, ly, { width: W - 162 });
+          ly += 16;
+        }
+        doc.y = y + rowH + 2;
+      }
+      doc.moveDown(0.4);
+    }
+
+    // ---------------------------------------------------------------- day wise
+    doc.addPage();
+    doc.font('B').fontSize(18).fillColor(BLUE).text('Day Wise Details', M, M);
+    doc.moveDown(0.4);
+    for (const d of plan.itinerary) {
+      room(120);
+      doc.moveDown(0.4);
+      const y0 = doc.y;
+      doc.font('B').fontSize(26).fillColor(INK).text(`Day ${d.day}`, M, y0);
+      doc.font('B').fontSize(14).fillColor(INK).text(fmtDateLong(d.date), M, y0 + 8, { width: W, align: 'right' });
+      doc.moveDown(0.3);
+      doc.font('R').fontSize(10).fillColor(GREY).text(d.theme, M, doc.y, { width: W });
+      doc.moveDown(0.5);
+      if (d.stayName) {
+        room(70);
+        const y = doc.y;
+        doc.roundedRect(M, y, W, 56, 6).fill('#f3f4f6');
+        doc.font('B').fontSize(9).fillColor('#ffffff');
+        doc.roundedRect(M + 12, y + 12, 40, 16, 4).fill('#4f46e5');
+        doc.font('B').fontSize(8.5).fillColor('#ffffff').text('Stay', M + 12, y + 16, { width: 40, align: 'center' });
+        doc.font('B').fontSize(12).fillColor(INK).text(d.stayName, M + 62, y + 10, { width: W - 74 });
+        doc.font('R').fontSize(9.5).fillColor(GREY).text(
+          `${d.stayNote || d.place}   |   Check in 2 PM, check out 12 PM`, M + 62, y + 30, { width: W - 74 },
+        );
+        doc.y = y + 64;
+      }
+      for (const a of d.activities) {
+        const detail = a.detail || '';
+        const h = 38 + Math.ceil(detail.length / 95) * 13;
+        room(h + 10);
+        const y = doc.y;
+        doc.font('B').fontSize(9.5).fillColor(GREY).text(`Activity  ${a.duration}`, M, y);
+        doc.font('B').fontSize(12.5).fillColor(INK).text(a.name, M, y + 15, { width: W - 20 });
+        const after = doc.y;
+        if (detail) doc.font('R').fontSize(9.5).fillColor('#374151').text(detail, M, after + 3, { width: W - 10, lineGap: 2 });
+        doc.moveDown(0.6);
+      }
+      if (d.meals) {
+        room(30);
+        doc.font('B').fontSize(10).fillColor(INK).text('Day Meals  ', M, doc.y, { continued: true });
+        doc.font('R').fillColor('#374151').text(d.meals);
+        doc.moveDown(0.3);
+      }
+      if (!d.activities.length && !d.stayName) {
+        room(50);
+        const y = doc.y;
+        doc.roundedRect(M, y, W, 44, 6).fill('#fde8df');
+        doc.font('B').fontSize(11).fillColor(INK).text('Day At Leisure', M + 12, y + 8);
+        doc.font('R').fontSize(9.5).fillColor(GREY).text('Spend the day at leisure and explore at your own pace.', M + 12, y + 25);
+        doc.y = y + 52;
+      }
+      doc.moveTo(M, doc.y).lineTo(M + W, doc.y).strokeColor(LINE).lineWidth(0.8).stroke();
+      doc.moveDown(0.3);
+    }
+
+    // ---------------------------------------------------------------- budget
+    doc.addPage();
+    doc.font('B').fontSize(18).fillColor(BLUE).text('Estimated Budget', M, M);
+    doc.font('R').fontSize(9.5).fillColor(GREY).text(
+      `For ${plan.travellers}. Estimates only, in Indian rupees, taxes included where typical.`, M, doc.y + 2, { width: W },
+    );
+    doc.moveDown(0.8);
+    const rows: Array<[string, number]> = [
+      ['Stay', plan.budget.stay],
+      ['Activities and tours', plan.budget.activities],
+      ['Local transfers and transport', plan.budget.transport],
+      ['Food (beyond included breakfast)', plan.budget.food],
+    ];
+    const hy2 = doc.y;
+    doc.rect(M, hy2, W, 24).fill(SOFT);
+    doc.font('B').fontSize(10).fillColor(INK).text('Component', M + 10, hy2 + 7);
+    doc.text('Estimate', M, hy2 + 7, { width: W - 10, align: 'right' });
+    doc.y = hy2 + 26;
+    for (const [label, val] of rows) {
+      const y = doc.y;
+      doc.rect(M, y, W, 26).strokeColor('#e5e7eb').lineWidth(0.8).stroke();
+      doc.font('R').fontSize(10.5).fillColor(INK).text(label, M + 10, y + 7);
+      doc.font('B').text(inr(val), M, y + 7, { width: W - 10, align: 'right' });
+      doc.y = y + 26;
+    }
+    const y3 = doc.y;
+    doc.rect(M, y3, W, 32).fill(SOFT);
+    doc.font('B').fontSize(12).fillColor(INK).text('Total estimate', M + 10, y3 + 9);
+    doc.font('B').fontSize(14).fillColor(BLUE).text(inr(plan.budget.total), M, y3 + 8, { width: W - 10, align: 'right' });
+    doc.y = y3 + 44;
+    doc.font('R').fontSize(9.5).fillColor(GREY).text(plan.budget.note, M, doc.y, { width: W, lineGap: 2 });
+
+    // ---------------------------------------------------------------- good to know
+    doc.addPage();
+    doc.font('B').fontSize(18).fillColor(BLUE).text('Good To Know', M, M);
+    doc.moveDown(0.6);
+    const block = (title: string, lines: string[]) => {
+      if (!lines.length) return;
+      room(40 + lines.length * 16);
+      doc.font('B').fontSize(13).fillColor(INK).text(title, M, doc.y);
+      doc.moveDown(0.3);
+      for (const l of lines) {
+        room(24);
+        const y = doc.y;
+        doc.circle(M + 4, y + 6, 2.4).fill(BLUE);
+        doc.font('R').fontSize(10).fillColor('#374151').text(l, M + 16, y, { width: W - 20, lineGap: 2 });
+        doc.moveDown(0.25);
+      }
+      doc.moveDown(0.6);
+    };
+    block('Best time to visit', [plan.tips.bestTime]);
+    block('Visa and documents', plan.tips.visa);
+    block('Money and getting around', plan.tips.money);
+    block('Packing and safety', plan.tips.safety);
+    room(90);
+    const ny = doc.y;
+    doc.roundedRect(M, ny, W, 82, 8).fill('#f3f4f6');
+    doc.font('B').fontSize(11).fillColor(INK).text('About this plan', M + 14, ny + 12);
+    doc.font('R').fontSize(9.5).fillColor(GREY).text(
+      'This itinerary was generated by Try1Second AI from your destination and trip length. Hotel names and prices are suggestions and are not a booking. Check availability, entry rules and prices with the hotel or operator before you pay. Compare live prices for flights, hotels and cabs on try1second.com.',
+      M + 14, ny + 30, { width: W - 28, lineGap: 2 },
+    );
+
+    // ---------------------------------------------------------------- footer on every page
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      // The footer sits inside the bottom margin; without this pdfkit answers by adding a blank page per footer.
+      doc.page.margins.bottom = 0;
+      doc.font('R').fontSize(8).fillColor(GREY).text(`Try1Second  |  try1second.com  |  Page ${i + 1} of ${range.count}`, M, PAGE_H - 34, { width: W, align: 'center', lineBreak: false });
+    }
+    doc.end();
+  });
+}

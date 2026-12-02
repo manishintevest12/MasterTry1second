@@ -33,6 +33,8 @@ import {
   Landmark,
   Car,
   Laptop,
+  MapPin,
+  Download,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useApp } from '../context/AppContext';
@@ -113,6 +115,52 @@ export const AiInsightsView: React.FC = () => {
   const { vertical, setVertical, setActiveNavTab, openExtensionModal, addToast, trackQuickAppRedirection } = useApp();
 
   const [inputUrl, setInputUrl] = useState<string>('');
+
+  // PLAN MY TRIP (owner 2 Dec): replaces the Audit Deal Truth form.
+  const [tripDestination, setTripDestination] = useState<string>('');
+  const [tripDays, setTripDays] = useState<string>('');
+  const [isPlanningTrip, setIsPlanningTrip] = useState<boolean>(false);
+  const [tripError, setTripError] = useState<string>('');
+  const [tripResult, setTripResult] = useState<null | { fileName: string; title: string; destination: string; days: number; total: number; source: string; pdfBase64: string }>(null);
+
+  const downloadTripPdf = (r: { fileName: string; pdfBase64: string }) => {
+    const bytes = Uint8Array.from(atob(r.pdfBase64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = r.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const handlePlanTrip = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isPlanningTrip) return;
+    const destination = tripDestination.trim();
+    const days = Math.round(Number(tripDays));
+    setTripError('');
+    setTripResult(null);
+    if (destination.length < 2) { setTripError('Where do you want to go?'); return; }
+    if (!Number.isFinite(days) || days < 2 || days > 14) { setTripError('Enter the number of days, between 2 and 14.'); return; }
+    setIsPlanningTrip(true);
+    try {
+      const res = await fetch('/api/trip/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ destination, days }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not plan your trip right now. Please try again.');
+      setTripResult(data);
+      downloadTripPdf(data);
+    } catch (err: any) {
+      setTripError(String(err?.message || 'Could not plan your trip right now. Please try again.'));
+    } finally {
+      setIsPlanningTrip(false);
+    }
+  };
   const [selectedFilter, setSelectedFilter] = useState<string>('ALL');
   const [activeScan, setActiveScan] = useState<ScannerResult | null>(null);
   const [isScanning, setIsScanning] = useState<boolean>(false);
@@ -536,139 +584,103 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
         <div className="relative z-10 max-w-4xl space-y-5">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-bold border border-blue-400/30">
             <Brain className="w-4 h-4 text-cyan-400" />
-            <span className="tracking-wide">TRY1SECOND UNIVERSAL AI SCANNER & DEAL TRUTH ENGINE</span>
+            <span className="tracking-wide">TRY1SECOND AI TRIP PLANNER</span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
-            Universal Scanner, Price History &{' '}
+            Plan My Trip with{' '}
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-400 to-indigo-300">
-              Auto-Coupon Engine
+              Try1Second AI
             </span>
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Combines 365-day historical price telemetry with instant cross-platform parity across all 13 verticals.
-            Flag artificial MRP spikes, auto-apply winning coupon codes at checkout, and catch rain surcharges in sub-second speed.
+            Tell us where you want to go and for how many days. Our AI plans your stays, activities and budget and hands you a ready-to-share PDF itinerary.
           </p>
 
-          {/* Mode Selector Tabs: URL Link | Instant 12-Vertical Query (barcode removed 22 Oct per owner) */}
-          <div className="flex items-center gap-2 pt-2">
+          {/* OWNER 2 Dec: "Audit Deal Truth" is replaced by Plan My Trip. Two questions (where, how many days) in,
+              a Try1Second-branded itinerary PDF out (POST /api/trip/plan). */}
+          <form onSubmit={handlePlanTrip} className="bg-white/10 backdrop-blur-md p-2 rounded-2xl border border-white/20 flex flex-col sm:flex-row gap-2 shadow-2xl max-w-3xl">
+            <div className="flex-1 flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60">
+              <MapPin className="w-4 h-4 text-cyan-400 shrink-0" />
+              <input
+                type="text"
+                value={tripDestination}
+                onChange={(e) => setTripDestination(e.target.value)}
+                placeholder="Where do you want to visit? (e.g. Thailand, Goa, Dubai)"
+                aria-label="Destination"
+                maxLength={60}
+                className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
+              />
+            </div>
+            <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-44">
+              <Calendar className="w-4 h-4 text-cyan-400 shrink-0" />
+              <input
+                type="number"
+                min={2}
+                max={14}
+                inputMode="numeric"
+                value={tripDays}
+                onChange={(e) => setTripDays(e.target.value)}
+                placeholder="How many days?"
+                aria-label="Number of days"
+                className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
+              />
+            </div>
             <button
-              type="button"
-              onClick={() => setScannerMode('url')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                scannerMode === 'url'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
-                  : 'bg-white/10 text-slate-300 hover:bg-white/15'
-              }`}
+              type="submit"
+              disabled={isPlanningTrip}
+              className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-70 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-cyan-500/30 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
             >
-              <LinkIcon className="w-3.5 h-3.5" />
-              <span>Paste Product / Flight Link</span>
+              {isPlanningTrip ? (
+                <>
+                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span>Planning your trip...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <span>Plan My Trip</span>
+                </>
+              )}
             </button>
+          </form>
 
-            <button
-              type="button"
-              onClick={openExtensionModal}
-              className="hidden sm:inline-flex px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-red-600 to-amber-600 text-white hover:brightness-110 items-center gap-1.5 cursor-pointer shadow-md"
-            >
-              <Zap className="w-3.5 h-3.5 fill-white" />
-              <span>Launch Chrome Extension</span>
-            </button>
-          </div>
-
-          {/* MODE 1: URL Input Form */}
-          {scannerMode === 'url' && (
-            <div className="pt-1">
-              <form onSubmit={handleScanSubmit} className="bg-white/10 backdrop-blur-md p-2 rounded-2xl border border-white/20 flex flex-col sm:flex-row gap-2 shadow-2xl max-w-3xl">
-                <div className="flex-1 flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60">
-                  <LinkIcon className="w-4 h-4 text-cyan-400 shrink-0" />
-                  <input
-                    type="text"
-                    value={inputUrl}
-                    onChange={(e) => setInputUrl(e.target.value)}
-                    placeholder="Paste link: Amazon, Flipkart, Swiggy, Zomato, IndiGo, Blinkit, Booking.com..."
-                    className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isScanning}
-                  className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-cyan-500/30 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
-                >
-                  {isScanning ? (
-                    <>
-                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>Auditing 365d Trend...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4 text-amber-300" />
-                      <span>Audit Deal Truth</span>
-                    </>
-                  )}
-                </button>
-              </form>
+          {tripError && <p role="alert" className="text-xs font-semibold text-rose-300">{tripError}</p>}
+          {tripResult && (
+            <div className="max-w-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-500/10 border border-emerald-400/30 rounded-2xl px-4 py-3">
+              <div className="text-xs text-emerald-100">
+                <div className="font-extrabold text-sm text-white">{tripResult.title}</div>
+                <div>{tripResult.days} days in {tripResult.destination}, estimated {'\u20B9'}{Number(tripResult.total).toLocaleString('en-IN')}</div>
+                {tripResult.source === 'fallback' && <div className="text-amber-200 mt-0.5">Our AI was busy, so this is a simple outline.</div>}
+              </div>
+              <button
+                type="button"
+                onClick={() => downloadTripPdf(tripResult)}
+                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download PDF</span>
+              </button>
             </div>
           )}
 
-
-          {/* Quick Preset Chips for All 12 Verticals */}
           <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-300">
             <span className="font-semibold text-slate-400 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Presets:</span>
+              <span>Try:</span>
             </span>
-            <button
-              type="button"
-              onClick={() => handlePresetScan('sony wh-1000xm5 headphones')}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
-            >
-              🎧 Sony XM5 Headphones
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePresetScan('delhi to dubai flights')}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
-            >
-              ✈️ DEL → DXB Flights
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePresetScan('milk bread grocery')}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
-            >
-              ⚡ 10-Min Grocery
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePresetScan('biryani')}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
-            >
-              🍛 Live Biryani Deals
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePresetScan('goa hotels')}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
-            >
-              🏖️ Goa Stays
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePresetScan('airport cab')}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
-            >
-              🚖 Airport Cab
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePresetScan('home loan')}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
-            >
-              💳 Home Loans
-            </button>
+            {[['Goa', '4'], ['Thailand', '6'], ['Dubai', '5'], ['Manali', '5'], ['Kerala', '6']].map(([place, d]) => (
+              <button
+                key={place}
+                type="button"
+                onClick={() => { setTripDestination(place); setTripDays(d); }}
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
+              >
+                {place} · {d} days
+              </button>
+            ))}
           </div>
         </div>
       </section>

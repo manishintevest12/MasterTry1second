@@ -17,6 +17,9 @@ const TRUTH_POST_PATHS = [
   '/api/notifications/',
   '/api/admin',
   '/api/client-diag',
+  // Plan My Trip (owner 2 Dec): a bad destination or a rate limit must reach the user as the real message,
+  // not as a search-style "still gathering results, retrying automatically" notice.
+  '/api/trip/',
 ];
 
 const isMaskable = (req: Request): boolean => {
