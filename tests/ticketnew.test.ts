@@ -54,7 +54,10 @@ test('tn: parses real __NEXT_DATA__ movies with image, language, sessions; drops
   const o = offers[0];
   assert.equal(o.title, 'Jailer 2');
   assert.equal(o.seller, 'TicketNew');
-  assert.equal(o.sellerUrl, 'https://www.ticketnew.com/chennai/movies/jailer-2');
+  // OWNER 2 Dec 2026: the www host 301s to the apex (Cloudflare edge) and the worker's GET never
+  // followed it, so TicketNew contributed no offers at all. The apex host serves the listing and the
+  // movie page directly, so every TicketNew link is minted on it.
+  assert.equal(o.sellerUrl, 'https://ticketnew.com/chennai/movies/jailer-2');
   assert.equal(o.attributes!.image_url, 'https://b.zmtcdn.com/data/edition_assets/jailer2.jpg');
   assert.equal(o.attributes!.language, 'Tamil');
   assert.equal(o.attributes!.sessions_today, 87);

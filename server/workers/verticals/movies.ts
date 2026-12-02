@@ -150,9 +150,18 @@ async function enrichWithGw(
   aggs: Map<string, GwMovieAgg> | null,
   gwHost: 'district' | 'ticketnew',
   forSite?: string,
+  cityForLinks?: string,
 ): Promise<void> {
   const agg = matchAgg(aggs, String(o.title || ''));
   if (agg) {
+    // DECLARED FIRST (owner 2 Dec 2026): every deeplink below needs the city and today's date, and
+    // the theatre-row block used them while they were still declared further down. esbuild renames
+    // the shadowed copy to `cityName2`, so production threw "Cannot access 'cityName2' before
+    // initialization" for EVERY District offer and the card shipped with BookMyShow alone.
+    // The city also has to come from the CALLER: a gw offer carries no `location`, and TicketNew's
+    // seat route needs the city slug, so an empty one silently cost every TicketNew row its link.
+    const cityName = String(cityForLinks || (o.location as any)?.city || '');
+    const showDate = istTodayISO();
     o.price = agg.minPrice; // REAL area-level seat price observed in live sessions
     o.attributes = o.attributes || {};
     o.attributes['price_band'] = agg.minPrice < agg.maxPrice ? `₹${agg.minPrice}–₹${agg.maxPrice}` : `₹${agg.minPrice}`;
@@ -203,8 +212,6 @@ async function enrichWithGw(
     // step further — straight to the SEAT MAP of the show whose price we print, because the
     // cinema list hides which hall is actually cheapest. Session ids (sid/mid/fid/cid) come
     // from the same gateway payload, so the link is built, never guessed.
-    const cityName = String((o.location as any)?.city || '');
-    const showDate = istTodayISO();
     {
       // Every printed show carries its own seat link, so the cap matches the 24 shows we publish
       // (owner 30 Nov 2026: "make sure everything is deeplink").
@@ -453,7 +460,16 @@ export const moviesWorker: VerticalWorker = {
         let lastErr: any = null;
         for (const key of keys.slice(0, 2)) {
           try {
-            const res = await cffiFetch(`${TICKETNEW_BASE}/movies/${key}`, { timeoutMs: 25_000 });
+            // A host that redirects is not a blocked host: follow the edge's own Location once
+            // (owner 2 Dec 2026 — www.ticketnew.com 301s to the apex, which cost us the source).
+            let res = await cffiFetch(`${TICKETNEW_BASE}/movies/${key}`, { timeoutMs: 25_000, returnHeaders: true });
+            const redirect = Number(res.status) >= 300 && Number(res.status) < 400
+              ? String(res.headers?.location || res.headers?.Location || '')
+              : '';
+            if (redirect) {
+              const next = /^https?:\/\//i.test(redirect) ? redirect : `${TICKETNEW_BASE}${redirect.startsWith('/') ? '' : '/'}${redirect}`;
+              res = await cffiFetch(next, { timeoutMs: 25_000 });
+            }
             if (res.status === 403 || res.status === 429) {
               throw new AcquisitionError(res.status === 403 ? 'FORBIDDEN' : 'RATE_LIMITED', `TicketNew blocked: ${res.status}`, res.status);
             }
@@ -464,7 +480,7 @@ export const moviesWorker: VerticalWorker = {
             // REAL SEAT PRICES + THEATRES: TicketNew runs the same District gw mesh.
             // Fetch the city's cinema sessions (guest token) and attach live prices.
             const aggs = await gwCityMovieAggregates('ticketnew', key, 8).catch(() => null);
-            for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, 'ticketnew');
+            for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, 'ticketnew', undefined, city);
             return offers;
           } catch (e: any) {
             lastErr = e;
@@ -522,7 +538,7 @@ export const moviesWorker: VerticalWorker = {
         const tnKeys = ticketnewCityKeys(city);
         if (tnKeys.length) {
           const aggs = await gwCityMovieAggregates('ticketnew', tnKeys[0], 8).catch(() => null);
-          for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, 'ticketnew', 'Cinepolis India');
+          for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, 'ticketnew', 'Cinepolis India', city);
         }
         return offers;
       },
@@ -582,7 +598,7 @@ export const moviesWorker: VerticalWorker = {
           }
         }
         for (const o of offers.slice(0, 5)) {
-          await enrichWithGw(o, aggs, 'district');
+          await enrichWithGw(o, aggs, 'district', undefined, city);
           // CTA swap happens AFTER the trailer/imdb steps, which need the source's own page.
           // Trailer: the movie's own web page embeds the YouTube trailer (SSR).
           const url = String(o.sellerUrl || '');

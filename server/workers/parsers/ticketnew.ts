@@ -20,7 +20,11 @@ import type { RawSourceItem, SourceConfig } from '../../types';
 import { newRawItem } from '../../sources/contract';
 import { matchesQuery } from './bookmyshow';
 
-export const TICKETNEW_BASE = 'https://www.ticketnew.com';
+// OWNER 2 Dec 2026 ("movies mai sirf ek hi site aa raha hai"): www.ticketnew.com answers a 301 to
+// the apex host (Cloudflare edge), so the worker's plain GET saw a redirect instead of a page and
+// TicketNew never produced a single offer. The apex host serves the listing directly (200, same
+// __NEXT_DATA__), and its own deeplinks are on the apex too.
+export const TICKETNEW_BASE = 'https://ticketnew.com';
 
 /** Common city-key aliases: user city → TicketNew pCityKey candidates. */
 const CITY_ALIASES: Record<string, string[]> = {
