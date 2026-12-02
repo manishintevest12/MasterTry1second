@@ -496,7 +496,8 @@ class _AiPill extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.auto_awesome_rounded, size: 22, color: active ? Colors.white : T1SColors.blue600),
             const SizedBox(height: 2),
-            Text('AI INSIGHTS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: -0.2, color: active ? Colors.white : T1SColors.blue600)),
+            // OWNER 2 Dec ("ai insights ki jagah plan my trip likha ni aa raha hai"): the tab IS Plan My Trip now.
+            Text('PLAN MY TRIP', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: -0.2, color: active ? Colors.white : T1SColors.blue600)),
           ]),
         ),
       ),

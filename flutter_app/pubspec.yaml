@@ -5,7 +5,7 @@ description: >-
   in India. Every price comes from the real Try1Second engine; the app
   never invents data.
 publish_to: "none"
-version: 1.8.122+129
+version: 1.8.123+130
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

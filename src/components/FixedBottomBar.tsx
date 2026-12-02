@@ -69,7 +69,7 @@ export const FixedBottomBar: React.FC = () => {
         >
           <Sparkles className={`w-5 h-5 ${activeNavTab === 'insights' ? 'text-white' : 'text-blue-600'}`} />
           <span className="text-[11px] font-black tracking-tight mt-0.5 uppercase">
-            AI Insights
+            Plan My Trip
           </span>
         </button>
 
