@@ -1535,6 +1535,21 @@ class GroupCard extends StatelessWidget {
                           _ChipSpecs(it: it, vertical: vertical),
                         ],
                       ),
+                      // SELLER COMPARISON STRIP (owner 2 Dec 2026: "flutter app mai ni aa raha district,
+                      // ticketnew"): the web card has always printed "N Sellers Compared" and listed every
+                      // shop it priced; the app card showed only the winner, so District by Zomato and
+                      // TicketNew were invisible on the phone even when the server had them.
+                      if (g.rows.length > 1)
+                        _SellerStrip(
+                          rows: g.rows,
+                          onOpen: (row) => _openRedirect(
+                            context,
+                            sellerName: row.site,
+                            title: it.title,
+                            goUrl: row.item.url,
+                            vertical: it.vertical,
+                          ),
+                        ),
                       // MOVIE EXTRAS (owner 1 Dec 2026: "movie flutter app mai ye sb detail ni aa
                       // raha"). The web card has carried trailer / IMDb / critics / "N shows today" /
                       // the real theatre line since 22 Oct; the app card had only the price and the
@@ -2023,6 +2038,54 @@ class _MovieShowtimes extends StatelessWidget {
 /// same spec keys and same order, so the phone can never show less than the site for the same
 /// search. Every chip renders ONLY when the source published that value: no rating is invented,
 /// no show count is guessed, and the trailer opens through the tracked redirect like any other exit.
+
+/// Every shop the server priced for this group, cheapest first — the phone equivalent of the web
+/// card's "N Sellers Compared" line. A row with no live price still appears (named, "check price"),
+/// because a seller that carries the item but publishes no fare is information, not noise.
+class _SellerStrip extends StatelessWidget {
+  const _SellerStrip({required this.rows, required this.onOpen});
+  final List<OfferRow> rows;
+  final void Function(OfferRow row) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = [...rows]..sort((a, b) {
+        if (a.priceAvailable != b.priceAvailable) return a.priceAvailable ? -1 : 1;
+        return a.price.compareTo(b.price);
+      });
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${rows.length} sellers compared',
+            style: tx(context, 8.5, w: FontWeight.w900, color: muted(context))),
+        const SizedBox(height: 3),
+        Wrap(
+          spacing: 5,
+          runSpacing: 4,
+          children: sorted.take(4).map((r) {
+            final price = r.priceAvailable ? '\u20B9${r.price.round()}' : 'check price';
+            return GestureDetector(
+              onTap: () => onOpen(r),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: r.priceAvailable ? T1SColors.greenBg : T1SColors.slate100,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: border(context)),
+                ),
+                child: Text('${r.site} \u00B7 $price',
+                    style: tx(context, 8.5,
+                        w: FontWeight.w800,
+                        color: r.priceAvailable ? T1SColors.green : muted(context))),
+              ),
+            );
+          }).toList(),
+        ),
+      ]),
+    );
+  }
+}
+
 class _MovieExtras extends StatelessWidget {
   final CompareItem it;
   final void Function(String url) onOpen;

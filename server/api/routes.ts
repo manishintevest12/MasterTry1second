@@ -925,6 +925,18 @@ apiRouter.get('/history', async (req, res) => {
  * The typed city therefore replaces the profile city at the API boundary, for both /api/search/live and
  * /api/scrape/live, so every downstream layer sees the same destination.
  */
+// Verticals whose TYPED QUERY names a place. For every other vertical the query is a product/movie/service
+// name and the client's own `city` is the truth (owner 2 Dec: a movie search in the app answered with Mumbai
+// rows and only BookMyShow, because "Yeh Prem Mol Liya" was scraped into a city string).
+const PLACE_IN_QUERY_VERTICALS = new Set(['hotels', 'hotel', 'flights', 'flight', 'bus', 'cab', 'trains', 'train', 'nearby']);
+
+function cityForVertical(vertical: unknown, query: unknown, fallback: unknown): string {
+  const v = String(vertical || '').toLowerCase();
+  if (PLACE_IN_QUERY_VERTICALS.has(v)) return cityFromTypedQuery(query, fallback);
+  const own = String(fallback || '').trim();
+  return own.slice(0, 60);
+}
+
 function cityFromTypedQuery(query: unknown, fallback: unknown): string {
   const raw = String(query ?? '');
   const cleaned = raw
@@ -1115,7 +1127,7 @@ apiRouter.post('/search', async (req, res) => {
     query: String(req.body.query || '').slice(0, 300),
     vertical: normalizeVerticalId(req.body.vertical) as SearchInput['vertical'],
     pincode: req.body.pincode,
-    city: cityFromTypedQuery(req.body.query, req.body.city),
+    city: cityForVertical(req.body.vertical, req.body.query, req.body.city),
     locality: req.body.locality,
     lat: req.body.lat,
     lng: req.body.lng,
