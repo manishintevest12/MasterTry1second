@@ -32,6 +32,7 @@ import { isAccessoryOfQuery } from '../search/queryRelevance';
 import { basketVerdict, bestUnitPricesPerStore, computeStoreTotals, unitPriceOf, type BasketItemIn, type ItemCompare, type StoreOfferIn } from '../smartcart/basket';
 import { sourcesStatusReport } from '../sources/registry';
 import { parseRouteQuery, resolveCabQuery } from '../verticals/verticalEngine';
+import { enforceRequestedMovieCity } from '../search/movieCityGate';
 import { enforceRequestedRoute } from '../search/routeGate';
 import { geoSearch, geoReverse, geoSuggest } from '../common/geoProxy';
 import { canonicalCity, isKnownCity } from '../common/cityAlias';
@@ -1076,6 +1077,21 @@ async function finaliseLiveAnswer(response: any, vertical: string, dates: any, q
   const gated = gateRowsForDate((response.results || []) as any[], vertical, dates || {});
   // OWNER 9 Nov ("indore to hyderabad search par indore to delhi ka results"): a cached or last-verified
   // row for ANOTHER city pair must never be painted for this search. Same vertical scope as the date gate.
+  // MOVIES CITY GATE (owner 2 Dec): a movies answer must be the picked city's cinemas. BookMyShow's listing returns
+  // every city it knows, so an Indore search was painting MUMBAI / NCR / UDAIPUR cards.
+  if (query && ['movies', 'movie'].includes(String(vertical))) {
+    try {
+      const answerCity = String((response as any)?.location?.city || (dates as any)?.city || '');
+      const movieCityGate = enforceRequestedMovieCity(gated.rows as any[], answerCity);
+      if (movieCityGate.dropped) {
+        log.info('Search', 'movies city gate dropped rows for another city', {
+          vertical, city: answerCity, dropped: movieCityGate.dropped,
+          droppedCities: movieCityGate.droppedCities, kept: movieCityGate.kept.length, examples: movieCityGate.examples,
+        });
+        gated.rows = movieCityGate.kept;
+      }
+    } catch { /* never break an answer for a gate */ }
+  }
   if (query && ['flights', 'bus', 'cab'].includes(String(vertical))) {
     try {
       const requested = parseRouteQuery(String(query));
