@@ -37007,9 +37007,10 @@ function rowTokens(offer) {
   return tokens(parts.join(" "));
 }
 function isAccessoryOfQuery(title, rawQuery) {
-  let t = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  let t = String(title || "").replace(/\([^)]*\)/g, " ").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
   if (!t.trim()) return false;
   t = t.replace(CHARGING_CASE_RE, " ");
+  if (PACKAGED_GOOD_RE.test(t)) t = t.replace(PACKAGING_WORD_RE, " ");
   const q3 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
   return ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q3) || SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q3);
 }
@@ -37024,7 +37025,7 @@ function passesQueryRelevance(offer, parsed) {
   const rawQuery = String(q3?.rawQuery || q3?.raw || q3?.query || "");
   return !isAccessoryOfQuery(String(offer.title || ""), rawQuery);
 }
-var STOP2, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE;
+var STOP2, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE;
 var init_queryRelevance = __esm({
   "server/search/queryRelevance.ts"() {
     STOP2 = /* @__PURE__ */ new Set([
@@ -37068,9 +37069,11 @@ var init_queryRelevance = __esm({
       tabs: "tablet",
       ipad: "tablet"
     };
-    ACCESSORY_RE = /\b(stand|holder|case|cover|sleeve|skin|strap|band|tempered|protector|mount|armband|charger|charging|adapter|cable|pouch|sticker|guard|bag|backpack|dock|keyboard)\b/;
+    ACCESSORY_RE = /\b(stand|holder|case|cover|sleeve|skin|strap|band|tempered|protector|mount|armband|charger|charging|adapter|cable|pouch|sticker|guard|bag|backpack|dock|keyboard|carton|tray|dispenser|rack|organizer|organiser|storage)\b/;
     SUPPLEMENT_RE = /\b(multivitamin|supplement|capsule|effervescent|ashwagandha|probiotic|ayurvedic|vitamin|collagen|creatine|omega|glucosamine|melatonin|arnica|homeopath|magnesium|glutathione|biotin|calcium|whey|protein)/;
     CHARGING_CASE_RE = /\bcharging case\b/;
+    PACKAGED_GOOD_RE = /\b\d+(?:\.\d+)?\s?(?:ml|l|ltr|litre|liter|g|gm|gms|kg|kgs)\b/;
+    PACKAGING_WORD_RE = /\b(pouch|packet|sachet|pack|bag|bottle|jar|tin|can)\b/g;
   }
 });
 
@@ -37578,7 +37581,7 @@ function numericTokens(text) {
 function containsNumber(title, token) {
   return new RegExp(`(^|[^0-9])${token}([^0-9]|$)`).test(String(title || "").toLowerCase());
 }
-function gateFeedProductRows(rows, rawQuery, priceOf3) {
+function gateFeedProductRows(rows, rawQuery, priceOf3, opts = {}) {
   const query = String(rawQuery || "").trim();
   if (!rows.length || query.length < 2) return { kept: rows, dropped: [] };
   const dropped = [];
@@ -37595,7 +37598,7 @@ function gateFeedProductRows(rows, rawQuery, priceOf3) {
     }
     afterAccessory.push(row);
   }
-  const wanted = numericTokens(query);
+  const wanted = opts.enforceNumbers === false ? [] : numericTokens(query);
   let afterModel = afterAccessory;
   if (wanted.length) {
     afterModel = [];
@@ -41235,7 +41238,7 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist5 = 
     const manualAfter = combined.filter((r) => String(r?.id || "").startsWith("manual-")).length;
     log.info("Search", "manual finance rows after vertical engine", { vertical, before: manualBefore, after: manualAfter });
   }
-  if (String(vertical) === "ecommerce" && String(input.query || "").trim().length >= 2) {
+  if ((String(vertical) === "ecommerce" || String(vertical) === "grocery") && String(input.query || "").trim().length >= 2) {
     const priceOfRow2 = (o) => Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.listPrice ?? 0) || 0;
     const dept = getEcomDepartment(input.browseDepartmentId);
     if (dept) {
@@ -41249,7 +41252,7 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist5 = 
       });
       combined = collapseSellerVariants(combined, priceOfRow2);
     } else {
-      const gated = gateFeedProductRows(combined, String(input.query), priceOfRow2);
+      const gated = gateFeedProductRows(combined, String(input.query), priceOfRow2, { enforceNumbers: String(vertical) !== "grocery" });
       if (gated.dropped.length) {
         log.info("Search", "Withheld off-product e-commerce rows", {
           query: String(input.query).slice(0, 60),
@@ -42834,7 +42837,9 @@ function bestUnitPricesPerStore(name, offers) {
     if (!cur || o.price < cur.price) perStore.set(o.seller, { price: o.price, title: o.title, url: o.url });
   }
   const unitPrices = Array.from(perStore.entries()).map(([seller, v]) => ({ seller, price: v.price, title: v.title, url: v.url })).sort((a, b) => a.price - b.price);
-  return { unitPrices, foundTitle: bestKey ? groups.get(bestKey)[0]?.title || null : null };
+  const floor = unitPrices[0]?.price || 0;
+  const sane = floor > 0 ? unitPrices.filter((u) => u.price <= floor * 3) : unitPrices;
+  return { unitPrices: sane, foundTitle: bestKey ? groups.get(bestKey)[0]?.title || null : null };
 }
 function computeStoreTotals(items) {
   const notFound = items.filter((i) => !i.found).map((i) => i.name);
@@ -42844,7 +42849,7 @@ function computeStoreTotals(items) {
   for (const seller of storeNames) {
     let total = 0;
     let itemsCovered = 0;
-    const missing = [];
+    const missing2 = [];
     const itemized = [];
     for (const it of items) {
       const q3 = it.qty > 0 ? it.qty : 1;
@@ -42854,27 +42859,81 @@ function computeStoreTotals(items) {
         itemsCovered += 1;
         itemized.push({ name: it.name, qty: q3, price: match.price * q3, unitPrice: match.price, url: match.url });
       } else {
-        missing.push(it.name);
+        missing2.push(it.name);
       }
     }
-    stores.push({ seller, total, itemsCovered, itemsMissing: missing.length, missing, complete: missing.length === 0, itemized });
+    stores.push({ seller, total, itemsCovered, itemsMissing: missing2.length, missing: missing2, complete: missing2.length === 0, itemized });
   }
   const complete = stores.filter((s) => s.complete).sort((a, b) => a.total - b.total);
   const partial = stores.filter((s) => !s.complete).sort((a, b) => b.itemsCovered - a.itemsCovered || a.total - b.total);
   const best = complete[0];
   const worst = complete.length > 1 ? complete[complete.length - 1] : void 0;
+  const lines = [];
+  const missing = [];
+  for (const it of items) {
+    const q3 = it.qty > 0 ? it.qty : 1;
+    const cheapest2 = it.unitPrices[0];
+    if (!cheapest2) {
+      missing.push(it.name);
+      continue;
+    }
+    lines.push({ name: it.name, qty: q3, seller: cheapest2.seller, unitPrice: cheapest2.price, price: cheapest2.price * q3, url: cheapest2.url });
+  }
+  const spend = /* @__PURE__ */ new Map();
+  for (const l of lines) spend.set(l.seller, (spend.get(l.seller) || 0) + l.price);
+  const mix = {
+    total: Math.round(lines.reduce((a, l) => a + l.price, 0) * 100) / 100,
+    lines,
+    stores: Array.from(spend.entries()).sort((a, b) => b[1] - a[1]).map(([seller]) => seller),
+    covered: lines.length,
+    missing
+  };
   return {
     items,
     stores: [...complete, ...partial],
     best,
     savingsVsWorst: best && worst ? Math.max(0, Math.round((worst.total - best.total) * 100) / 100) : void 0,
-    notFound
+    notFound,
+    mix
   };
 }
 function basketVerdict(c) {
   const complete = c.stores.filter((s) => s.complete);
   const best = complete[0];
   const items = c.items.length;
+  const mix = c.mix;
+  if (!mix || mix.covered === 0) {
+    return {
+      kind: "empty",
+      store: null,
+      total: null,
+      nextStore: null,
+      nextTotal: null,
+      savesVsNext: null,
+      headline: "No store returned a price for this basket right now.",
+      detail: "Try a shorter product name (\u201Catta\u201D instead of \u201CAashirvaad atta 5 kg\u201D) and compare again."
+    };
+  }
+  const mixTotal = mix.total;
+  const whole = mix.covered === items;
+  const splitSaves = best ? Math.round((best.total - mixTotal) * 100) / 100 : 0;
+  const splitWins = whole && (!best || splitSaves > 0.5);
+  if (whole && splitWins) {
+    const single = mix.stores.length === 1 ? mix.stores[0] : null;
+    const perStore2 = /* @__PURE__ */ new Map();
+    for (const l of mix.lines) perStore2.set(l.seller, (perStore2.get(l.seller) || 0) + l.price);
+    const breakdown2 = Array.from(perStore2.entries()).sort((a, b) => b[1] - a[1]).map(([seller, amt]) => `${seller} ${rupees3(amt)}`).join(" + ");
+    return {
+      kind: "mix",
+      store: single || (best ? null : mix.stores[0] || null),
+      total: mixTotal,
+      nextStore: best ? best.seller : null,
+      nextTotal: best ? best.total : null,
+      savesVsNext: best && splitSaves > 0 ? splitSaves : null,
+      headline: single ? `Cheapest total: ${rupees3(mixTotal)} at ${single}` : `Cheapest total: ${rupees3(mixTotal)} for all ${items} item${items > 1 ? "s" : ""}`,
+      detail: single ? `Every item is cheapest at ${single} right now.` : `${breakdown2}.${best ? ` All at ${best.seller} would be ${rupees3(best.total)}${splitSaves > 0 ? ` \u2014 ${rupees3(splitSaves)} more` : ""}.` : ""}`
+    };
+  }
   if (best) {
     const next = complete[1] || null;
     const saves = next ? Math.round((next.total - best.total) * 100) / 100 : null;
@@ -42889,30 +42948,19 @@ function basketVerdict(c) {
       detail: next ? saves != null && saves > 0 ? `${rupees3(saves)} less than ${next.seller} for the same ${items} item${items > 1 ? "s" : ""}.` : `${next.seller} costs the same for this basket.` : `The only store carrying all ${items} item${items > 1 ? "s" : ""} right now.`
     };
   }
-  const priced = c.stores.filter((s) => s.itemsCovered > 0).sort((a, b) => b.itemsCovered - a.itemsCovered || a.total - b.total);
-  const closest = priced[0];
-  if (!closest) {
-    return {
-      kind: "empty",
-      store: null,
-      total: null,
-      nextStore: null,
-      nextTotal: null,
-      savesVsNext: null,
-      headline: "No store returned a price for this basket right now.",
-      detail: "Try a shorter product name (\u201Catta\u201D instead of \u201CAashirvaad atta 5 kg\u201D) and compare again."
-    };
-  }
-  const missing = closest.missing.slice(0, 3).join(", ") + (closest.missing.length > 3 ? "\u2026" : "");
+  const missing = mix.missing.slice(0, 3).join(", ") + (mix.missing.length > 3 ? "\u2026" : "");
+  const perStore = /* @__PURE__ */ new Map();
+  for (const l of mix.lines) perStore.set(l.seller, (perStore.get(l.seller) || 0) + l.price);
+  const breakdown = Array.from(perStore.entries()).sort((a, b) => b[1] - a[1]).map(([seller, amt]) => `${seller} ${rupees3(amt)}`).join(" + ");
   return {
     kind: "partial",
-    store: closest.seller,
-    total: closest.total,
+    store: mix.stores[0] || null,
+    total: mixTotal,
     nextStore: null,
     nextTotal: null,
     savesVsNext: null,
-    headline: `No single store has the whole basket. Closest: ${closest.seller} \u2014 ${closest.itemsCovered}/${items} items, ${rupees3(closest.total)}`,
-    detail: `Still missing there: ${missing}. The totals below show what each store does and does not carry.`
+    headline: `Cheapest total so far: ${rupees3(mixTotal)} for ${mix.covered}/${items} item${items > 1 ? "s" : ""}`,
+    detail: `${breakdown}. No store priced: ${missing}.`
   };
 }
 var rupees3;
