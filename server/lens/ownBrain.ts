@@ -120,7 +120,7 @@ export function readRoute(text: string): { from: string; to: string } | undefine
     .replace(/\b(bhai|bhaiya|please|pls|mujhe|me|mein|mai|chahiye|chahie|ka|ki|ke|rate|price|fare|ticket|tickets|booking|book|karo|kar|do|dena|want|need|a|an|the|for|on)\b/g, ' ')
     // OWNER 3 Dec: politeness in front of a real question must not become a city ("thanks, ab delhi se mumbai"
     // was searched as "Thanks Ab Delhi to Mumbai").
-    .replace(/\b(thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|ha|hmm|so|now)\b/g, ' ')
+    .replace(/\b(thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|ha|hmm|so|now|hi|hii|hello|hey|namaste|namaskar|salaam|bro)\b/g, ' ')
     // dates and budgets live in the same sentence and must never become a city ("kal indore se bhopal")
     .replace(/\b(aaj|ajj|kal|kall|parso|parson|tomorrow|today|tonight|day\s+after\s+tomorrow|subah|shaam|raat)\b/g, ' ')
     .replace(/\b(hazaar|hazar|hazar|thousand|lakh|lac|lakhs|crore|cr|k|kam|tak|andar|neeche|budget|under|below|max|upto)\b/g, ' ')

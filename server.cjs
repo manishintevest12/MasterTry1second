@@ -3258,7 +3258,7 @@ var init_assistantIntent = __esm({
       creditcards: "Credit Cards",
       account: "Bank Accounts"
     };
-    FILLER = /\b(batao|bata\s*do|bataiye|dikhao|dikha\s*do|dikhaiye|dhundo|dhoondo|chahiye|chahie|kitna|kitne|kya|hai|hain|ka|ki|ke|ko|me|mein|mai|se|tak|ka\s*rate|rate|rates|price|prices|fare|fares|kimat|keemat|please|pls|show|tell|me|find|search|check|what|is|are|the|of|for|a|an|i|want|need|looking|cheapest|sasta|sabse|best|flight|flights|airfare|ticket|tickets|bus|buses|hotel|hotels|cab|taxi|thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|hmm|so|now)\b/gi;
+    FILLER = /\b(batao|bata\s*do|bataiye|dikhao|dikha\s*do|dikhaiye|dhundo|dhoondo|chahiye|chahie|kitna|kitne|kya|hai|hain|ka|ki|ke|ko|me|mein|mai|se|tak|ka\s*rate|rate|rates|price|prices|fare|fares|kimat|keemat|please|pls|show|tell|me|find|search|check|what|is|are|the|of|for|a|an|i|want|need|looking|cheapest|sasta|sabse|best|flight|flights|airfare|ticket|tickets|bus|buses|hotel|hotels|cab|taxi|thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|hmm|so|now|hi|hii|hello|hey|namaste|namaskar|salaam|bro|bhai)\b/gi;
     MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   }
 });
@@ -3304,7 +3304,7 @@ function readRoute(text) {
   const t = text.toLowerCase().replace(/[?.!,]/g, " ");
   const m = t.match(/\b([a-z][a-z .]{1,24}?)\s+(?:to|se|→|->|from)\s+([a-z][a-z .]{1,24}?)(?=\s+(?:flight|flights|bus|buses|cab|taxi|train|ka|ki|ke|rate|price|fare|kal|aaj|tomorrow|today|on|for|chahiye|tak)\b|\s*$)/i);
   if (!m) return void 0;
-  const tidy = (s) => s.replace(/\b(bhai|bhaiya|please|pls|mujhe|me|mein|mai|chahiye|chahie|ka|ki|ke|rate|price|fare|ticket|tickets|booking|book|karo|kar|do|dena|want|need|a|an|the|for|on)\b/g, " ").replace(/\b(thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|ha|hmm|so|now)\b/g, " ").replace(/\b(aaj|ajj|kal|kall|parso|parson|tomorrow|today|tonight|day\s+after\s+tomorrow|subah|shaam|raat)\b/g, " ").replace(/\b(hazaar|hazar|hazar|thousand|lakh|lac|lakhs|crore|cr|k|kam|tak|andar|neeche|budget|under|below|max|upto)\b/g, " ").replace(/\b\d+\s*(?:g|kg|ml|l|pack|pcs|piece|pieces|nights?|days?|din|raat|log|people|persons?|passengers?)\b/g, " ").replace(/[\d,₹]+/g, " ").replace(/\s+/g, " ").trim();
+  const tidy = (s) => s.replace(/\b(bhai|bhaiya|please|pls|mujhe|me|mein|mai|chahiye|chahie|ka|ki|ke|rate|price|fare|ticket|tickets|booking|book|karo|kar|do|dena|want|need|a|an|the|for|on)\b/g, " ").replace(/\b(thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|ha|hmm|so|now|hi|hii|hello|hey|namaste|namaskar|salaam|bro)\b/g, " ").replace(/\b(aaj|ajj|kal|kall|parso|parson|tomorrow|today|tonight|day\s+after\s+tomorrow|subah|shaam|raat)\b/g, " ").replace(/\b(hazaar|hazar|hazar|thousand|lakh|lac|lakhs|crore|cr|k|kam|tak|andar|neeche|budget|under|below|max|upto)\b/g, " ").replace(/\b\d+\s*(?:g|kg|ml|l|pack|pcs|piece|pieces|nights?|days?|din|raat|log|people|persons?|passengers?)\b/g, " ").replace(/[\d,₹]+/g, " ").replace(/\s+/g, " ").trim();
   const from = tidy(m[1]);
   const to = tidy(m[2]);
   const isPlace = (v) => v.length >= 2 && v.length <= 30 && !/\d/.test(v) && !/^(k|kg|g|l|ml|pcs|pack)$/i.test(v);
