@@ -208,12 +208,26 @@ export function buildItinerary(input: EngineInput): EnginePlan {
           theme = `Arrive in ${place} and settle in`;
           acts.push({ name: `Airport or station transfer to your hotel in ${place}`, duration: '1 hr', detail: 'Pre-paid taxi or app cab on arrival.' });
         }
+        // Worldwide coverage without inventing venues: a real structure for the day (one area in the morning,
+        // something local after lunch, the evening free), and an honest note that we have no vetted list yet.
         acts.push({
-          name: `Local sightseeing in ${place}`,
-          duration: isArrival ? '2 hrs' : '5 hrs',
-          detail: `We do not have a vetted list for ${place} yet, so pick the top sights from the local tourism board or your hotel desk. Do not over-schedule: one area per day works best.`,
+          name: `${place}: main sight or old town, morning`,
+          duration: isArrival ? '2 hrs' : '3 hrs',
+          detail: `We do not have a vetted list for ${place} yet. Start with the one sight every guide agrees on (ask your hotel desk or the local tourism board), and stay in one area rather than crossing the city.`,
         });
-        dayCost += 600;
+        if (!isArrival) {
+          acts.push({
+            name: `${place}: local market, museum or viewpoint`,
+            duration: '2 hrs',
+            detail: 'Pick whatever is closest to the morning sight; a market or a viewpoint is the cheapest way to see how the place actually works.',
+          });
+          acts.push({
+            name: `Evening free in ${place}`,
+            duration: '2 hrs',
+            detail: 'Keep the evening unplanned: a local restaurant and a walk is the part most travellers remember.',
+          });
+        }
+        dayCost += isArrival ? 600 : 1400;
         theme = isArrival ? `Arrive in ${place} and settle in` : `Explore ${place}`;
       }
       if (!theme) theme = picked.length ? `${place}: ${picked[0].name.split('(')[0].trim()}` : `A day in ${place}`;

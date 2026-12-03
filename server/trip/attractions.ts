@@ -13,6 +13,8 @@
  *  - a place with no entry here still gets an honest plan (see itinerary.ts), it just does not get named
  *    venues it cannot vouch for.
  */
+import { WORLD_PLACES } from './attractionsWorld';
+
 export type AttractionKind = 'sight' | 'nature' | 'beach' | 'temple' | 'market' | 'museum' | 'show' | 'daytrip' | 'food' | 'walk';
 
 export interface Attraction {
@@ -738,6 +740,9 @@ export const PLACES: Record<string, PlaceContent> = {
     gettingAround: 'Walking inside the centre, metro and buses for the Vatican and Ostia.',
   },
 };
+
+// The world corpus lives in its own file so each stays readable; lookups see one table.
+Object.assign(PLACES, WORLD_PLACES);
 
 /** Lookup that tolerates "Bangkok, Thailand", "Phuket (Thailand)" and similar typing. */
 export function findPlace(raw: string): PlaceContent | null {

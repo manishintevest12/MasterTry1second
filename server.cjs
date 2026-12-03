@@ -55569,6 +55569,2136 @@ var init_tripQuotes = __esm({
   }
 });
 
+// server/trip/attractionsWorld.ts
+var A, WORLD_PLACES;
+var init_attractionsWorld = __esm({
+  "server/trip/attractionsWorld.ts"() {
+    A = (name, kind, hours, area, note, evening = false) => ({ name, kind, hours, area, note, evening });
+    WORLD_PLACES = {
+      // ------------------------------------------------------------------ Europe
+      barcelona: {
+        tagline: "Gaudi architecture, gothic lanes and city beaches",
+        attractions: [
+          A("Sagrada Familia", "sight", 2, "Eixample", "Gaudi\u2019s unfinished basilica; timed entry, towers cost extra."),
+          A("Park Guell", "sight", 2, "Gracia", "Mosaic terraces and city views; the monumental zone needs a ticket."),
+          A("Gothic Quarter and Barcelona Cathedral", "walk", 2, "Ciutat Vella", "Roman walls, medieval lanes and the cathedral square."),
+          A("La Rambla and Boqueria market", "market", 1.5, "Ciutat Vella", "The long central promenade and the covered market off it.", true),
+          A("Barceloneta beach", "beach", 2.5, "Barceloneta", "City beach with a long promenade and seafood restaurants.")
+        ],
+        knowBefore: ["Pickpocketing is the real risk here, especially on La Rambla and the metro.", "Many sights close on Mondays; book Sagrada Familia online."],
+        gettingAround: "Metro T-casual card, walking inside the old town."
+      },
+      madrid: {
+        tagline: "royal palaces, world-class art museums and late dinners",
+        attractions: [
+          A("Prado Museum", "museum", 3, "Paseo del Prado", "Velazquez, Goya and Bosch in Spain\u2019s main art museum."),
+          A("Royal Palace", "sight", 2, "Palacio", "The official royal residence, with the armoury next door."),
+          A("Plaza Mayor and Puerta del Sol", "walk", 1.5, "Centro", "Arcaded square and the city\u2019s busy centre."),
+          A("Retiro Park", "nature", 2, "Retiro", "Boating lake, crystal palace and long tree-lined avenues."),
+          A("Reina Sofia", "museum", 2, "Atocha", "Picasso\u2019s Guernica and modern Spanish art.")
+        ],
+        knowBefore: ["Dinner starts at 21:00 or later; kitchens are shut in the late afternoon.", "Museums have free evening windows but the queues are long."],
+        gettingAround: "Metro is fast and cheap; the centre is walkable."
+      },
+      lisbon: {
+        tagline: "tiled hills, trams and pastel de nata",
+        attractions: [
+          A("Belem Tower and Jeronimos Monastery", "sight", 3, "Belem", "Age-of-discovery monuments on the river; the monastery is the better visit."),
+          A("Alfama and the 28 tram", "walk", 2, "Alfama", "Steep medieval quarter with fado houses; the tram is the classic ride."),
+          A("Castelo de Sao Jorge", "sight", 1.5, "Castelo", "Moorish castle above the city with the best rooftop view."),
+          A("Time Out Market", "food", 1.5, "Cais do Sodre", "Food hall of Lisbon\u2019s better restaurants and a good lunch stop.", true),
+          A("Sintra day trip", "daytrip", 7, "Sintra", "Pena Palace and Quinta da Regaleira in the hills; train from Rossio.")
+        ],
+        knowBefore: ["The hills are steep; comfortable shoes matter more than a taxi budget.", "Buy a Viva Viagem card for trams, metro and trains."],
+        gettingAround: "Trams and metro; Sintra by commuter train from Rossio."
+      },
+      amsterdam: {
+        tagline: "canals, cycling and world-class museums",
+        attractions: [
+          A("Rijksmuseum", "museum", 3, "Museumplein", "Rembrandt\u2019s Night Watch and the Dutch golden age."),
+          A("Van Gogh Museum", "museum", 2, "Museumplein", "The largest Van Gogh collection; timed slots only."),
+          A("Anne Frank House", "museum", 1.5, "Jordaan", "The hiding place and diary; tickets release online only, weeks ahead."),
+          A("Canal cruise", "walk", 1.5, "Centrum", "The classic way to see the ring of canals.", true),
+          A("Jordaan and Nine Streets", "walk", 2, "Jordaan", "Boutiques, brown cafes and quiet canal corners.")
+        ],
+        knowBefore: ["Anne Frank House sells out; there is no door sale.", "Watch for bikes: the cycle lanes are not for walking."],
+        gettingAround: "Trams, metro and rented bikes; almost everything is walkable."
+      },
+      berlin: {
+        tagline: "cold-war history, street art and a serious nightlife",
+        attractions: [
+          A("Brandenburg Gate and Reichstag", "sight", 2, "Mitte", "The gate, the parliament dome (register ahead) and the wall line."),
+          A("East Side Gallery", "walk", 1.5, "Friedrichshain", "The longest surviving stretch of the Wall, painted by artists."),
+          A("Museum Island", "museum", 3, "Mitte", "Pergamon and Neues Museum; a day pass covers several."),
+          A("Checkpoint Charlie and Topography of Terror", "museum", 2, "Kreuzberg", "The border crossing and the documentation centre on the SS."),
+          A("Tempelhofer Feld", "nature", 1.5, "Tempelhof", "The old airport turned public park, walked along the runways.")
+        ],
+        knowBefore: ["Museums mostly close on Mondays.", "Buy an AB transport ticket and validate it before boarding."],
+        gettingAround: "U-Bahn and S-Bahn; the city is spread out, so plan by line."
+      },
+      munich: {
+        tagline: "beer halls, baroque squares and Alpine day trips",
+        attractions: [
+          A("Marienplatz and the Glockenspiel", "walk", 1.5, "Altstadt", "The central square and the clock tower show at 11:00 and 12:00."),
+          A("Nymphenburg Palace", "sight", 2.5, "Neuhausen", "Baroque summer palace with a long garden."),
+          A("Deutsches Museum", "museum", 3, "Isarinsel", "Science and technology museum on the river island."),
+          A("Viktualienmarkt", "market", 1.5, "Altstadt", "Open-air food market with beer garden in the middle.", true),
+          A("Neuschwanstein day trip", "daytrip", 8, "Bavaria", "The fairy-tale castle; train to Fussen then bus, book the castle slot.")
+        ],
+        knowBefore: ["Sunday is quiet: shops shut, museums open.", "Neuschwanstein needs a timed ticket bought in advance."],
+        gettingAround: "U-Bahn and trams; Bavaria ticket for regional trains."
+      },
+      prague: {
+        tagline: "a castle skyline, cobbled lanes and cheap good beer",
+        attractions: [
+          A("Prague Castle and St Vitus Cathedral", "sight", 3, "Hradcany", "The castle complex above the river; cathedral entry is separate."),
+          A("Charles Bridge at sunrise", "walk", 1, "Mala Strana", "The stone bridge with statues; go early to avoid the crowd."),
+          A("Old Town Square and the astronomical clock", "walk", 1.5, "Stare Mesto", "The clock strikes hourly and the square fills for it."),
+          A("Josefov Jewish Quarter", "museum", 2.5, "Josefov", "Old synagogues and the cemetery, one combined ticket."),
+          A("Vysehrad", "nature", 2, "Vysehrad", "Fortress park with river views, quieter than the castle.")
+        ],
+        knowBefore: ["Currency is the koruna, not the euro; card is widely accepted.", "The clock show is short; the crowd is the event."],
+        gettingAround: "Trams and metro; the old town is walkable."
+      },
+      vienna: {
+        tagline: "imperial palaces, coffee houses and opera",
+        attractions: [
+          A("Schonbrunn Palace", "sight", 3, "Hietzing", "The Habsburg summer palace and its gardens; book the grand tour."),
+          A("Hofburg and the Spanish Riding School", "sight", 2, "Innere Stadt", "Imperial apartments and the Lippizaner horses."),
+          A("St Stephen\u2019s Cathedral", "temple", 1.5, "Innere Stadt", "The tiled roof and the tower climb over the old centre."),
+          A("Belvedere and Klimt", "museum", 2, "Landstrasse", "The Kiss and Austrian art in a baroque palace."),
+          A("Naschmarkt", "market", 1.5, "Wienzeile", "Long food market with places to eat at the far end.", true)
+        ],
+        knowBefore: ["Standing tickets at the opera are cheap; queue an hour before.", "Coffee house service is slow by design."],
+        gettingAround: "Trams, U-Bahn and walking; the Ring is a tram loop."
+      },
+      budapest: {
+        tagline: "thermal baths, a grand parliament and ruin bars",
+        attractions: [
+          A("Parliament", "sight", 1.5, "Lip\xF3tv\xE1ros", "Guided tours only, book ahead; the building faces the river."),
+          A("Buda Castle and Fisherman\u2019s Bastion", "sight", 3, "Buda", "Castle hill, the bastion terraces and the view across to Pest."),
+          A("Szechenyi thermal baths", "nature", 3, "Varosliget", "Outdoor thermal pools in the city park."),
+          A("Great Market Hall", "market", 1.5, "Fovam ter", "Two floors of paprika, langos and souvenirs.", true),
+          A("Ruin bars in the Jewish Quarter", "show", 2, "Erzsebetvaros", "Derelict buildings turned bars, Szimpla being the famous one.", true)
+        ],
+        knowBefore: ["The forint is the currency; exchange offices beat airport rates.", "Baths need swim caps in some pools."],
+        gettingAround: "Trams and metro; Buda and Pest are joined by bridges."
+      },
+      venice: {
+        tagline: "canals, glass and a city best seen on foot",
+        attractions: [
+          A("St Mark\u2019s Square and Basilica", "sight", 2, "San Marco", "The basilica, the campanile and the doge\u2019s palace next door."),
+          A("Doge\u2019s Palace and Bridge of Sighs", "museum", 2.5, "San Marco", "The republic\u2019s seat of power and the prison crossing."),
+          A("Rialto Bridge and market", "market", 1.5, "Rialto", "The bridge, and the produce market behind it in the morning."),
+          A("Gondola ride", "show", 1, "San Marco", "Half-hour ride on the smaller canals; agree the price first.", true),
+          A("Murano and Burano", "daytrip", 5, "Lagoon", "Glass island and the painted houses; vaporetto from Fondamente Nove.")
+        ],
+        knowBefore: ["Cruise-ship day trippers peak 10:00-16:00; mornings are calmer.", "Water buses cost more than walking; buy a day pass if you hop."],
+        gettingAround: "Walking plus vaporetto; no cars on the island."
+      },
+      florence: {
+        tagline: "Renaissance art in a compact walkable centre",
+        attractions: [
+          A("Uffizi Gallery", "museum", 3, "Centro Storico", "Botticelli and the Renaissance canon; book a slot."),
+          A("Duomo and Brunelleschi\u2019s dome", "sight", 2.5, "Duomo", "The cathedral and the dome climb, one combined ticket."),
+          A("Accademia and Michelangelo\u2019s David", "museum", 1.5, "San Marco", "The David, plus unfinished slaves."),
+          A("Ponte Vecchio", "walk", 1, "Oltrarno", "The jewellers\u2019 bridge over the Arno, best at sunset.", true),
+          A("Piazzale Michelangelo", "walk", 1.5, "Oltrarno", "The terrace with the postcard view of the city.", true)
+        ],
+        knowBefore: ["Major museums close on Mondays; book Uffizi and Accademia online.", "The centre is a ZTL: do not drive into it."],
+        gettingAround: "Everything walkable; buses for Fiesole and the station."
+      },
+      milan: {
+        tagline: "the Duomo, Leonardo and Italian fashion",
+        attractions: [
+          A("Duomo and rooftop terraces", "sight", 2, "Centro", "Marble cathedral with a walkable roof; lifts cost extra."),
+          A("The Last Supper", "museum", 1, "Magenta", "Leonardo\u2019s mural; 15-minute timed slots sold weeks ahead."),
+          A("Galleria Vittorio Emanuele II", "walk", 1, "Centro", "The glass arcade between the Duomo and La Scala."),
+          A("Castello Sforzesco", "museum", 2, "Castello", "The Sforza castle and its museums, including Michelangelo\u2019s last piet\xE0."),
+          A("Navigli canals", "food", 2, "Navigli", "Aperitivo along the canals in the evening.", true)
+        ],
+        knowBefore: ["The Last Supper must be booked; there is no walk-in.", "Aperitivo prices include the buffet in most Navigli bars."],
+        gettingAround: "Metro and trams; the centre is walkable."
+      },
+      athens: {
+        tagline: "the Acropolis and a city of ruins and rooftop bars",
+        attractions: [
+          A("Acropolis and Parthenon", "sight", 3, "Acropolis", "The hilltop temples; go at opening to beat heat and crowds."),
+          A("Acropolis Museum", "museum", 2, "Makrigianni", "The finds from the hill, with a glass floor over the excavation."),
+          A("Ancient Agora", "sight", 1.5, "Monastiraki", "The market square of ancient Athens and a well-preserved temple."),
+          A("Plaka and Anafiotika", "walk", 2, "Plaka", "Village lanes under the Acropolis."),
+          A("Cape Sounion day trip", "daytrip", 5, "Attica", "The temple of Poseidon on the cliff, best at sunset.")
+        ],
+        knowBefore: ["Acropolis tickets are timed in summer; heat can close the site midday.", "Much of the centre is marble and slippery when wet."],
+        gettingAround: "Metro to Acropoli and Monastiraki, walking for the centre."
+      },
+      santorini: {
+        tagline: "caldera villages, sunsets and volcanic beaches",
+        attractions: [
+          A("Oia sunset walk", "walk", 2, "Oia", "The caldera path and the famous sunset; arrive early for a spot.", true),
+          A("Fira to Oia cliff path", "walk", 3, "Caldera", "Ten-kilometre rim walk between the two villages."),
+          A("Akrotiri excavation", "museum", 1.5, "Akrotiri", "Bronze-age town under a roof, often called the Greek Pompeii."),
+          A("Red Beach and Perissa", "beach", 3, "South coast", "Volcanic sand beaches; Red Beach is a short walk from the car park."),
+          A("Caldera catamaran cruise", "daytrip", 5, "Caldera", "Boat to the hot springs and the volcano islet.")
+        ],
+        knowBefore: ["Ships and flights peak in July-August; May and October are calmer.", "Buses are cheap but crowded at sunset."],
+        gettingAround: "Local buses between villages; ATVs and taxis for the rest."
+      },
+      interlaken: {
+        tagline: "two lakes, one valley and the Jungfrau above it",
+        attractions: [
+          A("Jungfraujoch", "daytrip", 8, "Jungfrau", "Train to the saddle station; expensive and weather-dependent."),
+          A("Lauterbrunnen valley", "nature", 3, "Lauterbrunnen", "Waterfalls and cliff walls; train from Interlaken West."),
+          A("Harder Kulm", "nature", 2, "Interlaken", "Funicular to the viewpoint over both lakes."),
+          A("Lake Brienz boat", "nature", 3, "Brienz", "Steamer along the turquoise lake to Brienz."),
+          A("Paragliding over the valley", "show", 2, "Interlaken", "Tandem flights land in the town centre.")
+        ],
+        knowBefore: ["Mountain railways are costly; a pass usually pays off after two trips.", "Check the webcams before paying for a summit ticket."],
+        gettingAround: "Trains and buses are clockwork; walking inside town."
+      },
+      reykjavik: {
+        tagline: "a small capital and a volcanic country around it",
+        attractions: [
+          A("Hallgrimskirkja and the city view", "temple", 1, "Centrum", "The concrete church tower overlooks the whole city."),
+          A("Golden Circle", "daytrip", 8, "Southwest", "Thingvellir, Geysir and Gullfoss in one loop."),
+          A("Blue Lagoon or Sky Lagoon", "nature", 3, "Grindavik", "Geothermal bathing; book a slot, it sells out."),
+          A("Northern lights hunt", "nature", 4, "Countryside", "Coach or self-drive chase on a clear dark night.", true),
+          A("Whale watching from the old harbour", "nature", 3, "Harbour", "Puffins in summer, minke and humpback on good days.")
+        ],
+        knowBefore: ["Weather changes fast; check road conditions before any drive.", "Everything is card-first, cash is barely used."],
+        gettingAround: "Rental car for the ring road, buses inside the capital."
+      },
+      copenhagen: {
+        tagline: "canals, design and the best sandwich in the north",
+        attractions: [
+          A("Nyhavn", "walk", 1.5, "Nyhavn", "The painted harbour houses; canal boats leave from here.", true),
+          A("Tivoli Gardens", "show", 3, "Vesterbro", "The old amusement park in the middle of the city.", true),
+          A("Christiansborg Palace", "sight", 2, "Slotsholmen", "Parliament, royal reception rooms and the tower."),
+          A("Torvehallerne food hall", "food", 1.5, "Norreport", "Two halls of smorrebrod, coffee and produce.", true),
+          A("Louisiana Museum day trip", "daytrip", 5, "Humlebaek", "Modern art on the coast; train north then a short walk.")
+        ],
+        knowBefore: ["Bikes have right of way; look before stepping into the lane.", "Many museums close on Mondays."],
+        gettingAround: "Metro, bikes and walking; the city is flat."
+      },
+      stockholm: {
+        tagline: "islands, old town and a cold clean harbour",
+        attractions: [
+          A("Gamla Stan", "walk", 2, "Gamla Stan", "The old town island: narrow lanes and the royal palace."),
+          A("Vasa Museum", "museum", 2, "Djurgarden", "A 17th-century warship raised intact from the harbour."),
+          A("Djurgarden island", "nature", 3, "Djurgarden", "Skansen open-air museum and green walks."),
+          A("Archipelago boat trip", "daytrip", 5, "Archipelago", "Ferry to Vaxholm or Sandhamn through the islands."),
+          A("Fotografiska", "museum", 1.5, "Sodermalm", "Photography museum with late opening and a top-floor cafe.", true)
+        ],
+        knowBefore: ["Card payments only at most places.", "The archipelago ferries are part of the public transport network."],
+        gettingAround: "Metro, trams and ferries; walkable centre."
+      },
+      oslo: {
+        tagline: "fjord city with sculpture parks and Viking ships",
+        attractions: [
+          A("Vigeland Park", "nature", 2, "Frogner", "Sculpture park with hundreds of Gustav Vigeland figures."),
+          A("Opera House roof walk", "sight", 1, "Bj\xF8rvika", "Walk up the sloping marble roof for the fjord view."),
+          A("Viking Ship Museum area", "museum", 2, "Bygdoy", "Bygdoy island museums, reached by ferry."),
+          A("Holmenkollen", "nature", 2, "Holmenkollen", "Ski jump and viewpoint above the city; metro to the top."),
+          A("Fjord sauna and swim", "nature", 2, "Sorenga", "Floating saunas with a cold dip in the fjord.", true)
+        ],
+        knowBefore: ["Norway is expensive; groceries and a picnic keep the budget sane.", "Buy a 24-hour transport pass if you use the metro and ferries."],
+        gettingAround: "Metro, trams and ferries; compact centre."
+      },
+      helsinki: {
+        tagline: "design, islands and a ferry away from Tallinn",
+        attractions: [
+          A("Suomenlinna", "sight", 3, "Island", "Sea fortress on the ferry from the market square."),
+          A("Temppeliaukio rock church", "temple", 1, "T\xF6\xF6l\xF6", "Church cut into solid granite."),
+          A("Market Square and Old Market Hall", "market", 1.5, "Kauppatori", "Salmon, berries and the ferry pier.", true),
+          A("Design District", "walk", 2, "Punavuori", "Finnish design shops and studios."),
+          A("Tallinn day trip", "daytrip", 7, "Estonia", "Two-hour ferry to the medieval old town and back.")
+        ],
+        knowBefore: ["Ferries to Tallinn are frequent and cheap; carry your passport.", "Many churches ask for silence during services."],
+        gettingAround: "Trams and walking; ferries for the islands."
+      },
+      warsaw: {
+        tagline: "a rebuilt old town and a heavy 20th-century history",
+        attractions: [
+          A("Old Town and Market Square", "walk", 2, "Stare Miasto", "Reconstructed after the war, now UNESCO-listed."),
+          A("POLIN museum", "museum", 2.5, "Muranow", "History of Polish Jews, one of the best museums in Europe."),
+          A("Warsaw Uprising Museum", "museum", 2, "Wola", "The 1944 uprising, told through documents and film."),
+          A("Lazienki Park", "nature", 2, "Lazienki", "Palace on the lake with peacocks and summer concerts."),
+          A("Vistula boulevards", "walk", 1.5, "Powisle", "Riverside bars and beach clubs in summer.", true)
+        ],
+        knowBefore: ["Most museums close on Mondays.", "Tram and metro tickets are sold in machines on board."],
+        gettingAround: "Trams, metro and walking."
+      },
+      krakow: {
+        tagline: "a medieval square and the weight of Auschwitz nearby",
+        attractions: [
+          A("Main Market Square and St Mary\u2019s Basilica", "walk", 2, "Stare Miasto", "The largest medieval square in Europe; the trumpeter plays hourly."),
+          A("Wawel Castle", "sight", 3, "Wawel", "Royal castle and cathedral above the Vistula."),
+          A("Kazimierz", "walk", 2, "Kazimierz", "The old Jewish quarter, now cafes and synagogues."),
+          A("Auschwitz-Birkenau", "daytrip", 7, "Oswiecim", "Memorial and museum; book a timed entry and go with a guide."),
+          A("Wieliczka salt mine", "daytrip", 5, "Wieliczka", "Underground chambers and chapels carved in salt.")
+        ],
+        knowBefore: ["Auschwitz requires a booking; it is not a light visit, allow the whole day.", "The salt mine is cold underground even in summer."],
+        gettingAround: "Walking in the old town, trams, trains for day trips."
+      },
+      dubrovnik: {
+        tagline: "city walls over the Adriatic",
+        attractions: [
+          A("City walls walk", "walk", 2.5, "Old Town", "The full circuit over the sea; go early or late for heat and crowds."),
+          A("Stradun and the old town", "walk", 2, "Old Town", "The polished main street, churches and fountains."),
+          A("Cable car to Srd", "nature", 1.5, "Srd", "Ride up for the view over the walled city."),
+          A("Lokrum island", "nature", 3, "Lokrum", "Boat to the island park and its peacocks."),
+          A("Elaphiti islands boat trip", "daytrip", 7, "Islands", "Three-island boat trip with swimming stops.")
+        ],
+        knowBefore: ["Cruise ships flood the old town 10:00-16:00; plan around them.", "Swim in the sea, not at the stone beaches inside the walls, if you want space."],
+        gettingAround: "Walking inside the walls; buses and boats outside."
+      },
+      edinburgh: {
+        tagline: "a castle on a rock, a medieval old town and a festival",
+        attractions: [
+          A("Edinburgh Castle", "sight", 2.5, "Castlehill", "The fortress above the city, with the crown jewels."),
+          A("Royal Mile and Old Town", "walk", 2, "Old Town", "The spine of the old city down to Holyrood."),
+          A("Arthur\u2019s Seat", "nature", 2.5, "Holyrood Park", "Hill walk in the middle of the city, 250m up."),
+          A("National Museum of Scotland", "museum", 2, "Chambers Street", "Free museum with Scottish history and science."),
+          A("Dean Village and Water of Leith", "walk", 1.5, "Dean Village", "Quiet river walk past old mills.")
+        ],
+        knowBefore: ["August is festival month: prices double, book everything.", "Weather turns fast; carry a waterproof."],
+        gettingAround: "Walking; buses and the tram for the airport."
+      },
+      dublin: {
+        tagline: "pubs, literary history and a green coast",
+        attractions: [
+          A("Trinity College and the Book of Kells", "museum", 1.5, "City Centre", "The illuminated manuscript and the Long Room library."),
+          A("Guinness Storehouse", "museum", 2, "St James\u2019s Gate", "Brewery tour ending in the Gravity Bar."),
+          A("Kilmainham Gaol", "museum", 1.5, "Kilmainham", "The prison where the independence leaders were held; booking needed."),
+          A("Temple Bar and the pub trail", "food", 2, "Temple Bar", "Touristy but central; better pubs sit a street away.", true),
+          A("Howth cliff walk", "daytrip", 4, "Howth", "DART train to the fishing village and a coastal path.")
+        ],
+        knowBefore: ["Book Kilmainham and Book of Kells ahead; both sell out.", "Pub food is better value than restaurants in the centre."],
+        gettingAround: "Walking plus the DART for the coast."
+      },
+      brussels: {
+        tagline: "grand square, comic art and very good chocolate",
+        attractions: [
+          A("Grand Place", "walk", 1.5, "Centre", "The guildhall square, floodlit at night.", true),
+          A("Atomium", "sight", 2, "Laeken", "The 1958 expo structure with a view from the top sphere."),
+          A("Comic Strip Museum", "museum", 1.5, "Centre", "Tintin and the Belgian comic tradition."),
+          A("Sablon and the chocolate shops", "food", 1.5, "Sablon", "Antique dealers and chocolatiers around the square."),
+          A("Bruges day trip", "daytrip", 7, "Bruges", "An hour by train to the canal city.")
+        ],
+        knowBefore: ["The EU quarter is dead at weekends; stay central.", "Most museums close on Mondays."],
+        gettingAround: "Metro, trams and walking."
+      },
+      geneva: {
+        tagline: "a lake, a fountain and the Alps on the horizon",
+        attractions: [
+          A("Jet d\u2019Eau and the lakefront", "walk", 1.5, "Lake", "The 140-metre fountain and the promenade."),
+          A("Old Town and St Pierre Cathedral", "walk", 2, "Old Town", "Cobbled hill, cathedral towers and the Reformation wall nearby."),
+          A("United Nations and Red Cross museum", "museum", 2, "Ariana", "Guided UN tour plus the Red Cross museum next door."),
+          A("Montreux and Chillon castle", "daytrip", 7, "Vaud", "Lakeside train to the medieval castle on the water."),
+          A("Bains des Paquis", "nature", 2, "Lake", "Public baths and a pier for a lake swim.")
+        ],
+        knowBefore: ["Switzerland uses francs, not euros; cards work everywhere.", "The lake swim season is short but the piers stay open."],
+        gettingAround: "Trams, buses and lake boats; trains for day trips."
+      },
+      nice: {
+        tagline: "the Riviera promenade and a pebbly blue bay",
+        attractions: [
+          A("Promenade des Anglais", "walk", 2, "Waterfront", "The long seafront walk with the pebble beach below."),
+          A("Old Town and the flower market", "market", 2, "Vieux Nice", "Cours Saleya market and the narrow lanes behind it.", true),
+          A("Castle Hill", "nature", 1.5, "Castle Hill", "Free viewpoint over the bay and the port."),
+          A("Monaco day trip", "daytrip", 5, "Monaco", "Train to Monte Carlo, the casino and the palace change of guard."),
+          A("Cannes and the Lerins islands", "daytrip", 6, "Cannes", "Boat from Cannes to the island monastery.")
+        ],
+        knowBefore: ["The beach is stones; water shoes help.", "Trains along the coast are cheap and beat traffic."],
+        gettingAround: "Trams and walking; trains for the coast."
+      },
+      porto: {
+        tagline: "port cellars, a tiled riverside and a bookshop",
+        attractions: [
+          A("Ribeira and the Dom Luis bridge", "walk", 2, "Ribeira", "The riverside quarter and the upper bridge walk.", true),
+          A("Port wine cellars in Gaia", "food", 2, "Gaia", "Lodges across the river with tastings."),
+          A("Livraria Lello", "museum", 1, "Cedofeita", "The ornate bookshop; timed ticket includes a book credit."),
+          A("Sao Bento station and the cathedral", "sight", 1.5, "Centre", "The tiled station hall and the hilltop cathedral."),
+          A("Douro valley day trip", "daytrip", 8, "Douro", "Train or boat up the river to the vineyards.")
+        ],
+        knowBefore: ["Book Lello online; the queue is long otherwise.", "The bridge has two decks: walk the top for the view."],
+        gettingAround: "Walking, trams and the metro."
+      },
+      seville: {
+        tagline: "moorish palaces, orange trees and flamenco",
+        attractions: [
+          A("Real Alcazar", "sight", 3, "Santa Cruz", "Moorish palace with gardens; book a timed entry."),
+          A("Seville Cathedral and the Giralda", "temple", 2, "Centre", "The largest gothic cathedral, with the tower ramp."),
+          A("Plaza de Espana", "sight", 1.5, "Parque de Maria Luisa", "The tiled crescent square from the 1929 expo."),
+          A("Triana and flamenco", "show", 2, "Triana", "Across the river: ceramics shops and small flamenco venues.", true),
+          A("Cordoba day trip", "daytrip", 6, "Cordoba", "High-speed train to the Mezquita.")
+        ],
+        knowBefore: ["Summer is very hot; sightsee early and rest midday.", "Flamenco tablaos sell out in high season."],
+        gettingAround: "Walking; trams and trains for day trips."
+      },
+      zurich: {
+        tagline: "a lake city with mountains an hour away",
+        attractions: [
+          A("Old Town and Bahnhofstrasse", "walk", 2, "Altstadt", "Lanes on both sides of the Limmat and the shopping street."),
+          A("Lake Zurich promenade and boat", "nature", 2, "Lake", "Steamer up the lake to Rapperswil."),
+          A("Kunsthaus", "museum", 2, "Niederdorf", "Swiss and international art, recently expanded."),
+          A("Uetliberg", "nature", 2, "Uetliberg", "Train to the ridge for the city and Alps view."),
+          A("Lucerne day trip", "daytrip", 6, "Lucerne", "Chapel bridge and the lake, an hour by train.")
+        ],
+        knowBefore: ["Swiss Travel Pass pays off with day trips.", "Shops close at 20:00 and on Sundays."],
+        gettingAround: "Trams, trains and lake boats."
+      },
+      split: {
+        tagline: "a Roman palace you can live inside",
+        attractions: [
+          A("Diocletian\u2019s Palace", "sight", 2.5, "Old Town", "The Roman palace that became the old town; the basement halls are free to wander."),
+          A("Riva promenade", "walk", 1.5, "Riva", "The harbourfront walk with cafes.", true),
+          A("Marjan hill", "nature", 2, "Marjan", "Park with paths and beaches above the town."),
+          A("Hvar or Brac day trip", "daytrip", 8, "Islands", "Catamaran to Hvar town or the Zlatni Rat beach on Brac."),
+          A("Krka waterfalls", "daytrip", 7, "Krka", "National park with boardwalks over the falls.")
+        ],
+        knowBefore: ["Ferries to the islands leave early; check return times.", "The old town is crowded with cruise groups midday."],
+        gettingAround: "Walking; ferries and buses for trips."
+      },
+      moscow: {
+        tagline: "Red Square, the Kremlin and a vast metro",
+        attractions: [
+          A("Red Square and St Basil\u2019s", "sight", 2, "Centre", "The square, Lenin\u2019s mausoleum and the painted cathedral."),
+          A("Kremlin and Armoury", "museum", 3, "Kremlin", "Cathedrals inside the walls; the armoury needs its own ticket."),
+          A("Metro tour", "walk", 1.5, "Citywide", "Palace-like stations on the circle line."),
+          A("Tretyakov Gallery", "museum", 2.5, "Zamoskvorechye", "Russian icons and painting."),
+          A("Gorky Park", "nature", 2, "Gorky", "Riverside park with museums and cafes.")
+        ],
+        knowBefore: ["Carry your passport; registration rules are strict.", "Most signage is Cyrillic; a translate app saves time."],
+        gettingAround: "Metro is the fastest way anywhere."
+      },
+      st_petersburg: {
+        tagline: "imperial palaces, canals and the white nights",
+        attractions: [
+          A("Hermitage and the Winter Palace", "museum", 4, "Centre", "One of the largest art collections; book a slot."),
+          A("Peterhof", "daytrip", 6, "Peterhof", "Palace and fountains; hydrofoil from the city in summer."),
+          A("Church of the Saviour on Blood", "temple", 1.5, "Centre", "Mosaic interior in a candy-coloured church."),
+          A("Nevsky Prospekt", "walk", 2, "Nevsky", "The main avenue, canals and bridges."),
+          A("White nights boat ride", "show", 2, "Canals", "Late-night canal cruise in June when it never gets dark.", true)
+        ],
+        knowBefore: ["Hermitage closes on Mondays; buy timed tickets.", "June is white nights: beautiful and crowded."],
+        gettingAround: "Metro and walking; boats for the canals."
+      },
+      // ------------------------------------------------------------------ Asia
+      kyoto: {
+        tagline: "temples, bamboo groves and old wooden streets",
+        attractions: [
+          A("Fushimi Inari shrine", "temple", 3, "Fushimi", "Thousands of red torii gates up the hillside; go at dawn."),
+          A("Kiyomizu-dera and Higashiyama", "temple", 2.5, "Higashiyama", "Wooden stage over the hillside and the lanes below it."),
+          A("Arashiyama bamboo grove", "nature", 2, "Arashiyama", "Bamboo path plus the riverside and the monkey park."),
+          A("Gion district walk", "walk", 2, "Gion", "Tea houses and lantern-lit lanes in the evening.", true),
+          A("Nara day trip", "daytrip", 6, "Nara", "Deer park and the Great Buddha, 45 minutes by train.")
+        ],
+        knowBefore: ["Buses are slow; the metro and walking are better.", "Temples close around 17:00, so start early."],
+        gettingAround: "Bus and metro passes; walking in Higashiyama and Gion."
+      },
+      osaka: {
+        tagline: "street food, a castle and neon canals",
+        attractions: [
+          A("Dotonbori", "food", 2.5, "Namba", "The canal strip of signs and street food, takoyaki and okonomiyaki.", true),
+          A("Osaka Castle", "sight", 2, "Chuo", "The reconstructed keep with a park around it."),
+          A("Kuromon market", "market", 1.5, "Nipponbashi", "Covered market of seafood, fruit and grilled skewers."),
+          A("Umeda Sky Building", "sight", 1.5, "Umeda", "Floating observatory with the city at your feet.", true),
+          A("Universal Studios Japan", "show", 8, "Bay Area", "Theme park day; buy an express pass if you want the big rides.")
+        ],
+        knowBefore: ["The Osaka Amazing Pass covers transport and many sights.", "Dotonbori is busiest after 19:00."],
+        gettingAround: "Metro is dense and fast; Namba and Umeda are the hubs."
+      },
+      seoul: {
+        tagline: "palaces, markets and mountains inside the city",
+        attractions: [
+          A("Gyeongbokgung Palace", "sight", 2.5, "Jongno", "The main Joseon palace; the guard change is at 10:00 and 14:00."),
+          A("Bukchon hanok village", "walk", 1.5, "Jongno", "Traditional tiled houses on the hill; residents live here, keep quiet."),
+          A("Gwangjang market", "market", 1.5, "Jongno", "Bindaetteok and mayak gimbap at the stalls.", true),
+          A("Namsan tower", "sight", 2, "Namsan", "Cable car or walk up for the skyline."),
+          A("Hongdae and Insadong", "walk", 2, "Hongdae", "Street performers and craft shops in the old quarter.", true)
+        ],
+        knowBefore: ["T-money card works on metro, buses and taxis.", "Palaces are free if you wear hanbok."],
+        gettingAround: "Metro everywhere; taxis are cheap for short hops."
+      },
+      busan: {
+        tagline: "a port city of beaches, temples and seafood",
+        attractions: [
+          A("Haedong Yonggungsa temple", "temple", 2, "Gijang", "Temple built on the rocks above the sea."),
+          A("Gamcheon culture village", "walk", 2, "Saha", "Painted hillside houses and small galleries."),
+          A("Haeundae beach", "beach", 3, "Haeundae", "The main beach with the sky capsule train along the coast."),
+          A("Jagalchi fish market", "market", 1.5, "Nampo", "Pick seafood downstairs, eat it upstairs.", true),
+          A("Beomeosa temple stay area", "nature", 2.5, "Geumjeong", "Mountain temple and hiking trails behind the city.")
+        ],
+        knowBefore: ["The sky capsule sells out; book a slot.", "Beaches are packed in August."],
+        gettingAround: "Metro along the coast; buses for the temples."
+      },
+      beijing: {
+        tagline: "the Forbidden City, the Wall and imperial parks",
+        attractions: [
+          A("Forbidden City", "sight", 3.5, "Dongcheng", "The imperial palace complex; timed tickets, closed Mondays."),
+          A("Tiananmen Square", "sight", 1, "Dongcheng", "The square in front of the palace; security checks at entry."),
+          A("Great Wall at Mutianyu", "daytrip", 7, "Huairou", "Restored section with a cable car; quieter than Badaling."),
+          A("Temple of Heaven", "temple", 2, "Dongcheng", "Ming altar in a park where locals exercise at dawn."),
+          A("Hutong walk and Peking duck", "food", 2.5, "Shichahai", "Old alley neighbourhoods, then duck at a proper restaurant.", true)
+        ],
+        knowBefore: ["Most sights need a passport and a reservation.", "Air quality varies; check the index before a long outdoor day."],
+        gettingAround: "Metro is the best way; traffic is heavy."
+      },
+      shanghai: {
+        tagline: "a river split between colonial Bund and futuristic Pudong",
+        attractions: [
+          A("The Bund", "walk", 2, "Huangpu", "The colonial waterfront facing the Pudong skyline, best at dusk.", true),
+          A("Yu Garden and the old town", "sight", 2, "Huangpu", "Ming garden with rockeries and a busy bazaar around it."),
+          A("Shanghai Museum", "museum", 2, "People\u2019s Square", "Bronzes, ceramics and calligraphy; free entry."),
+          A("French Concession lanes", "walk", 2, "Xuhui", "Plane-tree streets, cafes and small boutiques."),
+          A("Zhujiajiao water town", "daytrip", 6, "Qingpu", "Canals and stone bridges an hour out of the city.")
+        ],
+        knowBefore: ["Metro is cheap and English-signed.", "Crossing the river by ferry is a cheap skyline ride."],
+        gettingAround: "Metro plus walking; ferries across the Huangpu."
+      },
+      hong_kong: {
+        tagline: "harbour skyline, dim sum and hill trails",
+        attractions: [
+          A("Victoria Peak", "sight", 2.5, "Central", "The tram up, the view down; go before sunset and stay for it.", true),
+          A("Star Ferry and Tsim Sha Tsui promenade", "walk", 1.5, "Harbour", "The old ferry across and the Avenue of Stars."),
+          A("Lantau and the Big Buddha", "daytrip", 6, "Lantau", "Cable car to Ngong Ping and the Tian Tan Buddha."),
+          A("Temple Street night market", "market", 1.5, "Yau Ma Tei", "Street food, jade and trinkets.", true),
+          A("Dragon\u2019s Back hike", "nature", 3, "Hong Kong Island", "Ridge trail with coastal views, ends at Big Wave Bay.")
+        ],
+        knowBefore: ["Octopus card works on transport and in shops.", "Mondays are quiet: many museums close."],
+        gettingAround: "MTR, trams, ferries and the Peak tram."
+      },
+      taipei: {
+        tagline: "night markets, hot springs and mountain temples",
+        attractions: [
+          A("Taipei 101", "sight", 1.5, "Xinyi", "The tower observatory, best near sunset."),
+          A("National Palace Museum", "museum", 2.5, "Shilin", "Chinese imperial art, one of the largest collections."),
+          A("Shilin night market", "market", 2, "Shilin", "The biggest night market: oyster omelette and fried chicken.", true),
+          A("Jiufen day trip", "daytrip", 6, "Jiufen", "Hillside old street with lanterns, an hour by bus."),
+          A("Beitou hot springs", "nature", 2.5, "Beitou", "Public and private baths on the metro line.")
+        ],
+        knowBefore: ["EasyCard works on metro and in convenience stores.", "Night markets are cash-first."],
+        gettingAround: "MRT plus buses; walking in the centre."
+      },
+      hanoi: {
+        tagline: "an old quarter of scooters, pho and lakes",
+        attractions: [
+          A("Old Quarter walk", "walk", 2, "Old Quarter", "Thirty-six streets named by trade, plus Hoan Kiem lake.", true),
+          A("Ho Chi Minh mausoleum complex", "sight", 2, "Ba Dinh", "The mausoleum, stilt house and one-pillar pagoda."),
+          A("Temple of Literature", "temple", 1.5, "Dong Da", "Vietnam\u2019s first university."),
+          A("Halong Bay", "daytrip", 10, "Quang Ninh", "Limestone karsts by boat; overnight cruises are better than day trips."),
+          A("Train Street and egg coffee", "food", 1.5, "Old Quarter", "Cafe balconies on the rail line, and Hanoi\u2019s egg coffee.", true)
+        ],
+        knowBefore: ["Crossing the road is a steady walk, not a dash.", "Halong day trips are long; overnight is worth it."],
+        gettingAround: "Walking and Grab bikes; taxis for longer hops."
+      },
+      ho_chi_minh: {
+        tagline: "war history, rooftop bars and a cafe culture",
+        attractions: [
+          A("War Remnants Museum", "museum", 2, "District 3", "The war from the Vietnamese side; heavy but essential."),
+          A("Cu Chi tunnels", "daytrip", 6, "Cu Chi", "Tunnel network used during the war; two hours by road."),
+          A("Ben Thanh market", "market", 1.5, "District 1", "Central market for coffee, fabric and souvenirs.", true),
+          A("Notre Dame and the Central Post Office", "sight", 1, "District 1", "French colonial landmarks side by side."),
+          A("Mekong delta day trip", "daytrip", 9, "Ben Tre", "Boat through the canals and coconut workshops.")
+        ],
+        knowBefore: ["Grab is cheap and beats negotiating taxis.", "Museums close midday for lunch in some cases."],
+        gettingAround: "Grab bikes and taxis; District 1 is walkable."
+      },
+      da_nang: {
+        tagline: "beaches, marble mountains and a bridge that breathes fire",
+        attractions: [
+          A("Ba Na Hills and Golden Bridge", "daytrip", 7, "Ba Na", "Cable car to the hill station and the hand bridge."),
+          A("Marble Mountains", "sight", 2, "Ngu Hanh Son", "Caves and pagodas in five marble hills."),
+          A("My Khe beach", "beach", 3, "Son Tra", "Long city beach with seafood restaurants."),
+          A("Hoi An ancient town", "daytrip", 6, "Hoi An", "Lantern-lit merchant town, 45 minutes away; best after dark.", true),
+          A("Dragon Bridge", "sight", 1, "Han River", "Fire and water show at the weekend.", true)
+        ],
+        knowBefore: ["Hoi An is best in the evening; go late and stay for dinner.", "Ba Na is crowded; start early."],
+        gettingAround: "Grab and taxis; walking along the beach strip."
+      },
+      siem_reap: {
+        tagline: "the temples of Angkor and a small lively town",
+        attractions: [
+          A("Angkor Wat at sunrise", "sight", 4, "Angkor", "The main temple at first light; buy the pass the day before.", true),
+          A("Bayon and Angkor Thom", "sight", 3, "Angkor Thom", "The face towers and the terraces of the elephants."),
+          A("Ta Prohm", "sight", 2, "Angkor", "The temple the jungle took back, tree roots over the walls."),
+          A("Tonle Sap floating village", "daytrip", 5, "Tonle Sap", "Boat through a stilted lake village; water levels vary by season."),
+          A("Pub Street and night market", "market", 1.5, "Town", "The evening strip after a hot day of temples.", true)
+        ],
+        knowBefore: ["Angkor passes are sold at the visitor centre, not the temples.", "Dress code: shoulders and knees covered."],
+        gettingAround: "Tuk-tuk for the temple circuit; bicycles for the brave."
+      },
+      kuala_lumpur: {
+        tagline: "twin towers, hawker food and rainforest inside the city",
+        attractions: [
+          A("Petronas Towers and KLCC park", "sight", 2, "KLCC", "The skybridge and observation deck; book a slot."),
+          A("Batu Caves", "temple", 2, "Batu", "Rainbow stairs to the cave temple; watch your bag for monkeys."),
+          A("Jalan Alor food street", "food", 2, "Bukit Bintang", "Hawker stalls after dark.", true),
+          A("Merdeka Square and the old colonial core", "walk", 1.5, "Centre", "Moorish architecture and the Sultan Abdul Samad building."),
+          A("Penang or Malacca day trip", "daytrip", 10, "Penang", "Long day; both are better as an overnight.")
+        ],
+        knowBefore: ["Grab is cheap; the metro is limited.", "Rain arrives hard and brief in the afternoon."],
+        gettingAround: "Grab and the LRT; walking in Bukit Bintang."
+      },
+      langkawi: {
+        tagline: "duty-free island with cable cars and mangroves",
+        attractions: [
+          A("Sky Bridge and cable car", "sight", 3, "Gunung Mat Cincang", "Steep ride to the curved bridge above the rainforest."),
+          A("Mangrove tour", "nature", 3, "Kilim", "Boat through the mangroves, eagles and limestone caves."),
+          A("Pantai Cenang", "beach", 3, "Cenang", "The main beach strip with water sports and sunset bars.", true),
+          A("Island hopping", "daytrip", 5, "Islands", "Boat to Dayang Bunting lake and eagle feeding points."),
+          A("Seven Wells waterfall", "nature", 2, "Oriental Village", "Natural rock pools up a short jungle trail.")
+        ],
+        knowBefore: ["It is a duty-free island; alcohol is cheap.", "Rent a car; taxis are limited and spread out."],
+        gettingAround: "Rental car or scooter; taxis for short hops."
+      },
+      penang: {
+        tagline: "street art, clan houses and the best hawker food in Malaysia",
+        attractions: [
+          A("George Town street art", "walk", 2, "George Town", "The mural trail through the old streets."),
+          A("Kek Lok Si temple", "temple", 2, "Air Itam", "Hilltop temple with a bronze statue and pagoda."),
+          A("Penang Hill", "nature", 2.5, "Air Itam", "Funicular to the top for the island view."),
+          A("Chulia Street hawker food", "food", 2, "George Town", "Char kway teow and laksa from the stalls.", true),
+          A("Batu Ferringhi beach", "beach", 3, "Batu Ferringhi", "The island\u2019s main beach strip.")
+        ],
+        knowBefore: ["Hawker centres are the point; restaurants are secondary.", "The heritage core is walkable and shaded in parts."],
+        gettingAround: "Walking in George Town, Grab elsewhere."
+      },
+      colombo: {
+        tagline: "a coastal capital of colonial streets and seafood",
+        attractions: [
+          A("Galle Face Green", "walk", 1.5, "Fort", "The seafront promenade with street food at sunset.", true),
+          A("Gangaramaya temple", "temple", 1.5, "Slave Island", "Buddhist temple with a museum of gifts."),
+          A("Pettah market", "market", 2, "Pettah", "Busy bazaar district; go with a local or a guide."),
+          A("Galle Fort day trip", "daytrip", 9, "Galle", "Train along the coast to the walled Dutch fort."),
+          A("Mount Lavinia beach", "beach", 3, "Mount Lavinia", "City beach a short train ride south.")
+        ],
+        knowBefore: ["The coastal train to Galle is the scenic route; book a seat.", "Tuk-tuks should use the meter or agree the fare."],
+        gettingAround: "Tuk-tuk and trains; walking in Fort and Cinnamon Gardens."
+      },
+      kandy: {
+        tagline: "a hill city around a lake and the Temple of the Tooth",
+        attractions: [
+          A("Temple of the Sacred Tooth Relic", "temple", 2, "Lake", "The relic temple, busiest at evening puja.", true),
+          A("Kandy lake walk", "walk", 1.5, "Lake", "The loop around the lake at the centre of town."),
+          A("Peradeniya botanical garden", "nature", 2.5, "Peradeniya", "Royal gardens with giant fig avenues."),
+          A("Sigiriya day trip", "daytrip", 10, "Sigiriya", "The rock fortress; a long day from Kandy, better as an overnight."),
+          A("Cultural dance show", "show", 1.5, "Town", "Kandyan dance and drumming in the evening.", true)
+        ],
+        knowBefore: ["Temple dress code: covered shoulders and knees, shoes off.", "The hill train to Ella books out; reserve early."],
+        gettingAround: "Tuk-tuk and walking; trains for the hills."
+      },
+      manila: {
+        tagline: "a dense capital with a walled Spanish core",
+        attractions: [
+          A("Intramuros", "walk", 2.5, "Intramuros", "The walled city, San Agustin church and Fort Santiago."),
+          A("Rizal Park", "nature", 1.5, "Ermita", "The central park and monument."),
+          A("Binondo food walk", "food", 2.5, "Binondo", "The world\u2019s oldest Chinatown, for hopia and dumplings.", true),
+          A("Tagaytay day trip", "daytrip", 7, "Tagaytay", "Volcano lake view south of the city."),
+          A("Makati and BGC", "walk", 2, "Makati", "The modern districts for food and shopping.", true)
+        ],
+        knowBefore: ["Traffic is the main constraint; plan by district.", "Carry small notes for jeepneys and tricycles."],
+        gettingAround: "Grab, jeepney and the MRT for the main corridors."
+      },
+      // ------------------------------------------------------------------ Middle East
+      abu_dhabi: {
+        tagline: "the grand mosque, museums and a desert edge",
+        attractions: [
+          A("Sheikh Zayed Grand Mosque", "temple", 2, "Mosque", "White marble mosque; free entry, dress code enforced."),
+          A("Louvre Abu Dhabi", "museum", 2.5, "Saadiyat", "The domed museum on the water."),
+          A("Qasr Al Watan", "sight", 2, "Presidential Palace", "The presidential palace halls, open to visitors."),
+          A("Corniche and Emirates Palace", "walk", 2, "Corniche", "Beachfront promenade and the palace gates."),
+          A("Desert safari", "daytrip", 6, "Al Khatim", "Dune drive and camp dinner.", true)
+        ],
+        knowBefore: ["The mosque is free but needs a timed slot in peak season.", "Taxis are metered and reliable."],
+        gettingAround: "Taxi and bus; walking on the Corniche."
+      },
+      doha: {
+        tagline: "a corniche skyline, souqs and desert forts",
+        attractions: [
+          A("Souq Waqif", "market", 2, "Souq", "Restored market for spices, falcons and dinner.", true),
+          A("Museum of Islamic Art", "museum", 2, "Corniche", "I. M. Pei\u2019s building and its collection."),
+          A("Katara cultural village", "walk", 2, "Katara", "Amphitheatre, galleries and the beach."),
+          A("National Museum of Qatar", "museum", 2, "Corniche", "The desert-rose building on the corniche."),
+          A("Desert and inland sea", "daytrip", 6, "Khor Al Adaid", "Dune drive to the inland sea.")
+        ],
+        knowBefore: ["Fridays are quiet until afternoon prayer.", "The metro is clean, cheap and driverless."],
+        gettingAround: "Metro, taxi and Karwa buses."
+      },
+      muscat: {
+        tagline: "a low white city between mountains and sea",
+        attractions: [
+          A("Sultan Qaboos Grand Mosque", "temple", 1.5, "Bausher", "The main mosque; open to visitors in the morning."),
+          A("Mutrah corniche and souq", "market", 2, "Mutrah", "Harbour walk and the old market.", true),
+          A("Royal Opera House", "sight", 1, "Qurum", "The opera house and its gardens."),
+          A("Wadi Shab day trip", "daytrip", 8, "Wadi Shab", "Swim through a wadi to the hidden pool."),
+          A("Nizwa fort day trip", "daytrip", 8, "Nizwa", "The round fort and the Friday goat market.")
+        ],
+        knowBefore: ["A car is the practical way to see Oman.", "Dress modestly outside the beach areas."],
+        gettingAround: "Rental car; taxis are sparse outside the centre."
+      },
+      petra: {
+        tagline: "the rose-red city carved into the cliffs",
+        attractions: [
+          A("The Siq and the Treasury", "sight", 4, "Petra", "The gorge walk to the carved facade; go at opening."),
+          A("Monastery trail", "nature", 3, "Petra", "Eight hundred steps up to the largest facade."),
+          A("Royal Tombs and the theatre", "sight", 2.5, "Petra", "The tomb facades above the valley."),
+          A("Petra by night", "show", 2, "Petra", "Candle-lit walk to the Treasury on set nights.", true),
+          A("Wadi Rum day trip", "daytrip", 9, "Wadi Rum", "Desert jeep tour; better as an overnight in a camp.")
+        ],
+        knowBefore: ["Wear real shoes; the ground is uneven and hot.", "The site is huge: two days is not too much."],
+        gettingAround: "Walking inside Petra; taxi or car from Wadi Musa."
+      },
+      jerusalem: {
+        tagline: "a walled old city sacred to three faiths",
+        attractions: [
+          A("Old City and the Western Wall", "sight", 3, "Old City", "The four quarters and the wall; modest dress."),
+          A("Church of the Holy Sepulchre", "temple", 1.5, "Christian Quarter", "The traditional site of the crucifixion and tomb."),
+          A("Dome of the Rock compound", "temple", 1.5, "Temple Mount", "Entry hours are limited and change; check before going."),
+          A("Mount of Olives", "walk", 2, "Mount of Olives", "The view over the old city, best in the morning."),
+          A("Yad Vashem", "museum", 2.5, "West Jerusalem", "The Holocaust memorial and museum.")
+        ],
+        knowBefore: ["Security checks everywhere; carry ID and allow time.", "Friday afternoon and Saturday are quiet in the Jewish areas."],
+        gettingAround: "Light rail, buses and walking in the old city."
+      },
+      tbilisi: {
+        tagline: "a hot-spring city of balconies and wine",
+        attractions: [
+          A("Old town and the sulphur baths", "walk", 2, "Abanotubani", "Brick bathhouses and the wooden balconies above them."),
+          A("Narikala fortress", "sight", 2, "Old Town", "Cable car up for the view over the river."),
+          A("Mtskheta day trip", "daytrip", 5, "Mtskheta", "The old capital and its UNESCO churches."),
+          A("Kazbegi day trip", "daytrip", 10, "Kazbegi", "The military highway to Gergeti Trinity church; long day."),
+          A("Chronicles of Georgia", "sight", 1.5, "Temka", "Huge stone columns above the reservoir.", true)
+        ],
+        knowBefore: ["Georgian wine is the point; try the qvevri whites.", "Marshrutka minibuses are cheap but crowded."],
+        gettingAround: "Metro, taxi apps and walking in the old town."
+      },
+      yerevan: {
+        tagline: "pink stone boulevards and a mountain horizon",
+        attractions: [
+          A("Republic Square and Cascade", "walk", 2, "Centre", "The main square and the stepped cascade with galleries."),
+          A("Matenadaran", "museum", 1.5, "Centre", "The manuscript library on the hill."),
+          A("Garni and Geghard day trip", "daytrip", 6, "Garni", "A Roman temple and a rock-cut monastery."),
+          A("Lake Sevan day trip", "daytrip", 7, "Sevan", "The high-altitude lake and its monastery peninsula."),
+          A("Vernissage market", "market", 1.5, "Centre", "Carpets, silver and Soviet odds and ends.", true)
+        ],
+        knowBefore: ["Armenia uses the dram; cards work in the centre.", "Mount Ararat is visible on clear days from the west of the city."],
+        gettingAround: "Metro, taxi apps and walking."
+      },
+      // ------------------------------------------------------------------ Africa
+      cairo: {
+        tagline: "pyramids on the edge of a vast city",
+        attractions: [
+          A("Pyramids of Giza and the Sphinx", "sight", 4, "Giza", "The plateau, the Sphinx and a camel ride if you want one."),
+          A("Egyptian Museum", "museum", 3, "Tahrir", "Tutankhamun\u2019s treasures and the royal mummies."),
+          A("Khan el-Khalili", "market", 2, "Islamic Cairo", "The old bazaar and the cafes around El Fishawy.", true),
+          A("Islamic Cairo and the Citadel", "sight", 3, "Citadel", "Mosques and the view over the city."),
+          A("Saqqara and Dahshur", "daytrip", 6, "Saqqara", "Step pyramid and the bent pyramid, south of Giza.")
+        ],
+        knowBefore: ["Agree prices before any ride or guide; tipping is expected.", "The museum moved some pieces to the new GEM museum; check which."],
+        gettingAround: "Uber and taxis; metro for the main corridors."
+      },
+      marrakesh: {
+        tagline: "a medina of souks and the busiest square in Africa",
+        attractions: [
+          A("Jemaa el-Fnaa", "market", 2.5, "Medina", "Storytellers, food stalls and music in the evening square.", true),
+          A("Bahia Palace", "sight", 1.5, "Medina", "Tiled courtyards and painted ceilings."),
+          A("Jardin Majorelle and the YSL museum", "nature", 2, "Gueliz", "The blue garden and the fashion museum next door."),
+          A("Souks of the medina", "market", 2.5, "Medina", "Tanners, metalworkers and spice lanes; a guide helps."),
+          A("Atlas mountains day trip", "daytrip", 8, "Imlil", "Valley walk and Berber villages.")
+        ],
+        knowBefore: ["Bargain in the souks; the first price is not the price.", "Riads inside the medina are quiet but hard to find on arrival."],
+        gettingAround: "Walking in the medina, petit taxi for Gueliz."
+      },
+      casablanca: {
+        tagline: "the Hassan II mosque and a French colonial core",
+        attractions: [
+          A("Hassan II Mosque", "temple", 1.5, "Corniche", "Guided tours at set times; the minaret is the tallest in Africa."),
+          A("Old medina and the Habous quarter", "walk", 2, "Centre", "The old market streets and the neo-Moorish Habous."),
+          A("Rick\u2019s Cafe and the corniche", "food", 2, "Corniche", "Seafront walk and dinner by the water.", true),
+          A("Rabat day trip", "daytrip", 8, "Rabat", "The capital an hour by train."),
+          A("Moroccan cooking class", "food", 3, "Centre", "Market shop then a tagine class.")
+        ],
+        knowBefore: ["The mosque tour is the main sight; check times before arriving.", "Trams are clean and cheap."],
+        gettingAround: "Tram, taxi and walking in the centre."
+      },
+      cape_town: {
+        tagline: "a table-topped mountain between two oceans",
+        attractions: [
+          A("Table Mountain cable car", "nature", 3, "Table Mountain", "Cable car up; the weather closes it often, go on the first clear day."),
+          A("Cape Point and the peninsula drive", "daytrip", 8, "Peninsula", "Chapman\u2019s Peak drive, Cape Point and the penguins at Boulders."),
+          A("Robben Island", "museum", 4, "Harbour", "Ferry to the prison island; book ahead, weather dependent."),
+          A("V&A Waterfront", "walk", 2, "Waterfront", "Harbour mall, food and the ferris wheel.", true),
+          A("Winelands day trip", "daytrip", 8, "Stellenbosch", "Tastings in Stellenbosch and Franschhoek.")
+        ],
+        knowBefore: ["Load-shedding can interrupt power; carry a power bank.", "Do not walk alone after dark outside the tourist strips."],
+        gettingAround: "Rental car or Uber; the city bowl is walkable by day."
+      },
+      johannesburg: {
+        tagline: "a gold-rush city with a heavy recent history",
+        attractions: [
+          A("Apartheid Museum", "museum", 2.5, "Ormonde", "The definitive account of apartheid."),
+          A("Soweto tour", "daytrip", 4, "Soweto", "Vilakazi Street, Mandela\u2019s house and the Hector Pieterson museum."),
+          A("Constitution Hill", "museum", 2, "Braamfontein", "The constitutional court built on a prison site."),
+          A("Maboneng precinct", "walk", 2, "Maboneng", "Markets and street art in a regenerated district.", true),
+          A("Cradle of Humankind", "daytrip", 6, "Sterkfontein", "Caves and the hominid fossil sites.")
+        ],
+        knowBefore: ["Use a car or ride-hailing; do not walk between districts.", "Crime is a real risk: keep phones out of sight."],
+        gettingAround: "Ride-hailing and rental car; the Gautrain for the airport."
+      },
+      nairobi: {
+        tagline: "a capital with a national park on its doorstep",
+        attractions: [
+          A("Nairobi National Park", "nature", 4, "Park", "Game drive with the skyline behind the animals."),
+          A("Sheldrick elephant orphanage", "nature", 1.5, "Langata", "Elephant calves at the 11:00 feeding; book ahead."),
+          A("Giraffe Centre", "nature", 1.5, "Langata", "Feed Rothschild giraffes from the platform."),
+          A("Karen Blixen museum", "museum", 1.5, "Karen", "The Out of Africa farmhouse."),
+          A("Maasai Mara", "daytrip", 12, "Mara", "Not a day trip in practice: fly in and stay two nights.")
+        ],
+        knowBefore: ["Traffic is heavy; plan by district and time.", "Park fees are paid by card at the gate."],
+        gettingAround: "Ride-hailing; tours for the parks."
+      },
+      zanzibar: {
+        tagline: "spice island with a Swahili stone town",
+        attractions: [
+          A("Stone Town walk", "walk", 2.5, "Stone Town", "Carved doors, the old fort and the slave market memorial."),
+          A("Spice farm tour", "nature", 2, "Kizimbani", "Vanilla, cloves and cinnamon tasted at the source."),
+          A("Nungwi and Kendwa beaches", "beach", 4, "North", "The beaches with the least tide difference."),
+          A("Prison Island", "daytrip", 3, "Island", "Giant tortoises and a reef for snorkelling."),
+          A("Safari blue boat trip", "daytrip", 7, "Menai", "Sailing dhow, snorkelling and a seafood lunch.")
+        ],
+        knowBefore: ["Tides change the beach completely; check the tide table.", "Dress modestly in Stone Town."],
+        gettingAround: "Taxi and daladala minibus; walking in Stone Town."
+      },
+      mauritius: {
+        tagline: "lagoon island with mountains in the middle",
+        attractions: [
+          A("Le Morne Brabant", "nature", 4, "Le Morne", "The UNESCO mountain hike and the lagoon below."),
+          A("Chamarel seven coloured earth", "nature", 2, "Chamarel", "Coloured dunes and the waterfall nearby."),
+          A("Ile aux Cerfs", "daytrip", 5, "East coast", "Boat to the island beach and water sports."),
+          A("Port Louis market", "market", 1.5, "Port Louis", "Central market and the waterfront."),
+          A("Black River Gorges", "nature", 3, "Black River", "Forest trails and viewpoints.")
+        ],
+        knowBefore: ["The island is small but driving takes time; hire a car.", "Winters (Jun-Sep) are cooler and drier."],
+        gettingAround: "Rental car; buses are cheap but slow."
+      },
+      // ------------------------------------------------------------------ Oceania
+      sydney: {
+        tagline: "a harbour city of ferries and beaches",
+        attractions: [
+          A("Opera House and Circular Quay", "sight", 2, "Circular Quay", "The Opera House forecourt and the harbour walk."),
+          A("Harbour Bridge climb or walk", "sight", 2.5, "The Rocks", "The bridge pylon lookout is free; the climb is booked."),
+          A("Bondi to Coogee coastal walk", "walk", 3, "Bondi", "Six kilometres of cliffs and beaches."),
+          A("The Rocks", "walk", 1.5, "The Rocks", "Old pubs and weekend markets.", true),
+          A("Blue Mountains day trip", "daytrip", 9, "Blue Mountains", "Three Sisters and the scenic railway, two hours by train.")
+        ],
+        knowBefore: ["Opal card or contactless for all transport.", "Ferries are the cheapest harbour cruise."],
+        gettingAround: "Trains, ferries and buses; walking in the centre."
+      },
+      melbourne: {
+        tagline: "laneway coffee, street art and a big sporting city",
+        attractions: [
+          A("Laneways and street art", "walk", 2, "CBD", "Hosier Lane and the coffee lanes behind the main streets."),
+          A("Queen Victoria Market", "market", 1.5, "CBD", "Produce, deli and the night market in summer.", true),
+          A("Great Ocean Road day trip", "daytrip", 12, "Great Ocean Road", "The Twelve Apostles; a long day, better as an overnight."),
+          A("St Kilda and the penguins", "beach", 3, "St Kilda", "Beach, pier and the little penguins at dusk.", true),
+          A("Royal Botanic Gardens", "nature", 2, "Southbank", "Gardens along the river.")
+        ],
+        knowBefore: ["Weather changes four times a day; carry layers.", "Trams in the CBD are free."],
+        gettingAround: "Free CBD trams, trains and walking."
+      },
+      auckland: {
+        tagline: "a city of two harbours and volcanic cones",
+        attractions: [
+          A("Sky Tower", "sight", 1.5, "CBD", "The observation deck over both harbours."),
+          A("Waiheke Island", "daytrip", 6, "Waiheke", "Ferry to the vineyards and beaches."),
+          A("Rangitoto island", "nature", 4, "Rangitoto", "Ferry and a walk up the volcanic cone."),
+          A("Ponsonby and the waterfront", "walk", 2, "Ponsonby", "Cafes, bars and the Viaduct harbour.", true),
+          A("Hobbiton day trip", "daytrip", 8, "Matamata", "The film set, two hours south.")
+        ],
+        knowBefore: ["A car helps; the region is spread out.", "Ferries leave from the downtown terminal."],
+        gettingAround: "Ferries, trains and a rental car for the region."
+      },
+      queenstown: {
+        tagline: "an adventure town on a lake under the Remarkables",
+        attractions: [
+          A("Skyline gondola and luge", "sight", 2.5, "Gondola", "Ride up for the lake view and the luge track."),
+          A("Milford Sound day trip", "daytrip", 12, "Milford", "Very long day by road; a scenic flight is faster."),
+          A("Bungy or jet boat", "show", 2, "Kawarau", "The original Kawarau bungy and Shotover jet."),
+          A("Lake Wakatipu cruise", "nature", 2, "Lake", "Steamer on the lake to Walter Peak."),
+          A("Arrowtown", "walk", 2, "Arrowtown", "Gold-rush village with a Chinese settlement site.")
+        ],
+        knowBefore: ["Book adventure activities ahead in summer.", "The Milford road can close in winter."],
+        gettingAround: "Walking in town; car or tours for the region."
+      },
+      // ------------------------------------------------------------------ Americas
+      new_york: {
+        tagline: "the skyline, the park and five boroughs of neighbourhoods",
+        attractions: [
+          A("Statue of Liberty and Ellis Island", "sight", 4, "Harbour", "Ferry from Battery Park; book the crown early."),
+          A("Central Park", "nature", 2.5, "Midtown", "Bethesda Terrace, the reservoir and the Ramble."),
+          A("Metropolitan Museum of Art", "museum", 3, "Upper East Side", "One of the largest art museums in the world."),
+          A("Top of the Rock or Edge", "sight", 1.5, "Midtown", "Observation decks with the Empire State in view.", true),
+          A("Brooklyn Bridge and DUMBO", "walk", 2, "Brooklyn", "Walk the bridge and the waterfront on the far side.")
+        ],
+        knowBefore: ["The subway runs 24 hours; get a contactless card or phone tap.", "Museums have pay-what-you-wish hours."],
+        gettingAround: "Subway everywhere; walking by neighbourhood."
+      },
+      los_angeles: {
+        tagline: "a sprawling city of beaches, studios and canyons",
+        attractions: [
+          A("Griffith Observatory", "sight", 2, "Griffith Park", "City and Hollywood sign views, plus the free exhibits.", true),
+          A("Getty Center", "museum", 2.5, "Brentwood", "Art and architecture on the hill; parking is the cost."),
+          A("Santa Monica pier and beach", "beach", 3, "Santa Monica", "The pier, the beach path and the Ferris wheel."),
+          A("Hollywood and the Walk of Fame", "walk", 1.5, "Hollywood", "The tourist core; quick stop rather than a day."),
+          A("Universal Studios", "show", 8, "Universal City", "Theme park day; buy express if you want the rides.")
+        ],
+        knowBefore: ["A car or ride-hailing is unavoidable; distances are large.", "Traffic peaks 07:00-10:00 and 16:00-19:00."],
+        gettingAround: "Ride-hailing and rental car; the metro is limited."
+      },
+      san_francisco: {
+        tagline: "a bay city of hills, bridges and fog",
+        attractions: [
+          A("Golden Gate Bridge", "sight", 2, "Presidio", "Walk or bike across; the fog is part of it."),
+          A("Alcatraz", "museum", 3, "Bay", "Ferry to the island prison; book weeks ahead."),
+          A("Fisherman\u2019s Wharf and Pier 39", "walk", 2, "Wharf", "Sea lions, clam chowder and the cable car terminus."),
+          A("Cable car ride", "show", 1, "Nob Hill", "The Powell-Hyde line over the hills."),
+          A("Muir Woods day trip", "daytrip", 5, "Marin", "Redwood grove across the bridge; parking needs a reservation.")
+        ],
+        knowBefore: ["Alcatraz and Muir Woods parking both need advance booking.", "Carry a layer: the fog drops the temperature fast."],
+        gettingAround: "Cable cars, buses and walking; ride-hailing for hills."
+      },
+      las_vegas: {
+        tagline: "a desert strip of casinos, shows and neon",
+        attractions: [
+          A("The Strip walk", "walk", 3, "Strip", "The casino corridor, from Mandalay Bay to the Venetian.", true),
+          A("Bellagio fountains and conservatory", "show", 1, "Strip", "The fountain show runs every 15-30 minutes.", true),
+          A("Grand Canyon day trip", "daytrip", 12, "Arizona", "Very long by road; a helicopter or plane tour is the practical option."),
+          A("Fremont Street", "walk", 2, "Downtown", "The old strip with the canopy light show.", true),
+          A("Red Rock Canyon", "nature", 3, "Red Rock", "Scenic loop drive and short trails.")
+        ],
+        knowBefore: ["Resort fees are added on top of the room rate.", "July-August heat is dangerous midday."],
+        gettingAround: "Walking on the Strip, ride-hailing elsewhere."
+      },
+      miami: {
+        tagline: "art deco beaches and a Latin Caribbean pulse",
+        attractions: [
+          A("South Beach and Ocean Drive", "beach", 3, "South Beach", "The art deco strip and the beach behind it."),
+          A("Wynwood Walls", "walk", 2, "Wynwood", "Street art district with galleries and breweries."),
+          A("Little Havana", "food", 2, "Calle Ocho", "Cuban coffee, cigars and domino park."),
+          A("Everglades day trip", "daytrip", 6, "Everglades", "Airboat and alligator trails west of the city."),
+          A("Vizcaya Museum", "museum", 2, "Coconut Grove", "The waterfront villa and gardens.")
+        ],
+        knowBefore: ["Summer is hot, humid and stormy; winter is the season.", "Parking is expensive; ride-hailing is easier."],
+        gettingAround: "Ride-hailing, free trolleys in some districts, walking in South Beach."
+      },
+      chicago: {
+        tagline: "architecture, deep-dish pizza and a lakefront",
+        attractions: [
+          A("Architecture boat tour", "show", 2, "River", "The river cruise is the best introduction to the city."),
+          A("Art Institute of Chicago", "museum", 3, "Loop", "American Gothic and the impressionists."),
+          A("Millennium Park", "walk", 1.5, "Loop", "The Bean and the lakefront park."),
+          A("Skydeck or 360 Chicago", "sight", 1.5, "Loop", "Observation decks over the lake.", true),
+          A("Deep dish pizza dinner", "food", 1.5, "River North", "Allow 45 minutes to bake; order when you sit.", true)
+        ],
+        knowBefore: ["The lake wind makes winter brutal; pack accordingly.", "The L train runs to both airports."],
+        gettingAround: "The L and buses; walking in the Loop."
+      },
+      toronto: {
+        tagline: "a lake city with a tower and strong neighbourhoods",
+        attractions: [
+          A("CN Tower", "sight", 2, "Downtown", "The observation deck and glass floor."),
+          A("Royal Ontario Museum", "museum", 2.5, "Yorkville", "Natural history and world cultures."),
+          A("St Lawrence Market", "market", 1.5, "Old Town", "Peameal bacon sandwiches and the weekend antiques."),
+          A("Toronto Islands", "nature", 3, "Islands", "Ferry to the car-free islands for the skyline view."),
+          A("Niagara Falls day trip", "daytrip", 9, "Niagara", "Two hours by train or car; the boat is the highlight.")
+        ],
+        knowBefore: ["The city is walkable downtown but spread out elsewhere.", "Niagara needs a full day."],
+        gettingAround: "Subway, streetcars and walking."
+      },
+      vancouver: {
+        tagline: "mountains and ocean around a glassy downtown",
+        attractions: [
+          A("Stanley Park seawall", "nature", 3, "Stanley Park", "Cycle or walk the seawall around the park."),
+          A("Capilano suspension bridge", "nature", 2.5, "North Vancouver", "The bridge and the cliffwalk."),
+          A("Granville Island", "market", 2, "Granville", "Public market and workshops under the bridge."),
+          A("Grouse Mountain", "nature", 4, "North Vancouver", "Skyride up for trails and the lumberjack show."),
+          A("Whistler day trip", "daytrip", 10, "Whistler", "Sea-to-sky highway; better as an overnight.")
+        ],
+        knowBefore: ["Rain is frequent Oct-Apr; a waterproof beats an umbrella.", "A car helps for the mountains."],
+        gettingAround: "SkyTrain, buses and bikes; car for the mountains."
+      },
+      mexico_city: {
+        tagline: "aztec ruins, murals and the best street food in the Americas",
+        attractions: [
+          A("Zocalo and the Templo Mayor", "sight", 2.5, "Centro", "The main square, the cathedral and the Aztec temple ruins."),
+          A("Teotihuacan day trip", "daytrip", 7, "Teotihuacan", "The pyramid avenue; go early to climb before the heat."),
+          A("Frida Kahlo museum", "museum", 1.5, "Coyoacan", "The Blue House; timed tickets sell out."),
+          A("Xochimilco canals", "show", 3, "Xochimilco", "Colourful boats with music and food vendors."),
+          A("Chapultepec and the anthropology museum", "museum", 3, "Chapultepec", "The best collection of Mexican pre-Hispanic art.")
+        ],
+        knowBefore: ["Altitude is 2,240m; take the first day easy.", "Use authorised taxis or ride-hailing, not street cabs."],
+        gettingAround: "Metro is cheap and fast; ride-hailing for night."
+      },
+      cancun: {
+        tagline: "Caribbean beaches and Maya ruins nearby",
+        attractions: [
+          A("Hotel zone beaches", "beach", 3, "Hotel Zone", "White sand and turquoise water along the strip."),
+          A("Chichen Itza day trip", "daytrip", 10, "Yucatan", "The pyramid; a long day, leaving very early."),
+          A("Isla Mujeres", "daytrip", 6, "Island", "Ferry to the island for beaches and snorkelling."),
+          A("Cenote swim", "nature", 2, "Riviera Maya", "Freshwater sinkholes; many are close to the road."),
+          A("Tulum ruins", "daytrip", 8, "Tulum", "Cliff-top Maya ruins over the sea.")
+        ],
+        knowBefore: ["Sargassum seaweed peaks May-August on some beaches.", "Buses ADO are cheap and comfortable for day trips."],
+        gettingAround: "Bus and colectivo; ferry for Isla Mujeres."
+      },
+      rio_de_janeiro: {
+        tagline: "beaches between granite peaks",
+        attractions: [
+          A("Christ the Redeemer", "sight", 3, "Corcovado", "Train up; go early for clear views."),
+          A("Sugarloaf Mountain", "sight", 2.5, "Urca", "Two cable cars to the summit, best at sunset.", true),
+          A("Copacabana and Ipanema", "beach", 3, "South Zone", "The two famous beaches and their promenades."),
+          A("Santa Teresa and Lapa", "walk", 2, "Santa Teresa", "Hillside streets, the tram and Lapa\u2019s arches.", true),
+          A("Selaron steps", "walk", 1, "Lapa", "The tiled staircase by Jorge Selaron.")
+        ],
+        knowBefore: ["Take only what you need to the beach.", "Favela tours should be booked with a community-run operator."],
+        gettingAround: "Metro and ride-hailing; walking in the South Zone."
+      },
+      buenos_aires: {
+        tagline: "steak, tango and a European-looking capital",
+        attractions: [
+          A("Recoleta cemetery", "walk", 1.5, "Recoleta", "The elaborate mausoleums, including Evita\u2019s."),
+          A("La Boca and Caminito", "walk", 2, "La Boca", "Painted houses; stay on the main streets."),
+          A("Tango show in San Telmo", "show", 2, "San Telmo", "Dinner and tango, or a milonga to watch locals.", true),
+          A("San Telmo market", "market", 1.5, "San Telmo", "The Sunday antiques fair along Defensa."),
+          A("Tigre delta day trip", "daytrip", 7, "Tigre", "Train to the delta and a boat through the islands.")
+        ],
+        knowBefore: ["Change money carefully; the official and street rates differ.", "Dinner starts at 21:00 or later."],
+        gettingAround: "Subte and walking; ride-hailing at night."
+      },
+      lima: {
+        tagline: "a coastal capital with the best food in South America",
+        attractions: [
+          A("Miraflores and the coastal walk", "walk", 2, "Miraflores", "Clifftop parks above the Pacific."),
+          A("Historic centre and Plaza Mayor", "walk", 2, "Centro", "Colonial squares and the catacombs of San Francisco."),
+          A("Barranco", "food", 2.5, "Barranco", "Bohemian district for ceviche and bars.", true),
+          A("Huaca Pucllana", "sight", 1.5, "Miraflores", "Adobe pyramid in the middle of the city."),
+          A("Paracas or Ica day trip", "daytrip", 12, "Paracas", "Long day; better as an overnight for the Ballestas islands.")
+        ],
+        knowBefore: ["Ceviche is a lunch dish; restaurants close it early.", "The city is often grey and damp in winter."],
+        gettingAround: "Ride-hailing and the Metropolitano bus; walking in Miraflores."
+      },
+      cusco: {
+        tagline: "the Inca capital and the gateway to Machu Picchu",
+        attractions: [
+          A("Machu Picchu", "daytrip", 12, "Machu Picchu", "Train to Aguas Calientes then bus up; book entry and train together."),
+          A("Sacred Valley", "daytrip", 8, "Valley", "Pisac, Ollantaytambo and the salt pans at Maras."),
+          A("Cusco cathedral and Plaza de Armas", "sight", 1.5, "Centro", "Colonial cathedral built on Inca foundations."),
+          A("Sacsayhuaman", "sight", 2, "Above Cusco", "The zig-zag Inca walls above the city."),
+          A("San Blas", "walk", 1.5, "San Blas", "Artisan quarter with steep lanes and viewpoints.")
+        ],
+        knowBefore: ["Altitude is 3,400m; give yourself a day before any trek.", "Machu Picchu entries are timed and sell out in season."],
+        gettingAround: "Walking in the centre; tours for the valley."
+      },
+      // ------------------------------------------------------------------ India (more)
+      bengaluru: {
+        tagline: "gardens, pubs and a cool highland climate",
+        attractions: [
+          A("Lalbagh botanical garden", "nature", 2, "Lalbagh", "Glasshouse and old trees; busiest at the flower show."),
+          A("Bangalore Palace", "sight", 1.5, "Palace Road", "Tudor-style palace with woodcarvings."),
+          A("Cubbon Park and MG Road", "walk", 2, "Central", "The green heart of the city and the old shopping street."),
+          A("ISKCON temple and Vaikunta Hill", "temple", 2, "Rajajinagar", "Hilltop temple complex with city views."),
+          A("Nandi Hills day trip", "daytrip", 6, "Nandi Hills", "Sunrise hill fort an hour and a half out.")
+        ],
+        knowBefore: ["Traffic is heavy 08:00-11:00 and 17:00-20:00.", "Metro covers the main corridors."],
+        gettingAround: "Metro, autos and ride-hailing."
+      },
+      hyderabad: {
+        tagline: "Charminar, biryani and the old Nizam city",
+        attractions: [
+          A("Charminar and Laad Bazaar", "sight", 2, "Old City", "The four-minaret monument and the bangle market around it."),
+          A("Golconda Fort", "sight", 2.5, "Golconda", "Hill fort with a famous acoustics test at the entrance."),
+          A("Hussain Sagar and Tank Bund", "walk", 1.5, "Tank Bund", "Lake promenade with the Buddha statue.", true),
+          A("Ramoji Film City", "show", 8, "Hayathnagar", "Studio tour park; a full day."),
+          A("Hyderabadi biryani dinner", "food", 1.5, "Old City", "Dum biryani with mirchi ka salan.", true)
+        ],
+        knowBefore: ["Old City lanes are narrow; autos are faster than cars.", "Summer is very hot; mornings are for sightseeing."],
+        gettingAround: "Metro for the new city, autos for the old."
+      },
+      kolkata: {
+        tagline: "colonial buildings, trams and the city of literature",
+        attractions: [
+          A("Victoria Memorial", "museum", 2, "Maidan", "Marble monument and museum in a big park."),
+          A("Howrah Bridge and the flower market", "walk", 2, "Howrah", "The cantilever bridge and the wholesale flower market at dawn."),
+          A("Dakshineswar and Belur Math", "temple", 3, "North", "Temple on the Hooghly and the Ramakrishna mission."),
+          A("New Market and Park Street", "food", 2, "Central", "Colonial-era shopping and the old restaurants.", true),
+          A("Sundarbans day trip", "daytrip", 12, "Sundarbans", "Mangrove delta; realistically an overnight trip.")
+        ],
+        knowBefore: ["Yellow taxis are iconic and metered-ish; app cabs are easier.", "Durga Puja week changes the whole city."],
+        gettingAround: "Metro, trams and app cabs."
+      },
+      pune: {
+        tagline: "Maratha forts, campuses and a young food scene",
+        attractions: [
+          A("Shaniwar Wada", "sight", 1.5, "Old City", "The Peshwa palace remains in the old town."),
+          A("Aga Khan Palace", "museum", 1.5, "Kalyani Nagar", "Gandhi was interned here; now a memorial."),
+          A("Pataleshwar caves", "temple", 1, "Shivajinagar", "Rock-cut 8th-century temple in the city."),
+          A("Sinhagad fort", "daytrip", 5, "Sinhagad", "Hill fort with a drive up and snacks at the top."),
+          A("Koregaon Park food walk", "food", 2, "Koregaon Park", "Cafes and restaurants in the leafy quarter.", true)
+        ],
+        knowBefore: ["Weekend traffic to the forts is heavy; leave early.", "Monsoon makes the hill roads slippery."],
+        gettingAround: "Metro, autos and ride-hailing."
+      },
+      ahmedabad: {
+        tagline: "a walled heritage city of pols and stepwells",
+        attractions: [
+          A("Sabarmati Ashram", "museum", 1.5, "Ashram Road", "Gandhi\u2019s ashram on the river."),
+          A("Adalaj stepwell", "sight", 1.5, "Adalaj", "Five-storey stepwell with carved galleries."),
+          A("Old city pol walk", "walk", 2.5, "Old City", "Gated lanes and wooden havelis; a heritage walk is worth it."),
+          A("Kankaria lake", "nature", 2, "Kankaria", "Lakefront park with a train and zoo."),
+          A("Manek Chowk food market", "food", 1.5, "Old City", "Jewellery by day, street food after midnight.", true)
+        ],
+        knowBefore: ["Gujarat is dry: no alcohol without a permit.", "Summers cross 42C; mornings and evenings only."],
+        gettingAround: "BRTS buses, autos and ride-hailing."
+      },
+      bhopal: {
+        tagline: "lakes, mosques and prehistoric rock art",
+        attractions: [
+          A("Upper Lake", "nature", 2, "Lake", "Boat rides and the lakeside promenade."),
+          A("Taj-ul-Masajid", "temple", 1.5, "Old City", "One of the largest mosques in India."),
+          A("Bhimbetka rock shelters", "daytrip", 6, "Bhimbetka", "UNESCO-listed prehistoric paintings in rock shelters."),
+          A("Sanchi stupa", "daytrip", 6, "Sanchi", "The Ashokan stupa complex, an hour away."),
+          A("Bhojpur temple", "temple", 3, "Bhojpur", "Unfinished 11th-century Shiva temple with a huge lingam.")
+        ],
+        knowBefore: ["Bhimbetka and Sanchi combine well in one day by car.", "Carry water; the sites have little shade."],
+        gettingAround: "Car or taxi for the sites; autos in the city."
+      },
+      ujjain: {
+        tagline: "one of the great Shiva cities on the Shipra",
+        attractions: [
+          A("Mahakaleshwar temple", "temple", 2.5, "Mahakal", "The jyotirlinga; the Bhasma aarti needs early booking."),
+          A("Ram Ghat", "walk", 1.5, "Shipra", "River ghats and the evening aarti.", true),
+          A("Kal Bhairav temple", "temple", 1, "City", "The temple where liquor is offered to the deity."),
+          A("Vedh Shala observatory", "museum", 1, "City", "18th-century Jantar Mantar style observatory."),
+          A("Omkareshwar day trip", "daytrip", 8, "Omkareshwar", "Island temple town on the Narmada.")
+        ],
+        knowBefore: ["The Bhasma aarti at 04:00 needs a prior booking.", "Festival days are extremely crowded."],
+        gettingAround: "Autos and walking; car for Omkareshwar."
+      },
+      pachmarhi: {
+        tagline: "the only hill station in Madhya Pradesh, inside a tiger reserve",
+        attractions: [
+          A("Bee Falls", "nature", 2, "Falls", "Waterfall with a short descent from the road."),
+          A("Dhoopgarh sunset point", "nature", 2, "Dhoopgarh", "The highest point in the Satpura range.", true),
+          A("Pandav Caves", "sight", 1.5, "Pandav", "Rock-cut caves attributed to the Pandavas."),
+          A("Jata Shankar", "temple", 1.5, "Jata Shankar", "Shiva shrine in a rocky gorge."),
+          A("Safari in Satpura", "daytrip", 4, "Satpura", "Jeep safari; sightings are luck, the forest is the point.")
+        ],
+        knowBefore: ["Safari permits are limited and sold online.", "Monsoon closes some trails."],
+        gettingAround: "Local jeeps and a car from Pipariya station."
+      },
+      khajuraho: {
+        tagline: "the Chandela temple complex and its sculptures",
+        attractions: [
+          A("Western group of temples", "temple", 2.5, "Western", "Kandariya Mahadev and the carved panels; the main group."),
+          A("Light and sound show", "show", 1.5, "Western", "Evening show in the temple grounds.", true),
+          A("Eastern group and Jain temples", "temple", 1.5, "Eastern", "Smaller, quieter temples across the village."),
+          A("Raneh Falls", "nature", 2, "Raneh", "Canyon of coloured rock on the Ken river."),
+          A("Panna tiger reserve", "daytrip", 5, "Panna", "Safari in the reserve an hour away.")
+        ],
+        knowBefore: ["The site is small; two days is plenty.", "Safari and falls need a car."],
+        gettingAround: "Bicycle or auto in the village, car for outlying sights."
+      },
+      gwalior: {
+        tagline: "a hill fort above a former princely capital",
+        attractions: [
+          A("Gwalior fort", "sight", 3, "Fort", "The hill fort with the Man Singh palace and Sas-Bahu temples."),
+          A("Jai Vilas palace", "museum", 1.5, "City", "The Scindia palace with two giant chandeliers."),
+          A("Tansen tomb", "sight", 1, "Hazira", "The tomb of the musician, with a music festival in December."),
+          A("Sun temple", "temple", 1, "Morar", "Modern temple built like Konark."),
+          A("Orchha day trip", "daytrip", 7, "Orchha", "The Betwa river town with its palaces.")
+        ],
+        knowBefore: ["The fort is a steep climb or a drive on the back road.", "Winter mornings are foggy; afternoons are clearer."],
+        gettingAround: "Autos and a car for the fort and Orchha."
+      },
+      coorg: {
+        tagline: "coffee hills, waterfalls and Kodava villages",
+        attractions: [
+          A("Abbey Falls", "nature", 1.5, "Madikeri", "Waterfall close to the road, best after the monsoon."),
+          A("Raja\u2019s Seat", "nature", 1.5, "Madikeri", "Sunset viewpoint over the valley.", true),
+          A("Coffee plantation walk", "nature", 2.5, "Estate", "Estate tour with a tasting; book through the homestay."),
+          A("Namdroling monastery", "temple", 2, "Bylakuppe", "Tibetan monastery with large gilded statues."),
+          A("Dubare elephant camp", "nature", 2, "Dubare", "Forest camp on the Kaveri, with interaction sessions.")
+        ],
+        knowBefore: ["Roads are narrow and slow; keep distances short.", "Leeches in the monsoon; carry salt if trekking."],
+        gettingAround: "Car with a driver; the hills are not for hurried driving."
+      },
+      ooty: {
+        tagline: "the Nilgiri hill station and its toy train",
+        attractions: [
+          A("Nilgiri mountain railway", "show", 2, "Station", "The heritage steam climb to Coonoor."),
+          A("Botanical gardens", "nature", 2, "Ooty", "Laid out in 1848, with a fossil tree trunk."),
+          A("Doddabetta peak", "nature", 1.5, "Doddabetta", "The highest point in the Nilgiris."),
+          A("Ooty lake", "nature", 1.5, "Ooty", "Boating lake, busy in season."),
+          A("Avalanche and Emerald lake", "daytrip", 5, "Avalanche", "Quiet lake and forest country south of town.")
+        ],
+        knowBefore: ["The toy train books out; reserve seats early.", "April-May is peak season and crowded."],
+        gettingAround: "Local taxis; the toy train for Coonoor."
+      },
+      kodaikanal: {
+        tagline: "a lake in the Palani hills",
+        attractions: [
+          A("Kodai lake", "nature", 2, "Lake", "Cycle or walk the five-kilometre loop."),
+          A("Coaker\u2019s walk", "walk", 1.5, "Lake", "Shaded path with valley views."),
+          A("Pillar rocks", "nature", 1.5, "Pillar Rocks", "Three granite pillars over the valley."),
+          A("Bear Shola falls", "nature", 1, "Falls", "Small falls in a shola patch."),
+          A("Berijam lake", "daytrip", 4, "Berijam", "Forest lake with a permit from the forest office.")
+        ],
+        knowBefore: ["Berijam lake needs a forest permit with limited daily slots.", "Evenings are cold; carry a jacket."],
+        gettingAround: "Local taxis and walking around the lake."
+      },
+      mcleodganj: {
+        tagline: "the Dalai Lama\u2019s hill town above Dharamshala",
+        attractions: [
+          A("Tsuglagkhang complex", "temple", 2, "Mcleodganj", "The Dalai Lama\u2019s residence temple and museum."),
+          A("Bhagsu waterfall and temple", "nature", 2, "Bhagsu", "Short walk to the falls past a Shiva temple."),
+          A("Triund trek", "daytrip", 7, "Triund", "Nine-kilometre climb to the ridge; overnight camps are common."),
+          A("Naddi viewpoint", "nature", 1.5, "Naddi", "Sunset over the Kangra valley.", true),
+          A("Tibetan cooking class", "food", 3, "Mcleodganj", "Momos and thukpa in a local kitchen.")
+        ],
+        knowBefore: ["Triund is a real trek: start early and carry water.", "Monsoon brings leeches and landslides."],
+        gettingAround: "Walking in town; taxi for Dharamshala and treks."
+      },
+      kasol: {
+        tagline: "a Parvati valley village on the trekking trail",
+        attractions: [
+          A("Parvati river walk", "nature", 2, "Kasol", "Riverside path between the villages."),
+          A("Kheerganga trek", "daytrip", 10, "Kheerganga", "Hot spring at the top; overnight is the usual plan."),
+          A("Manikaran hot springs", "temple", 2, "Manikaran", "Gurudwara with hot springs, a short drive away."),
+          A("Chalal village", "walk", 2, "Chalal", "Across the river, quieter cafes and orchards."),
+          A("Tosh village", "nature", 3, "Tosh", "Higher village with a waterfall and views.")
+        ],
+        knowBefore: ["Roads are narrow; shared taxis are the norm.", "Phone signal is patchy beyond Kasol."],
+        gettingAround: "Shared taxis and walking; buses from Bhuntar."
+      },
+      spiti: {
+        tagline: "a cold desert valley of monasteries and high passes",
+        attractions: [
+          A("Key monastery", "temple", 2, "Kaza", "The cliff-top gompa above the Spiti river."),
+          A("Chandratal lake", "nature", 3, "Chandratal", "High-altitude lake on the Kunzum route."),
+          A("Dhankar monastery", "temple", 2, "Dhankar", "Monastery perched over the confluence."),
+          A("Pin valley national park", "nature", 4, "Pin Valley", "Snow leopard country; spotting needs a guided trek."),
+          A("Hikkim post office", "sight", 1, "Hikkim", "One of the highest post offices, with a working postbox.")
+        ],
+        knowBefore: ["Acclimatise at Kaza before going higher.", "Roads open roughly June to October."],
+        gettingAround: "Local bus and shared taxis; a 4x4 for the passes."
+      },
+      gangtok: {
+        tagline: "a Sikkimese hill capital below Kanchenjunga",
+        attractions: [
+          A("Tsomgo lake", "nature", 4, "Tsomgo", "Glacial lake at 3,780m; permits needed for foreigners."),
+          A("Rumtek monastery", "temple", 2, "Rumtek", "The Karmapa\u2019s monastery outside the city."),
+          A("MG Marg", "walk", 1.5, "MG Marg", "The pedestrian main street, clean and cafe-lined.", true),
+          A("Nathu La pass", "daytrip", 6, "Nathu La", "The border pass; permit required and weather dependent."),
+          A("Ropeway", "sight", 1, "City", "Cable car over the town.")
+        ],
+        knowBefore: ["Inner Line Permits are needed for Tsomgo and Nathu La.", "Landslides can close roads in monsoon."],
+        gettingAround: "Shared taxis and walking on MG Marg."
+      },
+      shillong: {
+        tagline: "Scotland of the East, with waterfalls and live music",
+        attractions: [
+          A("Elephant Falls", "nature", 1.5, "Falls", "Three-tier waterfall a short drive from town."),
+          A("Laitlum canyons", "nature", 2.5, "Laitlum", "Grassland canyon viewpoint."),
+          A("Living root bridges", "daytrip", 8, "Cherrapunji", "Trek to the double-decker root bridge at Nongriat."),
+          A("Mawlynnong", "daytrip", 6, "Mawlynnong", "The clean village and the Bangladesh view point."),
+          A("Police Bazar", "market", 1.5, "City", "The central market and food street.", true)
+        ],
+        knowBefore: ["Nongriat is a steep 3,000-step descent and climb.", "Monsoon is heavy; carry rain gear."],
+        gettingAround: "Shared taxis and a car for the sights."
+      },
+      puri: {
+        tagline: "the Jagannath temple town on the Odisha coast",
+        attractions: [
+          A("Jagannath temple", "temple", 2, "Temple", "The main temple; non-Hindus cannot enter, view from the platform."),
+          A("Puri beach", "beach", 2, "Beach", "Long beach with the sunrise crowd.", true),
+          A("Konark sun temple", "daytrip", 4, "Konark", "The stone chariot temple, UNESCO-listed."),
+          A("Chilika lake", "daytrip", 7, "Chilika", "Lagoon boat trip for dolphins at Satapada."),
+          A("Raghurajpur craft village", "walk", 2, "Raghurajpur", "Pattachitra painters and palm-leaf artists.")
+        ],
+        knowBefore: ["The temple has strict rules on dress and phones.", "Beach currents are strong; swim only where flagged."],
+        gettingAround: "Autos and a car for Konark and Chilika."
+      },
+      madurai: {
+        tagline: "the Meenakshi temple and a living Tamil city",
+        attractions: [
+          A("Meenakshi Amman temple", "temple", 3, "Temple", "The gopuram towers and the hall of a thousand pillars."),
+          A("Thirumalai Nayakkar palace", "sight", 1.5, "City", "17th-century Nayak palace with a light show in the evening."),
+          A("Gandhi memorial museum", "museum", 1.5, "City", "In the old palace where Gandhi stayed."),
+          A("Alagar Kovil", "temple", 2, "Alagar Kovil", "Vishnu temple in the hills outside town."),
+          A("Jigarthanda and street food", "food", 1.5, "City", "The local cold drink and Madurai\u2019s tiffin.", true)
+        ],
+        knowBefore: ["Temple dress code: men remove shirts in parts of the complex.", "The temple is busiest at festival time."],
+        gettingAround: "Autos and walking around the temple."
+      },
+      alleppey: {
+        tagline: "backwater houseboats and canals",
+        attractions: [
+          A("Houseboat cruise", "show", 6, "Backwaters", "Overnight or day cruise through the paddy-lined canals."),
+          A("Village canoe tour", "nature", 3, "Kuttanad", "Small canoe through narrow canals the houseboats cannot enter."),
+          A("Alappuzha beach and pier", "beach", 2, "Beach", "Beach with an old pier and a lighthouse nearby.", true),
+          A("Marari beach", "beach", 3, "Mararikulam", "Quiet beach village north of town."),
+          A("Kerala cooking class", "food", 3, "Town", "Fish moilee and appam in a home kitchen.")
+        ],
+        knowBefore: ["Book houseboats through licensed operators; check the boat.", "Monsoon is off-season for cruising."],
+        gettingAround: "Houseboat, canoe and auto."
+      },
+      thekkady: {
+        tagline: "Periyar wildlife sanctuary and spice hills",
+        attractions: [
+          A("Periyar boat safari", "nature", 3, "Periyar", "Lake boat through the sanctuary; book the early slot."),
+          A("Spice plantation tour", "nature", 2, "Kumily", "Cardamom, pepper and vanilla walk with a guide."),
+          A("Bamboo rafting", "nature", 4, "Periyar", "Guided raft and trek inside the reserve."),
+          A("Kathakali and kalaripayattu show", "show", 1.5, "Kumily", "Traditional dance-drama and martial arts.", true),
+          A("Elephant junction", "nature", 1.5, "Kumily", "Ethical camps only; avoid riding.")
+        ],
+        knowBefore: ["Safari slots are limited; book online in advance.", "Leeches in monsoon; carry salt."],
+        gettingAround: "Auto and jeep; walking in Kumily."
+      },
+      aurangabad: {
+        tagline: "the Ellora and Ajanta caves",
+        attractions: [
+          A("Ellora caves", "sight", 4, "Ellora", "34 rock-cut caves including the Kailasa temple."),
+          A("Ajanta caves", "daytrip", 6, "Ajanta", "Buddhist paintings in a horseshoe gorge; closed Mondays."),
+          A("Bibi ka Maqbara", "sight", 1.5, "City", "The Deccan\u2019s answer to the Taj Mahal."),
+          A("Daulatabad fort", "sight", 2.5, "Daulatabad", "Hill fort with a spiral climb and a confusing passage."),
+          A("Aurangzeb\u2019s tomb", "sight", 1, "Khuldabad", "A deliberately modest tomb.")
+        ],
+        knowBefore: ["Ajanta closes Mondays, Ellora Tuesdays; plan the order.", "Both need a car and a full day each."],
+        gettingAround: "Car with a driver; the caves are outside the city."
+      },
+      gokarna: {
+        tagline: "temple town and a string of quiet beaches",
+        attractions: [
+          A("Mahabaleshwar temple", "temple", 1.5, "Town", "The Atmalinga temple at the centre of the town."),
+          A("Om beach", "beach", 3, "Om Beach", "Om-shaped cove with shacks and a walk to Kudle."),
+          A("Beach trek to Paradise", "walk", 4, "Coast", "Cliff path linking four beaches."),
+          A("Yana caves", "daytrip", 5, "Yana", "Two black rock towers in the forest."),
+          A("Mirjan fort", "sight", 2, "Mirjan", "Laterite fort on the river.")
+        ],
+        knowBefore: ["The town is a temple town: no alcohol inside.", "Beach shacks are basic; cash is needed."],
+        gettingAround: "Walking between beaches; auto to town."
+      },
+      pushkar: {
+        tagline: "a lake, a Brahma temple and a camel fair",
+        attractions: [
+          A("Pushkar lake and ghats", "walk", 1.5, "Lake", "52 ghats around the holy lake; be firm with touts.", true),
+          A("Brahma temple", "temple", 1, "Town", "One of the very few temples to Brahma."),
+          A("Savitri temple ropeway", "sight", 1.5, "Hill", "Cable car to the hilltop temple for sunset."),
+          A("Camel ride in the dunes", "nature", 2, "Dunes", "Short desert ride west of town.", true),
+          A("Ajmer day trip", "daytrip", 6, "Ajmer", "The Sufi dargah and Ana Sagar lake.")
+        ],
+        knowBefore: ["It is a holy town: no alcohol or meat.", "The November camel fair doubles all prices."],
+        gettingAround: "Walking in town; car for Ajmer."
+      },
+      ranthambore: {
+        tagline: "tiger reserve in the Aravallis",
+        attractions: [
+          A("Morning jeep safari", "nature", 4, "Zone", "Six zones, permits online; tigers are luck, the fort is not."),
+          A("Ranthambore fort", "sight", 2, "Fort", "Hill fort inside the park with temples and views."),
+          A("Evening safari", "nature", 3.5, "Zone", "Different light, different sightings.", true),
+          A("Padam talao", "nature", 1.5, "Lake", "The lake inside the reserve, good for birdlife."),
+          A("Village walk in Sawai Madhopur", "walk", 1.5, "Town", "Local crafts and the railway town\u2019s old lanes.")
+        ],
+        knowBefore: ["Safari permits open 90 days ahead and sell out.", "Park is closed during the monsoon (Jul-Sep)."],
+        gettingAround: "Jeep and canter through the resort; trains to Sawai Madhopur."
+      },
+      mathura: {
+        tagline: "Krishna\u2019s birthplace and the Braj circuit",
+        attractions: [
+          A("Krishna Janmabhoomi", "temple", 1.5, "City", "The birthplace temple; security is strict."),
+          A("Vishram ghat", "walk", 1.5, "Yamuna", "The main ghat and evening aarti.", true),
+          A("Vrindavan temples", "temple", 3, "Vrindavan", "Banke Bihari and Prem Mandir across the river."),
+          A("Govardhan hill", "daytrip", 4, "Govardhan", "The parikrama path around the sacred hill."),
+          A("Barsana", "daytrip", 4, "Barsana", "Radha\u2019s town with the hilltop temple.")
+        ],
+        knowBefore: ["Holi in Braj lasts a week and is intense.", "Expect crowds and strict temple rules."],
+        gettingAround: "Autos and shared vans; car for the Braj circuit."
+      },
+      ayodhya: {
+        tagline: "the Ram temple town on the Saryu",
+        attractions: [
+          A("Ram Janmabhoomi temple", "temple", 2.5, "Ramkot", "The new temple; expect long queues and no phones inside."),
+          A("Hanuman Garhi", "temple", 1, "Ramkot", "The hilltop Hanuman temple, first stop for most pilgrims."),
+          A("Saryu aarti", "walk", 1.5, "Naya Ghat", "Evening aarti at the river ghats.", true),
+          A("Kanak Bhawan", "temple", 1, "Ramkot", "Temple with the decorated idols of Ram and Sita."),
+          A("Nageshwarnath temple", "temple", 1, "City", "One of the oldest temples in the town.")
+        ],
+        knowBefore: ["Phones and bags are not allowed in the main temple.", "Weekends and festivals are extremely crowded."],
+        gettingAround: "Walking in the temple area; e-rickshaws elsewhere."
+      },
+      // ------------------------------------------------------------------ Areas our country splits point at
+      pattaya: {
+        tagline: "a beach resort town within reach of Bangkok",
+        attractions: [
+          A("Jomtien beach", "beach", 3, "Jomtien", "The quieter, longer beach south of the centre."),
+          A("Sanctuary of Truth", "sight", 2, "Na Kluea", "A huge carved wooden temple on the seafront."),
+          A("Nong Nooch garden", "nature", 3, "Nong Nooch", "Landscaped tropical gardens with a cultural show."),
+          A("Walking Street", "show", 2, "Centre", "The nightlife strip; loud and not for everyone.", true),
+          A("Koh Larn island", "daytrip", 6, "Island", "Ferry to the nearby island for clearer water.")
+        ],
+        knowBefore: ["It is a resort town: the beach and nightlife are the point.", "Songthaews run along the beach road for a flat fare."],
+        gettingAround: "Songthaew and motorbike taxi; walking on the strip."
+      },
+      chiang_mai: {
+        tagline: "northern Thailand: temples, mountains and night markets",
+        attractions: [
+          A("Doi Suthep temple", "temple", 3, "Doi Suthep", "Mountain temple with the city view from the terrace."),
+          A("Old city temples walk", "temple", 2.5, "Old City", "Wat Chedi Luang and Wat Phra Singh inside the moat."),
+          A("Sunday walking street market", "market", 2, "Old City", "Crafts and food along Ratchadamnoen.", true),
+          A("Elephant Nature Park", "nature", 6, "Mae Taeng", "Sanctuary visit, no riding; book ahead."),
+          A("Thai cooking class", "food", 4, "Old City", "Market tour then four dishes.")
+        ],
+        knowBefore: ["Burning season (Feb-Apr) brings heavy smoke; check the air quality.", "Songthaews are the shared taxi; agree the fare first."],
+        gettingAround: "Songthaew, rented scooter, walking in the old city."
+      },
+      phi_phi: {
+        tagline: "the island group between Phuket and Krabi",
+        attractions: [
+          A("Maya Bay", "beach", 3, "Phi Phi Leh", "The beach from The Beach; boats anchor outside in peak season."),
+          A("Viewpoint hike", "nature", 1.5, "Phi Phi Don", "The climb to the viewpoint over both bays, best at sunrise."),
+          A("Snorkelling at Bamboo island", "nature", 4, "Islands", "Boat trip with reef stops and a sandbar lunch."),
+          A("Loh Dalum bay", "beach", 2.5, "Phi Phi Don", "The bay behind the town, calmer than Tonsai."),
+          A("Long beach", "beach", 2.5, "Phi Phi Don", "Quieter beach reached by a coastal path or a longtail.")
+        ],
+        knowBefore: ["There are no roads for cars: walking and longtails only.", "Day-trippers arrive 10:00-15:00; mornings are calmer."],
+        gettingAround: "Walking and longtail boats; ferries to Phuket and Krabi."
+      },
+      ubud: {
+        tagline: "rice terraces, temples and a slow Balinese town",
+        attractions: [
+          A("Tegallalang rice terraces", "nature", 2.5, "Tegallalang", "The stepped valley; go early before the coaches."),
+          A("Sacred Monkey Forest", "nature", 2, "Ubud", "Temple complex with long-tailed macaques."),
+          A("Ubud palace and market", "market", 2, "Ubud", "The palace courtyard and the craft market behind it.", true),
+          A("Campuhan ridge walk", "walk", 1.5, "Ubud", "Short ridge path out of the town centre."),
+          A("Mount Batur sunrise trek", "daytrip", 8, "Batur", "Pre-dawn climb; a guide is required.")
+        ],
+        knowBefore: ["Monkeys grab bags and glasses: keep them zipped.", "Rent a scooter only with a valid licence."],
+        gettingAround: "Scooter or driver; walking in the town centre."
+      },
+      seminyak: {
+        tagline: "Bali\u2019s beach clubs and sunset bars",
+        attractions: [
+          A("Seminyak beach", "beach", 3, "Seminyak", "Dark sand, surf and beach clubs along the strip.", true),
+          A("Petitenget temple", "temple", 1, "Petitenget", "Small sea temple next to the beach."),
+          A("Eat Street and boutiques", "food", 2, "Seminyak", "Restaurants and shops along Jalan Kayu Aya.", true),
+          A("Tanah Lot sunset", "sight", 3, "Tanah Lot", "Sea temple on a rock; crowded at sunset.", true),
+          A("Canggu day trip", "beach", 4, "Canggu", "The next beach strip north, better for surfing.")
+        ],
+        knowBefore: ["Traffic in the Kuta-Seminyak-Canggu corridor is slow; allow time.", "Beach clubs charge a minimum spend for daybeds."],
+        gettingAround: "Scooter, ride-hailing and a driver for longer trips."
+      },
+      kuta: {
+        tagline: "Bali\u2019s original surf and budget strip",
+        attractions: [
+          A("Kuta beach", "beach", 3, "Kuta", "Long surf beach with lessons on offer."),
+          A("Waterbom park", "show", 5, "Kuta", "Water park next to the beach strip."),
+          A("Legian street and nightlife", "show", 2, "Legian", "The busy strip of bars and shops.", true),
+          A("Uluwatu temple", "temple", 3, "Uluwatu", "Clifftop temple with a kecak dance at sunset.", true),
+          A("Jimbaran seafood dinner", "food", 2, "Jimbaran", "Seafood on the sand at sunset.", true)
+        ],
+        knowBefore: ["The airport is minutes away, which is the main reason to stay here.", "Watch your belongings on the beach."],
+        gettingAround: "Ride-hailing and scooter; walking along the beach path."
+      },
+      yogyakarta: {
+        tagline: "Java\u2019s temple heartland",
+        attractions: [
+          A("Borobudur at sunrise", "temple", 4, "Borobudur", "The largest Buddhist monument; sunrise entry is separate.", true),
+          A("Prambanan", "temple", 3, "Prambanan", "Hindu temple complex with a Ramayana ballet in the evening.", true),
+          A("Kraton palace", "sight", 2, "City", "The sultan\u2019s palace and its courtyards."),
+          A("Malioboro street", "market", 1.5, "City", "The main shopping street and street food.", true),
+          A("Merapi lava tour", "daytrip", 4, "Merapi", "Jeep tour over the volcanic slopes.")
+        ],
+        knowBefore: ["Borobudur sunrise needs a separate ticket booked ahead.", "Both temples are hot and shadeless; go early."],
+        gettingAround: "Car with a driver; becak and walking in the city."
+      },
+      ha_long: {
+        tagline: "limestone karsts rising out of the bay",
+        attractions: [
+          A("Overnight bay cruise", "daytrip", 10, "Bay", "The proper way to see it: a night on the water."),
+          A("Sung Sot cave", "nature", 1.5, "Bay", "Large cave lit inside the karst islands."),
+          A("Kayaking in Lan Ha bay", "nature", 2, "Lan Ha", "Paddle through quieter channels away from the main route."),
+          A("Ti Top island viewpoint", "nature", 2, "Bay", "Climb for the classic bay panorama."),
+          A("Cat Ba island", "daytrip", 8, "Cat Ba", "The largest island in the bay, with trails and beaches.")
+        ],
+        knowBefore: ["Day trips from Hanoi are long; one night on the bay is worth the extra.", "Check the cruise operator\u2019s route: the bay is crowded."],
+        gettingAround: "Boat for the bay; shuttle from Hanoi."
+      },
+      galle: {
+        tagline: "a Dutch fort town on the southern coast",
+        attractions: [
+          A("Galle fort walls walk", "walk", 2, "Fort", "The ramparts loop with the sea on three sides.", true),
+          A("Lighthouse and old Dutch church", "sight", 1.5, "Fort", "The white lighthouse and the Dutch Reformed church."),
+          A("Unawatuna beach", "beach", 3, "Unawatuna", "The closest swimming beach, a short tuk-tuk away."),
+          A("Maritime museum", "museum", 1, "Fort", "Harbour history inside an old Dutch warehouse."),
+          A("Mirissa whale watching", "daytrip", 6, "Mirissa", "Early boat for blue whales, Nov-Apr.")
+        ],
+        knowBefore: ["The fort is walkable and best before 10:00.", "Whale watching is seasonal and sea-sickness is common."],
+        gettingAround: "Walking in the fort; tuk-tuk and the coastal train."
+      },
+      pokhara: {
+        tagline: "a lakeside town under the Annapurnas",
+        attractions: [
+          A("Phewa lake boating", "nature", 2.5, "Lakeside", "Rowboat to the Tal Barahi temple island."),
+          A("Sarangkot sunrise", "nature", 3, "Sarangkot", "Hilltop view of the Annapurna range.", true),
+          A("World Peace Pagoda", "temple", 2.5, "Hill", "Stupa above the lake, reached by boat and a climb."),
+          A("Paragliding", "show", 2, "Sarangkot", "Tandem flights land by the lake."),
+          A("Davis Falls and Gupteshwor cave", "nature", 2, "City", "Waterfall into a cave, a short ride from Lakeside.")
+        ],
+        knowBefore: ["Clear mountain views are best Oct-Nov and Mar-Apr.", "Trekking permits are checked on the trails."],
+        gettingAround: "Walking on Lakeside; taxi for Sarangkot."
+      },
+      thimphu: {
+        tagline: "Bhutan\u2019s capital, without traffic lights",
+        attractions: [
+          A("Buddha Dordenma", "temple", 1.5, "Kuenselphodrang", "The giant seated Buddha above the valley."),
+          A("Tashichho dzong", "sight", 1.5, "City", "The fortress-monastery that houses the government."),
+          A("Memorial chorten", "temple", 1, "City", "The white stupa where locals circle through the day."),
+          A("Simply Bhutan museum", "museum", 1.5, "City", "Living museum of Bhutanese crafts and archery."),
+          A("Dochula pass", "daytrip", 4, "Dochula", "108 chortens on the pass to Punakha, with Himalaya views.")
+        ],
+        knowBefore: ["Indians need a permit; other nationalities need a visa and the daily fee.", "Tuesdays many monasteries close to tourists."],
+        gettingAround: "Taxi and a car with a driver."
+      },
+      paro: {
+        tagline: "the valley of Tiger\u2019s Nest",
+        attractions: [
+          A("Tiger\u2019s Nest monastery", "temple", 5, "Paro Taktsang", "The climb to the cliffside monastery; go early."),
+          A("Paro dzong", "sight", 1.5, "City", "Fortress monastery above the river."),
+          A("National museum", "museum", 1.5, "Ta Dzong", "The round watchtower museum."),
+          A("Chelela pass", "daytrip", 4, "Chelela", "The highest road pass in Bhutan."),
+          A("Kyichu lhakhang", "temple", 1, "City", "One of the oldest temples in the kingdom.")
+        ],
+        knowBefore: ["The Tiger\u2019s Nest climb takes 4-5 hours return; carry water.", "The airport is one of the world\u2019s hardest approaches, weather dependent."],
+        gettingAround: "Car with a driver; walking for the monastery."
+      },
+      jeju: {
+        tagline: "a volcanic island with a crater and lava tubes",
+        attractions: [
+          A("Seongsan Ilchulbong", "nature", 2.5, "East", "Tuff cone crater, famous for sunrise.", true),
+          A("Manjanggul lava tube", "nature", 1.5, "East", "Walk inside a long lava cave."),
+          A("Hallasan trail", "nature", 6, "Hallasan", "The national park trails up the volcano."),
+          A("Hyeopjae beach", "beach", 3, "West", "White sand with the island of Biyangdo offshore."),
+          A("Seogwipo food street", "food", 2, "Seogwipo", "Black pork and seafood from the south coast.", true)
+        ],
+        knowBefore: ["A rental car is the practical way around the island.", "The crater and Hallasan close in bad weather."],
+        gettingAround: "Rental car; buses are slow between coasts."
+      },
+      lucerne: {
+        tagline: "a lake, a covered bridge and a mountain on the doorstep",
+        attractions: [
+          A("Chapel bridge and water tower", "walk", 1, "Old Town", "The painted wooden bridge at the lake mouth."),
+          A("Lake Lucerne cruise", "nature", 2.5, "Lake", "Steamer to the bays and mountain walls."),
+          A("Mount Pilatus", "nature", 5, "Pilatus", "Cogwheel railway up, cable car down."),
+          A("Lion monument", "sight", 0.5, "Old Town", "The carved dying lion in the rock."),
+          A("Rigi day trip", "daytrip", 6, "Rigi", "Train and cable car to the queen of the mountains.")
+        ],
+        knowBefore: ["Mountain railways run seasonally; check before buying a pass.", "The old town is compact and walkable."],
+        gettingAround: "Walking, buses and boats; trains for the mountains."
+      },
+      frankfurt: {
+        tagline: "a banking skyline with a rebuilt old town",
+        attractions: [
+          A("Romer and the new old town", "walk", 1.5, "Centre", "The half-timbered square and rebuilt lanes."),
+          A("Main tower", "sight", 1, "Centre", "Observation deck over the skyline.", true),
+          A("Stadel museum", "museum", 2.5, "Sachsenhausen", "Old masters and modern art by the river."),
+          A("Palmengarten", "nature", 2, "Westend", "Botanical garden with glasshouses."),
+          A("Rhine valley day trip", "daytrip", 8, "Rhine", "Castles and vineyards along the river.")
+        ],
+        knowBefore: ["The airport is a short S-Bahn ride from the centre.", "Most museums close on Mondays."],
+        gettingAround: "U-Bahn and trams; walking in the centre."
+      },
+      manchester: {
+        tagline: "industrial history, music and two big football clubs",
+        attractions: [
+          A("Science and Industry Museum", "museum", 2, "Castlefield", "Cotton, steam and the first railway warehouse."),
+          A("Old Trafford or Etihad tour", "show", 2, "Trafford", "Stadium tour; book the day before."),
+          A("Northern Quarter", "walk", 2, "Northern Quarter", "Records, cafes and street art."),
+          A("John Rylands library", "museum", 1, "Centre", "Neo-gothic library reading room."),
+          A("Peak District day trip", "daytrip", 8, "Peak District", "Trains reach Edale for a hill walk.")
+        ],
+        knowBefore: ["Rain is constant; a proper coat is not optional.", "Stadium tours sell out on match weekends."],
+        gettingAround: "Metrolink trams and walking."
+      },
+      gold_coast: {
+        tagline: "surf beaches and theme parks",
+        attractions: [
+          A("Surfers Paradise beach", "beach", 3, "Surfers Paradise", "The main beach and the skyline behind it."),
+          A("Theme park day", "show", 8, "Coast", "Movie World or Dreamworld; book tickets online."),
+          A("Currumbin wildlife sanctuary", "nature", 3, "Currumbin", "Lorikeet feeding and native animals."),
+          A("Burleigh Heads walk", "walk", 2, "Burleigh", "Headland path with the best view on the coast."),
+          A("Springbrook waterfalls", "daytrip", 6, "Hinterland", "Rainforest waterfalls behind the coast.")
+        ],
+        knowBefore: ["The light rail links the main beach strip.", "Theme parks need a full day each."],
+        gettingAround: "Tram along the coast, car for the hinterland."
+      },
+      cappadocia: {
+        tagline: "fairy chimneys and cave hotels",
+        attractions: [
+          A("Hot air balloon flight", "show", 3, "Goreme", "Sunrise flight over the valleys; book early, weather dependent.", true),
+          A("Goreme open air museum", "museum", 2, "Goreme", "Rock-cut churches with frescoes."),
+          A("Underground city of Kaymakli", "sight", 1.5, "Kaymakli", "Multi-level city dug into the soft rock."),
+          A("Red and Rose valley walk", "nature", 3, "Valleys", "Sunset walk between the rock formations.", true),
+          A("Uchisar castle", "sight", 1.5, "Uchisar", "The highest rock outcrop in the region.")
+        ],
+        knowBefore: ["Balloons are cancelled in wind; keep a spare morning.", "The region is spread out; a car or tours are needed."],
+        gettingAround: "Car or tours; walking in Goreme."
+      },
+      antalya: {
+        tagline: "the Turquoise coast with a Roman harbour",
+        attractions: [
+          A("Kaleici old town and harbour", "walk", 2, "Kaleici", "Ottoman houses, the Roman gate and the harbour.", true),
+          A("Duden waterfalls", "nature", 2, "Duden", "Waterfalls that drop into the sea."),
+          A("Perge and Aspendos", "daytrip", 6, "Perge", "Roman city ruins and a near-intact theatre."),
+          A("Konyaalti beach", "beach", 3, "Konyaalti", "Pebble beach along the cliffs."),
+          A("Termessos", "daytrip", 5, "Termessos", "Mountain-top ruins in a national park.")
+        ],
+        knowBefore: ["Summer is very hot; the sea is the point.", "Antalya museum is worth a stop for the statues."],
+        gettingAround: "Tram, taxi and tours for the ruins."
+      },
+      luxor: {
+        tagline: "the world\u2019s largest open-air museum",
+        attractions: [
+          A("Karnak temple", "temple", 3, "East Bank", "The hypostyle hall and the avenue of sphinxes."),
+          A("Valley of the Kings", "sight", 4, "West Bank", "Tomb chambers; the Tutankhamun tomb costs extra."),
+          A("Luxor temple at night", "temple", 1.5, "East Bank", "Lit up after dark, in the middle of the city.", true),
+          A("Hatshepsut temple", "sight", 2, "West Bank", "Terraced temple under the cliffs."),
+          A("Nile felucca sail", "nature", 2, "Nile", "Sailing boat at sunset.", true)
+        ],
+        knowBefore: ["Start at 06:00 in summer; the sites have no shade.", "Agree the price before any horse carriage or felucca."],
+        gettingAround: "Taxi and ferry between banks; a guide saves time."
+      },
+      sharm_el_sheikh: {
+        tagline: "Red Sea reefs and desert",
+        attractions: [
+          A("Ras Mohammed snorkelling", "nature", 6, "Ras Mohammed", "Boat trip to the reef walls of the national park."),
+          A("Naama bay", "beach", 3, "Naama", "The main beach and promenade."),
+          A("Desert safari", "daytrip", 5, "Desert", "Bedouin dinner and stargazing.", true),
+          A("Tiran island dive", "nature", 6, "Tiran", "Dive site with wrecks and coral gardens."),
+          A("Old market", "market", 1.5, "Old Market", "Local shops away from the resort strip.", true)
+        ],
+        knowBefore: ["Reef trips need a permit; book through a licensed operator.", "Alcohol is available in resorts but not everywhere."],
+        gettingAround: "Taxi and hotel shuttles; boats for the reefs."
+      },
+      amman: {
+        tagline: "a hill capital with Roman ruins in the centre",
+        attractions: [
+          A("Citadel and Roman theatre", "sight", 2.5, "Downtown", "The hilltop ruins and the theatre below."),
+          A("Rainbow street and Jabal Amman", "walk", 2, "Jabal Amman", "Cafes and old houses on the first circle.", true),
+          A("Jerash day trip", "daytrip", 6, "Jerash", "One of the best-preserved Roman cities in the region."),
+          A("Dead Sea day trip", "daytrip", 8, "Dead Sea", "Float in the salt lake; the drive is an hour and a half."),
+          A("King Abdullah mosque", "temple", 1, "Centre", "The blue-domed mosque, open to visitors.")
+        ],
+        knowBefore: ["Friday is quiet until afternoon prayer.", "The Dead Sea trip needs a full day and a swimsuit."],
+        gettingAround: "Taxi and ride-hailing; a car for day trips."
+      },
+      wadi_rum: {
+        tagline: "a desert valley of rock bridges and red sand",
+        attractions: [
+          A("Jeep tour of the valleys", "daytrip", 4, "Valley", "Lawrence\u2019s spring, the bridges and the sand dunes."),
+          A("Desert camp night", "show", 3, "Camp", "Bedouin camp with dinner and the stars.", true),
+          A("Burdah rock bridge", "nature", 3, "Burdah", "The largest natural arch in the area."),
+          A("Sunset at Um Fruth", "nature", 1, "Um Fruth", "Short climb on a rock bridge for the sunset.", true),
+          A("Camel ride", "nature", 1.5, "Valley", "Short ride at the edge of the protected area.")
+        ],
+        knowBefore: ["It is a protected area: enter with a licensed guide or camp.", "Nights are cold even when days are hot."],
+        gettingAround: "4x4 with a Bedouin guide."
+      },
+      samarkand: {
+        tagline: "Silk Road tilework at its peak",
+        attractions: [
+          A("Registan square", "sight", 3, "Centre", "Three madrasahs around the square, lit at night.", true),
+          A("Gur-e-Amir mausoleum", "sight", 1.5, "Centre", "Timur\u2019s tomb under a fluted blue dome."),
+          A("Shah-i-Zinda", "temple", 2, "North", "Avenue of tiled mausoleums."),
+          A("Bibi-Khanym mosque", "temple", 1.5, "Centre", "Timur\u2019s Friday mosque."),
+          A("Ulugh Beg observatory", "museum", 1.5, "North", "The remains of a 15th-century observatory.")
+        ],
+        knowBefore: ["The light is best early and late; midday is flat.", "A guide makes the tilework history readable."],
+        gettingAround: "Walking in the centre; taxi for the outer sites."
+      },
+      bukhara: {
+        tagline: "a preserved Silk Road town of domes and minarets",
+        attractions: [
+          A("Po-i-Kalyan complex", "temple", 2, "Centre", "The minaret, mosque and madrasah facing each other."),
+          A("Ark fortress", "sight", 2, "Centre", "The rulers\u2019 citadel and its museums."),
+          A("Lyab-i Hauz", "walk", 1.5, "Centre", "The pond square ringed with mulberry trees and cafes.", true),
+          A("Chor Minor", "sight", 1, "North", "The four-towered gatehouse."),
+          A("Samanid mausoleum", "sight", 1, "Park", "The oldest brick mausoleum in Central Asia.")
+        ],
+        knowBefore: ["The old town is compact and best on foot.", "Summer is very hot; mornings and evenings only."],
+        gettingAround: "Walking; taxi for the station."
+      },
+      riyadh: {
+        tagline: "a modern capital with a mud-brick birthplace",
+        attractions: [
+          A("Diriyah", "sight", 2.5, "Diriyah", "The restored mud-brick first Saudi capital.", true),
+          A("National museum", "museum", 2, "Centre", "Saudi and Arabian peninsula history."),
+          A("Kingdom centre sky bridge", "sight", 1, "Olaya", "The skyline from the bridge on top.", true),
+          A("Edge of the world", "daytrip", 8, "Tuwaiq", "Cliff escarpment; needs a 4x4 and a guide."),
+          A("Bujairi terrace", "food", 2, "Diriyah", "Restaurants facing the Diriyah walls.", true)
+        ],
+        knowBefore: ["Dress modestly; abaya is no longer required for visitors but conservative dress is.", "Fridays are quiet until afternoon."],
+        gettingAround: "Car or ride-hailing; the metro is new and clean."
+      },
+      alula: {
+        tagline: "desert canyons and Nabataean tombs",
+        attractions: [
+          A("Hegra (Mada\u2019in Salih)", "sight", 3, "Hegra", "Nabataean rock-cut tombs; guided entry only."),
+          A("Elephant rock", "nature", 1.5, "Desert", "The sandstone arch, best at sunset.", true),
+          A("Old town of AlUla", "walk", 2, "Old Town", "Mud-brick lanes restored as a heritage site.", true),
+          A("Dadan and Jabal Ikmah", "sight", 2.5, "Dadan", "Lion tombs and inscriptions in the canyon."),
+          A("Maraya concert hall", "sight", 1, "Ashar", "The mirrored building in the desert.")
+        ],
+        knowBefore: ["Hegra visits must be booked; entry is by tour.", "Distances are long; a car or tour is essential."],
+        gettingAround: "Car with a driver or organised tours."
+      },
+      hvar: {
+        tagline: "a lavender island with a Venetian harbour",
+        attractions: [
+          A("Hvar town and the fortress", "walk", 2.5, "Hvar Town", "The harbour square and the climb to the Spanish fortress.", true),
+          A("Pakleni islands", "daytrip", 5, "Islands", "Boat taxi to the coves and beach clubs."),
+          A("Stari Grad plain", "nature", 2, "Stari Grad", "UNESCO agricultural plain with old stone walls."),
+          A("Lavender fields", "nature", 1.5, "Island", "Roadside fields, best in June."),
+          A("Blue cave day trip", "daytrip", 7, "Vis", "Boat trip to Bisevo and the blue cave.")
+        ],
+        knowBefore: ["Ferries from Split fill in summer; book the car ferry ahead.", "Beach clubs charge for daybeds."],
+        gettingAround: "Walking in town; boats and scooters for the island."
+      },
+      mykonos: {
+        tagline: "white lanes, windmills and beach clubs",
+        attractions: [
+          A("Mykonos town and Little Venice", "walk", 2, "Town", "The white lanes and the waterfront houses at sunset.", true),
+          A("Windmills of Kato Mili", "sight", 1, "Town", "The five windmills above the town.", true),
+          A("Delos day trip", "daytrip", 5, "Delos", "The sacred island ruins; boat from the old port."),
+          A("Paradise and Super Paradise beach", "beach", 4, "South coast", "The party beaches with music and sunbeds."),
+          A("Panagia Tourliani monastery", "temple", 1, "Ano Mera", "The island\u2019s inland monastery.")
+        ],
+        knowBefore: ["The meltemi wind can cancel boats and beach days.", "July-August prices are the highest in Greece."],
+        gettingAround: "Bus and scooter; boats for Delos."
+      },
+      cesky_krumlov: {
+        tagline: "a river bend around a medieval town",
+        attractions: [
+          A("Castle and the baroque theatre", "sight", 2.5, "Castle", "The castle complex above the river; the theatre is guided only."),
+          A("Old town and the river bend", "walk", 2, "Centre", "The lanes inside the Vltava loop.", true),
+          A("Rafting or canoe on the Vltava", "nature", 3, "River", "Paddle through the town, calm water."),
+          A("Egon Schiele art centre", "museum", 1.5, "Centre", "The painter who lived here, in an old brewery."),
+          A("Ceske Budejovice day trip", "daytrip", 5, "Budweis", "Budweiser Budvar brewery town, 30 minutes by train.")
+        ],
+        knowBefore: ["It is small and very crowded in summer; stay overnight.", "The castle tower is the best viewpoint."],
+        gettingAround: "Walking; buses and trains for day trips."
+      },
+      salzburg: {
+        tagline: "Mozart\u2019s city under a fortress",
+        attractions: [
+          A("Hohensalzburg fortress", "sight", 2.5, "Fortress", "Funicular up to the castle and the view over the old town."),
+          A("Mirabell gardens", "nature", 1.5, "Mirabell", "The baroque gardens from the Sound of Music scenes."),
+          A("Old town and Getreidegasse", "walk", 2, "Altstadt", "Mozart\u2019s birthplace and the shopping lane."),
+          A("Hallein salt mine", "daytrip", 4, "Hallein", "Underground salt mine with a train and slides."),
+          A("Salzkammergut lakes", "daytrip", 7, "Lakes", "St Gilgen and Hallstatt by train and boat.")
+        ],
+        knowBefore: ["Hallstatt is extremely crowded midday; go early.", "The Salzburg card pays off if you use the cable cars."],
+        gettingAround: "Walking in the old town; trains for the lakes."
+      },
+      bergen: {
+        tagline: "the gateway to the fjords",
+        attractions: [
+          A("Bryggen wharf", "walk", 1.5, "Bryggen", "The hanseatic wooden warehouses on the harbour."),
+          A("Floyen funicular", "nature", 2, "Floyen", "Funicular up for the city and fjord view.", true),
+          A("Norway in a nutshell", "daytrip", 10, "Fjords", "Train, boat and bus through the Naeroyfjord."),
+          A("Fish market", "market", 1, "Harbour", "The market and the surrounding seafood counters.", true),
+          A("Mount Ulriken cable car", "nature", 3, "Ulriken", "The higher mountain with a hiking trail down.")
+        ],
+        knowBefore: ["Rain is measured in days here; a waterproof is essential.", "Fjord day trips take the whole day."],
+        gettingAround: "Walking, light rail and boats."
+      },
+      brasov: {
+        tagline: "Transylvania\u2019s medieval town under the Carpathians",
+        attractions: [
+          A("Black church and council square", "sight", 1.5, "Centre", "The gothic church and the main square."),
+          A("Bran castle", "daytrip", 4, "Bran", "The castle marketed as Dracula\u2019s, with the real history explained."),
+          A("Peles castle", "daytrip", 6, "Sinaia", "The royal summer palace in the mountains."),
+          A("Tampa mountain cable car", "nature", 2, "Tampa", "Ride up for the view and the Brasov sign."),
+          A("Rasnov fortress", "sight", 2.5, "Rasnov", "Hilltop peasant fortress nearby.")
+        ],
+        knowBefore: ["Bran and Peles combine in one long day.", "Castles close on Mondays in low season."],
+        gettingAround: "Walking in the centre; car for the castles."
+      },
+      lake_bled: {
+        tagline: "a lake with an island church and a cliff castle",
+        attractions: [
+          A("Lake loop walk", "walk", 2.5, "Lake", "Six kilometres around the water."),
+          A("Island church by pletna boat", "temple", 2, "Island", "The wooden rowing boats to the island church."),
+          A("Bled castle", "sight", 1.5, "Castle", "The cliff-top castle museum and view."),
+          A("Vintgar gorge", "nature", 2.5, "Vintgar", "Boardwalk through a river gorge."),
+          A("Lake Bohinj day trip", "daytrip", 6, "Bohinj", "The quieter lake inside the national park.")
+        ],
+        knowBefore: ["The lake is warm enough to swim Jul-Aug.", "Vintgar needs a timed entry in season."],
+        gettingAround: "Walking, bikes and buses."
+      },
+      limassol: {
+        tagline: "a coastal city of castles and wine villages",
+        attractions: [
+          A("Limassol castle and old port", "sight", 1.5, "Old Town", "The medieval castle and the marina beside it."),
+          A("Kourion", "sight", 2.5, "Kourion", "Roman theatre and mosaics on the cliff."),
+          A("Omodos wine village", "daytrip", 5, "Omodos", "Commandaria wine and a monastery square."),
+          A("Governor\u2019s beach", "beach", 3, "Coast", "The main sandy beach east of the city."),
+          A("Troodos mountains", "daytrip", 7, "Troodos", "Painted churches and pine roads.")
+        ],
+        knowBefore: ["Driving is on the left, British-style.", "Beaches are busiest in August."],
+        gettingAround: "Rental car; buses along the coast."
+      },
+      cartagena: {
+        tagline: "a walled Caribbean city of balconies and colour",
+        attractions: [
+          A("Walled city walk", "walk", 2.5, "Old Town", "The ramparts, plazas and bougainvillea streets.", true),
+          A("Castillo San Felipe", "sight", 1.5, "Castle", "The fortress above the city."),
+          A("Rosario islands", "daytrip", 7, "Islands", "Boat to the archipelago for reef and beach."),
+          A("Getsemani", "walk", 2, "Getsemani", "Street art and nightlife next to the old town.", true),
+          A("Mangrove tour", "nature", 3, "Mangroves", "Small boat through the mangrove channels.")
+        ],
+        knowBefore: ["Heat and humidity are relentless; plan for shade.", "Island boats leave early; check the return time."],
+        gettingAround: "Walking inside the walls; taxi to the islands\u2019 pier."
+      },
+      playa_del_carmen: {
+        tagline: "beach town south of Cancun with cenotes inland",
+        attractions: [
+          A("Fifth avenue", "walk", 2, "Centre", "The pedestrian street of shops and restaurants.", true),
+          A("Cenote swim", "nature", 2.5, "Cenotes", "Freshwater sinkholes close to town."),
+          A("Tulum ruins", "daytrip", 6, "Tulum", "Cliff-top ruins south along the coast."),
+          A("Cozumel island", "daytrip", 8, "Cozumel", "Ferry from Playa for snorkelling and reefs."),
+          A("Xcaret or Xel-Ha park", "show", 8, "Coast", "Eco parks with rivers and shows.")
+        ],
+        knowBefore: ["Sargassum can spoil the beach May-Aug.", "Ferries to Cozumel are frequent but stop early evening."],
+        gettingAround: "Walking on Fifth Avenue; colectivos and ferries."
+      },
+      rotorua: {
+        tagline: "geothermal lakes and Maori culture",
+        attractions: [
+          A("Te Puia", "nature", 2.5, "Te Puia", "Geysers, mud pools and a carving school."),
+          A("Wai-O-Tapu thermal wonderland", "nature", 2.5, "Wai-O-Tapu", "Coloured pools and the Lady Knox geyser."),
+          A("Maori village experience", "show", 3, "Village", "Hangi dinner and a concert.", true),
+          A("Redwoods forest walk", "nature", 2, "Whakarewarewa", "Redwood grove with walking and bike trails."),
+          A("Lake Rotorua cruise", "nature", 2, "Lake", "Steamer and a geothermal shore stop.")
+        ],
+        knowBefore: ["The sulphur smell is everywhere; it is normal.", "Book geothermal parks online for a discount."],
+        gettingAround: "Car or bus; walking for the town centre."
+      },
+      bagan: {
+        tagline: "a plain covered in temples",
+        attractions: [
+          A("Sunrise over the temples", "sight", 3, "Plain", "A viewpoint or a balloon for the temple plain.", true),
+          A("Ananda temple", "temple", 1.5, "Old Bagan", "The best-preserved of the great temples."),
+          A("E-bike loop", "nature", 4, "Plain", "Ride between temples on the dusty tracks."),
+          A("Mount Popa", "daytrip", 6, "Popa", "The monastery on a volcanic plug, 777 steps."),
+          A("Irrawaddy river boat", "nature", 2, "River", "Sunset boat on the river.", true)
+        ],
+        knowBefore: ["Climbing some temples is restricted; follow the signs.", "Balloon flights are seasonal and expensive."],
+        gettingAround: "E-bike, horse cart and boat."
+      },
+      cebu: {
+        tagline: "diving, whale sharks and Spanish history",
+        attractions: [
+          A("Whale sharks at Oslob", "nature", 6, "Oslob", "Snorkel with whale sharks; an early start and a long drive."),
+          A("Kawasan falls", "nature", 4, "Badian", "Turquoise falls and canyoneering."),
+          A("Magellan\u2019s cross and Basilica", "sight", 1.5, "Cebu City", "The oldest church and cross in the Philippines."),
+          A("Mactan island beaches", "beach", 3, "Mactan", "Resort beaches near the airport."),
+          A("Bohol day trip", "daytrip", 10, "Bohol", "Chocolate hills and tarsiers; better as an overnight.")
+        ],
+        knowBefore: ["Oslob is a 3-hour drive from the city; leave before dawn.", "Ferries to Bohol leave early morning."],
+        gettingAround: "Car with a driver; ferries for the islands."
+      },
+      boracay: {
+        tagline: "white sand and a long beach bar strip",
+        attractions: [
+          A("White beach", "beach", 4, "White Beach", "The four-kilometre white sand strip."),
+          A("Puka beach", "beach", 2.5, "Puka", "Quieter shell-sand beach on the north coast."),
+          A("Sunset sailing", "show", 2, "Sea", "Paraw sailboat at sunset.", true),
+          A("Mount Luho", "nature", 1.5, "Luho", "The island\u2019s high point for the view."),
+          A("Island hopping", "daytrip", 6, "Islands", "Boat trip with snorkelling stops.")
+        ],
+        knowBefore: ["The island caps visitor numbers; book accommodation early.", "There are no cars on the beach paths."],
+        gettingAround: "Walking and e-trikes; boats for hopping."
+      },
+      fes: {
+        tagline: "the medina that has not changed shape in a thousand years",
+        attractions: [
+          A("Fes el-Bali medina", "walk", 3, "Medina", "The old city lanes; a guide is genuinely useful here."),
+          A("Al-Qarawiyyin and the tanneries", "sight", 2, "Medina", "The old university mosque and the leather pits."),
+          A("Bou Inania madrasah", "sight", 1, "Medina", "The most ornate madrasah in the city."),
+          A("Pottery cooperative", "market", 1.5, "Outside walls", "Where the blue ceramics are actually made."),
+          A("Meknes and Volubilis day trip", "daytrip", 8, "Meknes", "Roman mosaics and an imperial city.")
+        ],
+        knowBefore: ["Accept a guide for the medina; you will get lost otherwise.", "Tanneries hand out mint leaves for the smell."],
+        gettingAround: "Walking in the medina; petit taxi for the new town."
+      },
+      mombasa: {
+        tagline: "Swahili coast beaches and an old port",
+        attractions: [
+          A("Fort Jesus", "museum", 2, "Old Town", "The Portuguese fort and its museum."),
+          A("Old town walk", "walk", 2, "Old Town", "Swahili houses, carved doors and the market."),
+          A("Diani beach", "beach", 4, "Diani", "White sand south of the city."),
+          A("Haller park", "nature", 2, "Bamburi", "Wildlife park with giraffes and hippos."),
+          A("Wasini island and Kisite reef", "daytrip", 8, "Wasini", "Dhow trip and snorkelling on the reef.")
+        ],
+        knowBefore: ["The reef trips depend on tides; check the schedule.", "Dress modestly in the old town."],
+        gettingAround: "Tuk-tuk, taxi and the Likoni ferry."
+      },
+      maasai_mara: {
+        tagline: "the great migration plains",
+        attractions: [
+          A("Morning game drive", "nature", 4, "Mara", "Big cats at first light; the best hours of the day."),
+          A("Evening game drive", "nature", 3, "Mara", "Sundowners on the plains.", true),
+          A("Maasai village visit", "walk", 2, "Village", "A community visit; agree the fee and what it covers."),
+          A("Balloon safari", "show", 4, "Mara", "Sunrise flight over the plains with breakfast.", true),
+          A("River crossing in season", "nature", 3, "Mara River", "Wildebeest crossings Jul-Sep; patience required.")
+        ],
+        knowBefore: ["Park fees are daily and substantial.", "Flights from Nairobi beat the long rough drive."],
+        gettingAround: "4x4 with a guide; light aircraft from Nairobi."
+      },
+      sacred_valley: {
+        tagline: "Inca towns and terraces between Cusco and Machu Picchu",
+        attractions: [
+          A("Pisac ruins and market", "sight", 3, "Pisac", "Hilltop terraces above a craft market."),
+          A("Ollantaytambo", "sight", 2.5, "Ollantaytambo", "Inca town with a fortress and the Machu Picchu train."),
+          A("Maras salt pans", "nature", 2, "Maras", "Salt terraces worked since Inca times."),
+          A("Moray circular terraces", "sight", 1.5, "Moray", "Inca agricultural laboratory."),
+          A("Chinchero weaving", "walk", 2, "Chinchero", "Weaving demonstrations and a colonial church on Inca walls.")
+        ],
+        knowBefore: ["Buy the tourist ticket that covers several sites.", "Altitude is high: move slowly for the first day."],
+        gettingAround: "Car with a driver or colectivos between towns."
+      },
+      medellin: {
+        tagline: "the city of eternal spring",
+        attractions: [
+          A("Comuna 13", "walk", 2, "Comuna 13", "Escalators, murals and the story of the neighbourhood."),
+          A("Metrocable and Arvi park", "nature", 3, "Arvi", "Cable car over the hillside to a forest park."),
+          A("Plaza Botero and the Museo de Antioquia", "museum", 2, "Centre", "The fat sculptures and the art museum."),
+          A("Guatape day trip", "daytrip", 8, "Guatape", "The painted town and El Penol rock."),
+          A("Coffee farm visit", "daytrip", 5, "Antioquia", "Farm tour in the hills around the city.")
+        ],
+        knowBefore: ["The metro and cable cars are the pride of the city.", "Do not wander the centre at night."],
+        gettingAround: "Metro and cable cars; ride-hailing at night."
+      },
+      nusa_penida: {
+        tagline: "the rugged island off Bali with the cliff viewpoints",
+        attractions: [
+          A("Kelingking beach viewpoint", "nature", 2, "Kelingking", "The T-rex cliff view; the beach below is a steep climb."),
+          A("Diamond beach", "beach", 3, "East coast", "White sand below a carved cliff staircase."),
+          A("Angel\u2019s Billabong", "nature", 1.5, "East coast", "Natural infinity pool in the rock, at low tide."),
+          A("Manta point snorkelling", "nature", 4, "Coast", "Boat trip for manta rays, sea-state dependent."),
+          A("Crystal bay sunset", "beach", 2, "West coast", "The main sunset beach on the island.", true)
+        ],
+        knowBefore: ["Roads are rough; a scooter is risky, a driver is better.", "The fast boat from Sanur takes about 45 minutes."],
+        gettingAround: "Car with a driver; fast boat from Sanur."
+      },
+      tashkent: {
+        tagline: "a green Soviet-planned capital with a Silk Road old town",
+        attractions: [
+          A("Khast Imam complex", "temple", 2, "Old City", "The Uthman Quran and the Barak Khan madrasah."),
+          A("Chorsu bazaar", "market", 2, "Old City", "The big domed market for bread, spice and dried fruit.", true),
+          A("Metro stations", "walk", 1.5, "Citywide", "Decorated Soviet-era stations, each different."),
+          A("Amir Timur museum", "museum", 1.5, "Centre", "The blue-domed museum on Timur."),
+          A("Samarkand day trip", "daytrip", 12, "Samarkand", "Fast train is better; a day trip is tight but possible.")
+        ],
+        knowBefore: ["The high-speed train to Samarkand books out; reserve early.", "Cash in som is needed at markets."],
+        gettingAround: "Metro, taxi apps and walking in the centre."
+      },
+      yangon: {
+        tagline: "golden stupas and a colonial grid",
+        attractions: [
+          A("Shwedagon pagoda", "temple", 2.5, "Singuttara", "The gilded stupa, best at dusk when the lights come on.", true),
+          A("Downtown colonial walk", "walk", 2, "Downtown", "The old grid of offices, markets and tea shops."),
+          A("Bogyoke market", "market", 1.5, "Downtown", "Lacquerware, fabric and jewellery."),
+          A("Circle line train", "show", 3, "Rail", "Three-hour loop through the outskirts; a real look at the country."),
+          A("Kandawgyi lake", "nature", 1.5, "Lake", "Lake walk with the pagoda across the water.", true)
+        ],
+        knowBefore: ["Check current travel advice before booking.", "Remove shoes at pagodas; carry a bag for them."],
+        gettingAround: "Taxi apps and walking downtown."
+      },
+      mandalay: {
+        tagline: "the last royal capital, with a teak bridge nearby",
+        attractions: [
+          A("U Bein bridge at sunset", "walk", 2, "Amarapura", "The teak footbridge crossed by monks and locals.", true),
+          A("Mandalay hill", "temple", 2, "Hill", "Covered stairways up to the viewpoint."),
+          A("Kuthodaw pagoda", "temple", 1.5, "City", "The world\u2019s largest book, in stone tablets."),
+          A("Inwa by horse cart", "daytrip", 3, "Inwa", "Ruined capital reached by ferry and cart."),
+          A("Sagaing hill temples", "daytrip", 4, "Sagaing", "Hilltop monasteries across the river.")
+        ],
+        knowBefore: ["Check current travel advice before booking.", "Distances between sights are long; a car is needed."],
+        gettingAround: "Car with a driver; boats across the river."
+      },
+      dar_es_salaam: {
+        tagline: "a Swahili port city and the ferry to Zanzibar",
+        attractions: [
+          A("Village museum", "museum", 2, "Kijitonyama", "Traditional houses from across Tanzania."),
+          A("Kariakoo market", "market", 2, "Kariakoo", "The busy local market; not a tourist market."),
+          A("Coco beach and the peninsula", "beach", 3, "Msasani", "City beach and seafood restaurants."),
+          A("Bongoyo island", "daytrip", 5, "Islands", "Boat from Slipway for snorkelling and sand."),
+          A("Ferry to Zanzibar", "daytrip", 8, "Zanzibar", "Two hours to Stone Town; go early.")
+        ],
+        knowBefore: ["The fast ferry to Zanzibar sells out; book a day ahead.", "Taxis should be agreed before getting in."],
+        gettingAround: "Taxi, bajaji and ferries."
+      },
+      arusha: {
+        tagline: "the safari capital under Mount Meru",
+        attractions: [
+          A("Arusha national park", "nature", 6, "Park", "Giraffe, colobus monkeys and Momella lakes."),
+          A("Ngorongoro crater", "daytrip", 12, "Ngorongoro", "A long day; an overnight on the rim is better."),
+          A("Tarangire day trip", "daytrip", 10, "Tarangire", "Baobabs and elephant herds."),
+          A("Maasai market", "market", 1.5, "City", "Beadwork and cloth at the central market.", true),
+          A("Coffee tour", "food", 2, "City", "Small plantation tour on the slopes of Meru.")
+        ],
+        knowBefore: ["Safari prices vary hugely; check what the park fees cover.", "It is the staging town for northern circuits."],
+        gettingAround: "Safari vehicle; walking in the town centre."
+      },
+      chitwan: {
+        tagline: "the Terai jungle and one-horned rhinos",
+        attractions: [
+          A("Jeep safari", "nature", 4, "Park", "Rhino, deer and, with luck, a tiger."),
+          A("Canoe and jungle walk", "nature", 3, "Rapti", "Dugout canoe then a guided walk."),
+          A("Elephant breeding centre", "nature", 1.5, "Sauraha", "Conservation centre; no riding."),
+          A("Tharu cultural show", "show", 1.5, "Sauraha", "Stick dance and songs of the Tharu.", true),
+          A("Bird watching", "nature", 2, "Wetlands", "Over 500 species around the park.")
+        ],
+        knowBefore: ["Safari permits are sold per activity; book at the park office.", "Monsoon closes some activities."],
+        gettingAround: "Jeep and canoe inside the park; walking in Sauraha."
+      },
+      punakha: {
+        tagline: "Bhutan\u2019s old capital with the most beautiful dzong",
+        attractions: [
+          A("Punakha dzong", "sight", 2, "Dzong", "The fortress at the river confluence, best in spring."),
+          A("Chimi lhakhang", "temple", 2, "Chimi", "The fertility temple, a walk through paddy fields."),
+          A("Suspension bridge", "walk", 1, "Dzong", "The long footbridge over the Po Chhu."),
+          A("Khamsum yulley namgyal chorten", "temple", 2.5, "Hill", "Hilltop chorten with a valley view."),
+          A("Rafting on the Mo Chhu", "nature", 2.5, "River", "Calm-water raft past the dzong.")
+        ],
+        knowBefore: ["Warmer than Thimphu; still carry a layer.", "Rafting is seasonal."],
+        gettingAround: "Car with a driver; walking for the temples."
+      },
+      jakarta: {
+        tagline: "a vast, hot capital of museums and street food",
+        attractions: [
+          A("Kota Tua old town", "walk", 2, "Kota Tua", "Dutch colonial square and the old town hall."),
+          A("National museum", "museum", 2, "Centre", "Indonesian history and bronzes."),
+          A("Monas monument", "sight", 1.5, "Monas", "The national monument with a view from the top."),
+          A("Street food in Glodok", "food", 2, "Glodok", "Chinatown food stalls and markets.", true),
+          A("Thousand islands day trip", "daytrip", 8, "Islands", "Boat to Pulau Macan or Bidadari for snorkelling.")
+        ],
+        knowBefore: ["Traffic is severe; use the MRT and plan by district.", "Afternoon storms are common in the wet season."],
+        gettingAround: "MRT, Gojek and taxis."
+      },
+      durban: {
+        tagline: "a warm Indian Ocean port with a curry culture",
+        attractions: [
+          A("Golden mile beachfront", "beach", 3, "Beachfront", "The promenade and city beaches."),
+          A("uShaka marine world", "show", 4, "Point", "Aquarium and water park on the point."),
+          A("Victoria street market", "market", 1.5, "City", "Spices and Indian goods."),
+          A("Drakensberg day trip", "daytrip", 12, "Drakensberg", "Long day; better as an overnight."),
+          A("Umhlanga and the north coast", "beach", 3, "Umhlanga", "The quieter beach town north of the city.")
+        ],
+        knowBefore: ["Swim between the lifeguard flags; currents are strong.", "The beachfront is busy and safe by day."],
+        gettingAround: "Ride-hailing and rental car."
+      },
+      guangzhou: {
+        tagline: "a trading city on the Pearl river",
+        attractions: [
+          A("Canton tower", "sight", 1.5, "Zhujiang", "The tower over the river, best at dusk.", true),
+          A("Chen clan academy", "museum", 1.5, "Liwan", "Carved halls of a clan school."),
+          A("Shamian island", "walk", 2, "Shamian", "Colonial-era lanes under banyan trees."),
+          A("Dim sum in Liwan", "food", 1.5, "Liwan", "The city where morning tea is a ritual.", true),
+          A("Pearl river night cruise", "show", 1.5, "River", "Boat past the lit bridges.", true)
+        ],
+        knowBefore: ["Canton fair dates make hotels impossible; check first.", "The metro is extensive and English-signed."],
+        gettingAround: "Metro and walking; taxi for the outskirts."
+      },
+      bogota: {
+        tagline: "a high Andean capital of museums and street art",
+        attractions: [
+          A("Monserrate", "nature", 2.5, "Monserrate", "Funicular or cable car up for the city view."),
+          A("Gold museum", "museum", 2, "Centre", "The largest collection of pre-Columbian goldwork."),
+          A("La Candelaria", "walk", 2, "Candelaria", "Colonial lanes, murals and the Botero museum."),
+          A("Zipaquir\xE1 salt cathedral", "daytrip", 6, "Zipaquira", "Underground cathedral in a salt mine."),
+          A("Usaquen market", "market", 2, "Usaquen", "Weekend craft market in the north.", true)
+        ],
+        knowBefore: ["Altitude is 2,640m; take the first day slowly.", "Use ride-hailing at night."],
+        gettingAround: "Ride-hailing, TransMilenio bus and walking in Candelaria."
+      },
+      paphos: {
+        tagline: "mosaics, a harbour castle and Aphrodite\u2019s rock",
+        attractions: [
+          A("Kato Paphos archaeological park", "sight", 2.5, "Kato Paphos", "Roman mosaics and villas by the sea."),
+          A("Tomb of the kings", "sight", 1.5, "Kato Paphos", "Rock-cut tombs from the Hellenistic period."),
+          A("Petra tou Romiou", "beach", 2, "Coast", "Aphrodite\u2019s rock and the pebble beach."),
+          A("Paphos harbour and castle", "walk", 1.5, "Harbour", "The fort and the waterfront.", true),
+          A("Troodos painted churches", "daytrip", 7, "Troodos", "UNESCO churches in the mountains.")
+        ],
+        knowBefore: ["Driving is on the left.", "The archaeological park needs two hours minimum."],
+        gettingAround: "Rental car; buses along the coast."
+      },
+      bucharest: {
+        tagline: "a belle-epoque capital with a monumental parliament",
+        attractions: [
+          A("Palace of the parliament", "sight", 2, "Centre", "Guided tour of the enormous building; book ahead."),
+          A("Old town and Stavropoleos church", "walk", 2, "Old Town", "Bars in the old lanes and the small carved church.", true),
+          A("Village museum", "museum", 2, "Herastrau", "Open-air museum of Romanian village houses."),
+          A("Therme spa", "nature", 3, "North", "Large thermal spa with pools."),
+          A("Bran and Peles day trip", "daytrip", 10, "Transylvania", "Long day; better from Brasov.")
+        ],
+        knowBefore: ["The parliament tour needs a passport and a booking.", "Taxis: use app-based ones."],
+        gettingAround: "Metro, trams and walking in the centre."
+      },
+      ljubljana: {
+        tagline: "a small green capital with a castle on the hill",
+        attractions: [
+          A("Ljubljana castle", "sight", 2, "Castle", "Funicular up, walk down through the old town."),
+          A("Old town and the river banks", "walk", 2, "Centre", "The triple bridge, market and riverside cafes.", true),
+          A("Lake Bled day trip", "daytrip", 6, "Bled", "The island church and the cliff castle."),
+          A("Postojna cave", "daytrip", 6, "Postojna", "Train through the cave and the Predjama castle."),
+          A("Metelkova", "walk", 1.5, "Metelkova", "The squatted arts district next to the station.", true)
+        ],
+        knowBefore: ["The centre is car-free and walkable.", "Cave tours need a jacket; it is 10C inside."],
+        gettingAround: "Walking and bikes; buses for day trips."
+      },
+      jeddah: {
+        tagline: "the Red Sea gateway with a UNESCO old town",
+        attractions: [
+          A("Al-Balad old town", "walk", 2.5, "Al-Balad", "Coral-stone houses with wooden balconies.", true),
+          A("Jeddah corniche", "walk", 2, "Corniche", "Seafront promenade and sculpture park."),
+          A("Floating mosque", "temple", 1, "Corniche", "The mosque on the water at sunset.", true),
+          A("Red Sea diving", "nature", 6, "Sea", "Reef dives and snorkelling trips from the city."),
+          A("Taif day trip", "daytrip", 8, "Taif", "Mountain town and rose farms in season.")
+        ],
+        knowBefore: ["Dress modestly; the old town is conservative.", "Diving trips need a licensed operator."],
+        gettingAround: "Car or ride-hailing; walking in Al-Balad."
+      },
+      larnaca: {
+        tagline: "the airport city with a seafront palm promenade",
+        attractions: [
+          A("Church of Saint Lazarus", "temple", 1, "Centre", "Stone church in the middle of the old town."),
+          A("Finikoudes promenade", "walk", 1.5, "Seafront", "Palm-lined beach promenade with cafes.", true),
+          A("Salt lake and flamingos", "nature", 1.5, "Salt Lake", "Flamingos in winter on the salt lake by the airport."),
+          A("Kiti angel church", "temple", 1, "Kiti", "Mosaic of the archangel in a village church."),
+          A("Cape Greco day trip", "daytrip", 5, "Ayia Napa", "Sea caves and cliff walks at the island\u2019s east tip.")
+        ],
+        knowBefore: ["Driving is on the left.", "The salt lake is best Dec-Mar for birds."],
+        gettingAround: "Rental car and buses; walking on the promenade."
+      }
+    };
+  }
+});
+
 // server/trip/attractions.ts
 function findPlace(raw) {
   const key = String(raw || "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
@@ -55596,23 +57726,24 @@ function gettingAroundFor(raw) {
 function taglineFor(raw) {
   return findPlace(raw)?.tagline || "";
 }
-var A, PLACES;
+var A2, PLACES;
 var init_attractions = __esm({
   "server/trip/attractions.ts"() {
-    A = (name, kind, hours, area, note, evening = false) => ({ name, kind, hours, area, note, evening });
+    init_attractionsWorld();
+    A2 = (name, kind, hours, area, note, evening = false) => ({ name, kind, hours, area, note, evening });
     PLACES = {
       // ------------------------------------------------------------------ India
       goa: {
         tagline: "beaches, Portuguese churches and river cruises on the Konkan coast",
         attractions: [
-          A("Calangute and Baga beach evening", "beach", 2, "North Goa", "The busiest stretch of North Goa: shacks, water sports and sunset on the sand.", true),
-          A("Fort Aguada and the lighthouse", "sight", 1.5, "North Goa", "17th-century Portuguese fort at the mouth of the Mandovi, with sea views from the ramparts."),
-          A("Anjuna and Vagator cliffs", "beach", 3, "North Goa", "Rocky headlands, quieter coves and the famous sunset point above Vagator."),
-          A("Old Goa churches (Basilica of Bom Jesus, Se Cathedral)", "sight", 2, "Old Goa", "UNESCO-listed churches from the Portuguese era; the Basilica holds St Francis Xavier\u2019s relics."),
-          A("Mandovi river cruise", "show", 1.5, "Panaji", "Evening boat with Goan folk music and dance on the Mandovi.", true),
-          A("Palolem beach", "beach", 3, "South Goa", "Crescent bay in the south with calmer water and a much slower pace."),
-          A("Dudhsagar Falls day trip", "daytrip", 6, "Mollem", "Four-tiered waterfall inside Bhagwan Mahaveer sanctuary; jeep from Mollem, best just after the monsoon."),
-          A("Fontainhas Latin quarter walk", "walk", 1.5, "Panaji", "Colourful Portuguese lanes, bakeries and tiled houses behind Panaji.")
+          A2("Calangute and Baga beach evening", "beach", 2, "North Goa", "The busiest stretch of North Goa: shacks, water sports and sunset on the sand.", true),
+          A2("Fort Aguada and the lighthouse", "sight", 1.5, "North Goa", "17th-century Portuguese fort at the mouth of the Mandovi, with sea views from the ramparts."),
+          A2("Anjuna and Vagator cliffs", "beach", 3, "North Goa", "Rocky headlands, quieter coves and the famous sunset point above Vagator."),
+          A2("Old Goa churches (Basilica of Bom Jesus, Se Cathedral)", "sight", 2, "Old Goa", "UNESCO-listed churches from the Portuguese era; the Basilica holds St Francis Xavier\u2019s relics."),
+          A2("Mandovi river cruise", "show", 1.5, "Panaji", "Evening boat with Goan folk music and dance on the Mandovi.", true),
+          A2("Palolem beach", "beach", 3, "South Goa", "Crescent bay in the south with calmer water and a much slower pace."),
+          A2("Dudhsagar Falls day trip", "daytrip", 6, "Mollem", "Four-tiered waterfall inside Bhagwan Mahaveer sanctuary; jeep from Mollem, best just after the monsoon."),
+          A2("Fontainhas Latin quarter walk", "walk", 1.5, "Panaji", "Colourful Portuguese lanes, bakeries and tiled houses behind Panaji.")
         ],
         knowBefore: [
           "North Goa is for nightlife and crowds, South Goa for quiet beaches; staying on the wrong side costs hours in traffic.",
@@ -55624,13 +57755,13 @@ var init_attractions = __esm({
       jaipur: {
         tagline: "pink sandstone forts, palaces and bazaars",
         attractions: [
-          A("Amber Fort and Sheesh Mahal", "sight", 3, "Amber", "Hilltop fort with mirror-work halls and a courtyard view over Maota Lake; a guide adds a lot here."),
-          A("Jal Mahal viewpoint and Nahargarh sunset", "sight", 2, "Amber road", "Photo stop at the water palace, then the ridge fort for sunset over the city.", true),
-          A("City Palace and Jantar Mantar", "sight", 3, "Walled city", "The royal residence with its courtyards, next door to the 18th-century stone observatory."),
-          A("Hawa Mahal and Johari Bazaar", "market", 2, "Walled city", "The latticed facade, then the jewellery and textile lanes behind it."),
-          A("Albert Hall Museum", "museum", 1.5, "Ram Niwas", "Indo-Saracenic museum with armour, textiles and miniature paintings."),
-          A("Nahargarh to Jaigarh drive", "sight", 2, "Amber hills", "Jaigarh holds the Jaivana cannon, the largest wheeled cannon ever cast."),
-          A("Chokhi Dhani village evening", "food", 3, "Tonk road", "Rajasthani village-style dinner with folk performances outside the city.", true)
+          A2("Amber Fort and Sheesh Mahal", "sight", 3, "Amber", "Hilltop fort with mirror-work halls and a courtyard view over Maota Lake; a guide adds a lot here."),
+          A2("Jal Mahal viewpoint and Nahargarh sunset", "sight", 2, "Amber road", "Photo stop at the water palace, then the ridge fort for sunset over the city.", true),
+          A2("City Palace and Jantar Mantar", "sight", 3, "Walled city", "The royal residence with its courtyards, next door to the 18th-century stone observatory."),
+          A2("Hawa Mahal and Johari Bazaar", "market", 2, "Walled city", "The latticed facade, then the jewellery and textile lanes behind it."),
+          A2("Albert Hall Museum", "museum", 1.5, "Ram Niwas", "Indo-Saracenic museum with armour, textiles and miniature paintings."),
+          A2("Nahargarh to Jaigarh drive", "sight", 2, "Amber hills", "Jaigarh holds the Jaivana cannon, the largest wheeled cannon ever cast."),
+          A2("Chokhi Dhani village evening", "food", 3, "Tonk road", "Rajasthani village-style dinner with folk performances outside the city.", true)
         ],
         knowBefore: [
           "One composite ticket covers Amber, Nahargarh, Jantar Mantar, Hawa Mahal and Albert Hall for two days, which is cheaper than buying each.",
@@ -55642,12 +57773,12 @@ var init_attractions = __esm({
       udaipur: {
         tagline: "lakes, palaces and Aravalli views",
         attractions: [
-          A("City Palace and Crystal Gallery", "sight", 3, "Lake Pichola", "The Mewar palace complex above the lake, with the crystal collection and lake-facing terraces."),
-          A("Lake Pichola boat to Jagmandir", "show", 1.5, "Lake Pichola", "Boat ride past the Taj Lake Palace to the island garden palace.", true),
-          A("Jagdish Temple and Bagore ki Haveli show", "show", 2, "Old city", "Indo-Aryan temple, then the evening Dharohar folk dance in the haveli courtyard.", true),
-          A("Saheliyon ki Bari and Fateh Sagar", "nature", 1.5, "North Udaipur", "Royal garden of fountains, then the lake promenade for the sunset."),
-          A("Sajjangarh Monsoon Palace", "sight", 2, "Sajjangarh", "Hilltop palace inside the wildlife sanctuary, best at sunset.", true),
-          A("Kumbhalgarh Fort day trip", "daytrip", 6, "Rajsamand", "Hill fort with the second-longest wall in the world, about two hours out of the city.")
+          A2("City Palace and Crystal Gallery", "sight", 3, "Lake Pichola", "The Mewar palace complex above the lake, with the crystal collection and lake-facing terraces."),
+          A2("Lake Pichola boat to Jagmandir", "show", 1.5, "Lake Pichola", "Boat ride past the Taj Lake Palace to the island garden palace.", true),
+          A2("Jagdish Temple and Bagore ki Haveli show", "show", 2, "Old city", "Indo-Aryan temple, then the evening Dharohar folk dance in the haveli courtyard.", true),
+          A2("Saheliyon ki Bari and Fateh Sagar", "nature", 1.5, "North Udaipur", "Royal garden of fountains, then the lake promenade for the sunset."),
+          A2("Sajjangarh Monsoon Palace", "sight", 2, "Sajjangarh", "Hilltop palace inside the wildlife sanctuary, best at sunset.", true),
+          A2("Kumbhalgarh Fort day trip", "daytrip", 6, "Rajsamand", "Hill fort with the second-longest wall in the world, about two hours out of the city.")
         ],
         knowBefore: [
           "The lake level decides how the boat rides run; in a dry year some piers are closed.",
@@ -55659,13 +57790,13 @@ var init_attractions = __esm({
       manali: {
         tagline: "Himalayan valleys, pine forests and the Atal Tunnel road",
         attractions: [
-          A("Hadimba temple and Van Vihar", "temple", 1.5, "Old Manali", "Cedar-wood temple in a deodar grove, next to the town park."),
-          A("Old Manali and Manu temple walk", "walk", 2, "Old Manali", "Cafes along the Manalsu, the stone Manu temple and orchard lanes.", true),
-          A("Solang valley", "nature", 3, "Solang", "Open valley for paragliding and zorbing; snow line in winter, meadows in summer."),
-          A("Atal Tunnel and Sissu", "daytrip", 6, "Lahaul", "Drive through the 9 km tunnel into Lahaul for the Chandra river and Sissu waterfall."),
-          A("Jogini falls trek", "nature", 3, "Vashisht", "Short climb from Vashisht village to a twin waterfall above the Beas."),
-          A("Vashisht hot springs", "nature", 1, "Vashisht", "Natural sulphur springs beside the old stone temple."),
-          A("Naggar castle and art gallery", "museum", 1.5, "Naggar", "Himachali castle house with the Roerich art collection and valley views.")
+          A2("Hadimba temple and Van Vihar", "temple", 1.5, "Old Manali", "Cedar-wood temple in a deodar grove, next to the town park."),
+          A2("Old Manali and Manu temple walk", "walk", 2, "Old Manali", "Cafes along the Manalsu, the stone Manu temple and orchard lanes.", true),
+          A2("Solang valley", "nature", 3, "Solang", "Open valley for paragliding and zorbing; snow line in winter, meadows in summer."),
+          A2("Atal Tunnel and Sissu", "daytrip", 6, "Lahaul", "Drive through the 9 km tunnel into Lahaul for the Chandra river and Sissu waterfall."),
+          A2("Jogini falls trek", "nature", 3, "Vashisht", "Short climb from Vashisht village to a twin waterfall above the Beas."),
+          A2("Vashisht hot springs", "nature", 1, "Vashisht", "Natural sulphur springs beside the old stone temple."),
+          A2("Naggar castle and art gallery", "museum", 1.5, "Naggar", "Himachali castle house with the Roerich art collection and valley views.")
         ],
         knowBefore: [
           "Atal Tunnel is closed for maintenance on some days and can be shut by snow; check before committing a day.",
@@ -55677,12 +57808,12 @@ var init_attractions = __esm({
       kerala: {
         tagline: "backwaters, tea hills and the Malabar coast",
         attractions: [
-          A("Alleppey backwater houseboat", "nature", 20, "Alappuzha", "Overnight or day houseboat through the Punnamada and Kuttanad canals, with meals cooked on board."),
-          A("Munnar tea estates and Eravikulam", "nature", 4, "Munnar", "Tea museum, plantation viewpoints and the national park where Nilgiri tahr graze."),
-          A("Thekkady Periyar boat safari", "nature", 3, "Thekkady", "Boat on the Periyar lake through the tiger reserve; early slot has the best sightings."),
-          A("Fort Kochi walk and Chinese fishing nets", "walk", 2, "Kochi", "Dutch and Portuguese lanes, St Francis church, and the cantilevered nets at sunset.", true),
-          A("Kathakali performance", "show", 1.5, "Kochi", "Make-up demonstration followed by a classical Kathakali act.", true),
-          A("Kovalam and Varkala cliffs", "beach", 4, "South coast", "Lighthouse beach at Kovalam and the cliff-top path at Varkala.")
+          A2("Alleppey backwater houseboat", "nature", 20, "Alappuzha", "Overnight or day houseboat through the Punnamada and Kuttanad canals, with meals cooked on board."),
+          A2("Munnar tea estates and Eravikulam", "nature", 4, "Munnar", "Tea museum, plantation viewpoints and the national park where Nilgiri tahr graze."),
+          A2("Thekkady Periyar boat safari", "nature", 3, "Thekkady", "Boat on the Periyar lake through the tiger reserve; early slot has the best sightings."),
+          A2("Fort Kochi walk and Chinese fishing nets", "walk", 2, "Kochi", "Dutch and Portuguese lanes, St Francis church, and the cantilevered nets at sunset.", true),
+          A2("Kathakali performance", "show", 1.5, "Kochi", "Make-up demonstration followed by a classical Kathakali act.", true),
+          A2("Kovalam and Varkala cliffs", "beach", 4, "South coast", "Lighthouse beach at Kovalam and the cliff-top path at Varkala.")
         ],
         knowBefore: [
           "Houseboats do not run in some monsoon weeks; the license board suspends them for safety.",
@@ -55694,13 +57825,13 @@ var init_attractions = __esm({
       dubai: {
         tagline: "desert, skyscrapers and the creek",
         attractions: [
-          A("Burj Khalifa At The Top", "sight", 2, "Downtown", "Observation decks on floors 124-125; sunset slots cost more and sell out first."),
-          A("Dubai Mall and fountain show", "show", 2, "Downtown", "Aquarium, ice rink and the fountain choreography every evening.", true),
-          A("Desert safari with dune bashing", "nature", 6, "Al Marmoom", "Dune drive, camel ride and a camp dinner; afternoon pickup, back after dark."),
-          A("Old Dubai: souks and abra ride", "market", 2, "Deira", "Gold and spice souks in Deira, cross the creek on a one-dirham abra to Bur Dubai."),
-          A("Dubai Marina and Palm drive", "walk", 2, "Marina", "Marina promenade, then the Palm and Atlantis views from the boardwalk.", true),
-          A("Museum of the Future", "museum", 2, "Sheikh Zayed road", "Immersive future-tech exhibits inside the torus building."),
-          A("Abu Dhabi day trip: Sheikh Zayed Grand Mosque", "daytrip", 8, "Abu Dhabi", "About 90 minutes each way; the mosque, Qasr Al Watan and the Corniche.")
+          A2("Burj Khalifa At The Top", "sight", 2, "Downtown", "Observation decks on floors 124-125; sunset slots cost more and sell out first."),
+          A2("Dubai Mall and fountain show", "show", 2, "Downtown", "Aquarium, ice rink and the fountain choreography every evening.", true),
+          A2("Desert safari with dune bashing", "nature", 6, "Al Marmoom", "Dune drive, camel ride and a camp dinner; afternoon pickup, back after dark."),
+          A2("Old Dubai: souks and abra ride", "market", 2, "Deira", "Gold and spice souks in Deira, cross the creek on a one-dirham abra to Bur Dubai."),
+          A2("Dubai Marina and Palm drive", "walk", 2, "Marina", "Marina promenade, then the Palm and Atlantis views from the boardwalk.", true),
+          A2("Museum of the Future", "museum", 2, "Sheikh Zayed road", "Immersive future-tech exhibits inside the torus building."),
+          A2("Abu Dhabi day trip: Sheikh Zayed Grand Mosque", "daytrip", 8, "Abu Dhabi", "About 90 minutes each way; the mosque, Qasr Al Watan and the Corniche.")
         ],
         knowBefore: [
           "Metro and taxis are cheap and fast; driving yourself adds salik tolls and parking fees.",
@@ -55712,13 +57843,13 @@ var init_attractions = __esm({
       thailand_bangkok: {
         tagline: "temples, street food and the Chao Phraya",
         attractions: [
-          A("Grand Palace and Wat Phra Kaew", "temple", 3, "Rattanakosin", "The royal complex and the Emerald Buddha; strict dress code, no shorts or sleeveless."),
-          A("Wat Pho reclining Buddha", "temple", 1.5, "Rattanakosin", "The 46 m reclining Buddha and the original Thai massage school next door."),
-          A("Chao Phraya boat to Wat Arun", "sight", 2, "Thonburi", "Cross by ferry to the Temple of Dawn, climb the prang for river views."),
-          A("Chatuchak weekend market", "market", 3, "Chatuchak", "One of the largest markets in the world, open Saturday and Sunday only."),
-          A("Yaowarat Chinatown street food", "food", 2, "Chinatown", "Night-time seafood and noodle stalls along Yaowarat road.", true),
-          A("Jim Thompson House", "museum", 1.5, "Siam", "Teak house of the silk trader, with a garden and guided tour."),
-          A("Khao San and Riverside nightlife", "walk", 2, "Banglamphu", "Backpacker strip and riverside bars; a short ride from the old town.", true)
+          A2("Grand Palace and Wat Phra Kaew", "temple", 3, "Rattanakosin", "The royal complex and the Emerald Buddha; strict dress code, no shorts or sleeveless."),
+          A2("Wat Pho reclining Buddha", "temple", 1.5, "Rattanakosin", "The 46 m reclining Buddha and the original Thai massage school next door."),
+          A2("Chao Phraya boat to Wat Arun", "sight", 2, "Thonburi", "Cross by ferry to the Temple of Dawn, climb the prang for river views."),
+          A2("Chatuchak weekend market", "market", 3, "Chatuchak", "One of the largest markets in the world, open Saturday and Sunday only."),
+          A2("Yaowarat Chinatown street food", "food", 2, "Chinatown", "Night-time seafood and noodle stalls along Yaowarat road.", true),
+          A2("Jim Thompson House", "museum", 1.5, "Siam", "Teak house of the silk trader, with a garden and guided tour."),
+          A2("Khao San and Riverside nightlife", "walk", 2, "Banglamphu", "Backpacker strip and riverside bars; a short ride from the old town.", true)
         ],
         knowBefore: [
           "Temples close early afternoon and are strict about shoulders and knees.",
@@ -55730,13 +57861,13 @@ var init_attractions = __esm({
       thailand_phuket: {
         tagline: "Andaman beaches, islands and Patong nightlife",
         attractions: [
-          A("Phi Phi islands speedboat day", "daytrip", 8, "Andaman", "Maya Bay, Pileh lagoon and Bamboo island; long-tail or speedboat from Rassada pier."),
-          A("Patong beach and Bangla road", "beach", 3, "Patong", "The main beach by day and the busiest night strip after dark.", true),
-          A("Big Buddha and Chalong temple", "temple", 3, "Chalong", "45 m white marble Buddha on Nakkerd hill with a full bay view."),
-          A("Phang Nga bay and James Bond island", "daytrip", 8, "Phang Nga", "Sea caves and the limestone karst from The Man with the Golden Gun."),
-          A("Old Phuket town walk", "walk", 2, "Phuket town", "Sino-Portuguese shophouses, cafes and Sunday walking street."),
-          A("Kata and Karon viewpoints", "beach", 3, "Kata", "Quieter beaches south of Patong with three-viewpoint lookouts."),
-          A("Simon Cabaret show", "show", 1.5, "Patong", "Long-running cabaret performance on Sirirat road.", true)
+          A2("Phi Phi islands speedboat day", "daytrip", 8, "Andaman", "Maya Bay, Pileh lagoon and Bamboo island; long-tail or speedboat from Rassada pier."),
+          A2("Patong beach and Bangla road", "beach", 3, "Patong", "The main beach by day and the busiest night strip after dark.", true),
+          A2("Big Buddha and Chalong temple", "temple", 3, "Chalong", "45 m white marble Buddha on Nakkerd hill with a full bay view."),
+          A2("Phang Nga bay and James Bond island", "daytrip", 8, "Phang Nga", "Sea caves and the limestone karst from The Man with the Golden Gun."),
+          A2("Old Phuket town walk", "walk", 2, "Phuket town", "Sino-Portuguese shophouses, cafes and Sunday walking street."),
+          A2("Kata and Karon viewpoints", "beach", 3, "Kata", "Quieter beaches south of Patong with three-viewpoint lookouts."),
+          A2("Simon Cabaret show", "show", 1.5, "Patong", "Long-running cabaret performance on Sirirat road.", true)
         ],
         knowBefore: [
           "Island tours are weather-dependent; the Andaman gets rough from May to October.",
@@ -55748,12 +57879,12 @@ var init_attractions = __esm({
       thailand_krabi: {
         tagline: "limestone cliffs, Railay and island hopping",
         attractions: [
-          A("Railay beach by long-tail boat", "beach", 5, "Railay", "Reachable only by boat, with climbing walls and Phra Nang cave beach."),
-          A("Four islands tour", "daytrip", 7, "Ao Nang", "Chicken island, Tup island sandbar and Poda island in one boat loop."),
-          A("Emerald pool and hot springs", "nature", 4, "Klong Thom", "Forest pool fed by a mineral spring, plus the nearby hot spring waterfall."),
-          A("Tiger Cave temple", "temple", 2.5, "Krabi town", "1,260 steps to the summit chedi for a 360-degree view of the province."),
-          A("Ao Nang beach and night market", "market", 2, "Ao Nang", "Beachfront strip and the evening food stalls behind it.", true),
-          A("Hong islands by kayak", "nature", 6, "Hong", "Lagoon kayaking inside a limestone hong, with snorkelling stops.")
+          A2("Railay beach by long-tail boat", "beach", 5, "Railay", "Reachable only by boat, with climbing walls and Phra Nang cave beach."),
+          A2("Four islands tour", "daytrip", 7, "Ao Nang", "Chicken island, Tup island sandbar and Poda island in one boat loop."),
+          A2("Emerald pool and hot springs", "nature", 4, "Klong Thom", "Forest pool fed by a mineral spring, plus the nearby hot spring waterfall."),
+          A2("Tiger Cave temple", "temple", 2.5, "Krabi town", "1,260 steps to the summit chedi for a 360-degree view of the province."),
+          A2("Ao Nang beach and night market", "market", 2, "Ao Nang", "Beachfront strip and the evening food stalls behind it.", true),
+          A2("Hong islands by kayak", "nature", 6, "Hong", "Lagoon kayaking inside a limestone hong, with snorkelling stops.")
         ],
         knowBefore: [
           "Railay has no road access: you arrive by long-tail from Ao Nang or Ao Nam Mao.",
@@ -55765,13 +57896,13 @@ var init_attractions = __esm({
       singapore: {
         tagline: "gardens, hawker food and a compact, walkable city",
         attractions: [
-          A("Gardens by the Bay and Supertree show", "nature", 3, "Marina Bay", "Cloud Forest and Flower Dome conservatories, then the light show after dark.", true),
-          A("Marina Bay Sands SkyPark", "sight", 1.5, "Marina Bay", "Observation deck over the bay; the rooftop is the postcard view of the city."),
-          A("Sentosa: cable car and beaches", "beach", 5, "Sentosa", "Cable car across the harbour, Siloso beach and the island attractions."),
-          A("Singapore Zoo or Night Safari", "nature", 4, "Mandai", "Open-concept zoo by day, the world\u2019s first night safari after dark.", true),
-          A("Chinatown, Little India and Kampong Glam", "walk", 3, "City centre", "Three heritage quarters with temples, mosques and hawker centres in between."),
-          A("Hawker centre food trail", "food", 2, "Maxwell / Lau Pa Sat", "Maxwell for chicken rice, Lau Pa Sat for satay after sunset.", true),
-          A("Botanic Gardens", "nature", 2, "Tanglin", "UNESCO-listed gardens with the National Orchid Garden inside.")
+          A2("Gardens by the Bay and Supertree show", "nature", 3, "Marina Bay", "Cloud Forest and Flower Dome conservatories, then the light show after dark.", true),
+          A2("Marina Bay Sands SkyPark", "sight", 1.5, "Marina Bay", "Observation deck over the bay; the rooftop is the postcard view of the city."),
+          A2("Sentosa: cable car and beaches", "beach", 5, "Sentosa", "Cable car across the harbour, Siloso beach and the island attractions."),
+          A2("Singapore Zoo or Night Safari", "nature", 4, "Mandai", "Open-concept zoo by day, the world\u2019s first night safari after dark.", true),
+          A2("Chinatown, Little India and Kampong Glam", "walk", 3, "City centre", "Three heritage quarters with temples, mosques and hawker centres in between."),
+          A2("Hawker centre food trail", "food", 2, "Maxwell / Lau Pa Sat", "Maxwell for chicken rice, Lau Pa Sat for satay after sunset.", true),
+          A2("Botanic Gardens", "nature", 2, "Tanglin", "UNESCO-listed gardens with the National Orchid Garden inside.")
         ],
         knowBefore: [
           "The MRT covers everything; an EZ-Link or contactless card is all you need.",
@@ -55783,13 +57914,13 @@ var init_attractions = __esm({
       bali: {
         tagline: "rice terraces, temples and surf beaches",
         attractions: [
-          A("Ubud rice terraces and Monkey Forest", "nature", 3, "Ubud", "Tegallalang terraces and the temple-side forest with long-tailed macaques."),
-          A("Tirta Empul water temple", "temple", 2, "Tampaksiring", "Holy spring where Balinese Hindus perform purification; sarong required."),
-          A("Mount Batur sunrise trek", "nature", 8, "Kintamani", "Pre-dawn climb for sunrise above the caldera; starts around 02:00.", true),
-          A("Tanah Lot sea temple", "temple", 2, "Tabanan", "Temple on a rock at the waterline, best at sunset.", true),
-          A("Seminyak beach and beach clubs", "beach", 3, "Seminyak", "Surf and sunset on the west coast, with the beach clubs behind.", true),
-          A("Nusa Penida day trip", "daytrip", 10, "Nusa Penida", "Fast boat to Kelingking beach and Angel\u2019s Billabong; a long, hot day."),
-          A("Uluwatu temple and kecak dance", "show", 3, "Uluwatu", "Cliff temple with the fire-lit kecak performance at dusk.", true)
+          A2("Ubud rice terraces and Monkey Forest", "nature", 3, "Ubud", "Tegallalang terraces and the temple-side forest with long-tailed macaques."),
+          A2("Tirta Empul water temple", "temple", 2, "Tampaksiring", "Holy spring where Balinese Hindus perform purification; sarong required."),
+          A2("Mount Batur sunrise trek", "nature", 8, "Kintamani", "Pre-dawn climb for sunrise above the caldera; starts around 02:00.", true),
+          A2("Tanah Lot sea temple", "temple", 2, "Tabanan", "Temple on a rock at the waterline, best at sunset.", true),
+          A2("Seminyak beach and beach clubs", "beach", 3, "Seminyak", "Surf and sunset on the west coast, with the beach clubs behind.", true),
+          A2("Nusa Penida day trip", "daytrip", 10, "Nusa Penida", "Fast boat to Kelingking beach and Angel\u2019s Billabong; a long, hot day."),
+          A2("Uluwatu temple and kecak dance", "show", 3, "Uluwatu", "Cliff temple with the fire-lit kecak performance at dusk.", true)
         ],
         knowBefore: [
           "Ubud to Seminyak is 60-90 minutes in traffic: do not plan them on the same day.",
@@ -55801,12 +57932,12 @@ var init_attractions = __esm({
       vietnam_hanoi: {
         tagline: "old-quarter lanes, lakes and limestone bays",
         attractions: [
-          A("Old Quarter walking loop", "walk", 3, "Hoan Kiem", "36 guild streets around Hoan Kiem lake, with the weekend night market.", true),
-          A("Ho Chi Minh mausoleum and One Pillar pagoda", "sight", 2, "Ba Dinh", "Mausoleum, presidential palace and the pagoda on a single stone pillar."),
-          A("Temple of Literature", "temple", 1.5, "Dong Da", "Vietnam\u2019s first university, built in 1070."),
-          A("Halong Bay overnight cruise", "daytrip", 24, "Halong", "Limestone karsts, cave visit and kayaking; an overnight is worth the drive."),
-          A("Train street and egg coffee", "food", 1.5, "Old Quarter", "The narrow railway lane and the city\u2019s signature egg coffee.", true),
-          A("Ninh Binh day trip", "daytrip", 9, "Ninh Binh", "Rowboat through Trang An caves and the Hang Mua viewpoint steps.")
+          A2("Old Quarter walking loop", "walk", 3, "Hoan Kiem", "36 guild streets around Hoan Kiem lake, with the weekend night market.", true),
+          A2("Ho Chi Minh mausoleum and One Pillar pagoda", "sight", 2, "Ba Dinh", "Mausoleum, presidential palace and the pagoda on a single stone pillar."),
+          A2("Temple of Literature", "temple", 1.5, "Dong Da", "Vietnam\u2019s first university, built in 1070."),
+          A2("Halong Bay overnight cruise", "daytrip", 24, "Halong", "Limestone karsts, cave visit and kayaking; an overnight is worth the drive."),
+          A2("Train street and egg coffee", "food", 1.5, "Old Quarter", "The narrow railway lane and the city\u2019s signature egg coffee.", true),
+          A2("Ninh Binh day trip", "daytrip", 9, "Ninh Binh", "Rowboat through Trang An caves and the Hang Mua viewpoint steps.")
         ],
         knowBefore: [
           "Halong and Ninh Binh are each 2-3 hours out; pick one, not both, in a short trip.",
@@ -55819,12 +57950,12 @@ var init_attractions = __esm({
       jaisalmer: {
         tagline: "sandstone havelis, a living fort and the Thar desert",
         attractions: [
-          A("Jaisalmer fort (Sonar Quila)", "sight", 2.5, "Fort", "A living fort with havelis, Jain temples and shops inside the walls."),
-          A("Patwon ki Haveli and Nathmal ki Haveli", "sight", 1.5, "Fort lanes", "The merchant mansions the city is famous for: carved balconies and painted interiors."),
-          A("Gadisar lake at sunrise", "nature", 1, "Gadisar", "Old reservoir with temples and migratory birds; calm and empty early."),
-          A("Sam sand dunes camel safari", "nature", 4, "Sam", "Dune ride and sunset about 40 km out, usually bundled with folk music and dinner.", true),
-          A("Kuldhara abandoned village", "sight", 1.5, "Kuldhara", "The empty 13th-century village on the way to the dunes."),
-          A("Bada bagh cenotaphs", "sight", 1, "Bada bagh", "Royal chhatris on a ridge, best in late light.", true)
+          A2("Jaisalmer fort (Sonar Quila)", "sight", 2.5, "Fort", "A living fort with havelis, Jain temples and shops inside the walls."),
+          A2("Patwon ki Haveli and Nathmal ki Haveli", "sight", 1.5, "Fort lanes", "The merchant mansions the city is famous for: carved balconies and painted interiors."),
+          A2("Gadisar lake at sunrise", "nature", 1, "Gadisar", "Old reservoir with temples and migratory birds; calm and empty early."),
+          A2("Sam sand dunes camel safari", "nature", 4, "Sam", "Dune ride and sunset about 40 km out, usually bundled with folk music and dinner.", true),
+          A2("Kuldhara abandoned village", "sight", 1.5, "Kuldhara", "The empty 13th-century village on the way to the dunes."),
+          A2("Bada bagh cenotaphs", "sight", 1, "Bada bagh", "Royal chhatris on a ridge, best in late light.", true)
         ],
         knowBefore: [
           "The desert safari leaves mid-afternoon: do not plan a fort visit right before it.",
@@ -55836,12 +57967,12 @@ var init_attractions = __esm({
       jodhpur: {
         tagline: "the blue city under Mehrangarh",
         attractions: [
-          A("Mehrangarh fort", "sight", 3, "Fort", "One of India\u2019s best-kept forts, with the audio guide and the ramparts over the blue rooftops."),
-          A("Jaswant Thada", "sight", 1, "Fort road", "Marble cenotaphs beside a small lake below the fort."),
-          A("Sardar market and clock tower", "market", 1.5, "Old city", "Spice and textile market under the clock tower; try the makhaniya lassi.", true),
-          A("Toorji ka Jhalra stepwell", "sight", 1, "Old city", "Restored sandstone stepwell with cafes around it.", true),
-          A("Blue city walk", "walk", 2, "Navchokiya", "Lanes of indigo houses below the fort; ask before photographing doorways."),
-          A("Osian temples day trip", "daytrip", 5, "Osian", "8th-century Jain and Brahmanical temples in the desert, an hour and a half out.")
+          A2("Mehrangarh fort", "sight", 3, "Fort", "One of India\u2019s best-kept forts, with the audio guide and the ramparts over the blue rooftops."),
+          A2("Jaswant Thada", "sight", 1, "Fort road", "Marble cenotaphs beside a small lake below the fort."),
+          A2("Sardar market and clock tower", "market", 1.5, "Old city", "Spice and textile market under the clock tower; try the makhaniya lassi.", true),
+          A2("Toorji ka Jhalra stepwell", "sight", 1, "Old city", "Restored sandstone stepwell with cafes around it.", true),
+          A2("Blue city walk", "walk", 2, "Navchokiya", "Lanes of indigo houses below the fort; ask before photographing doorways."),
+          A2("Osian temples day trip", "daytrip", 5, "Osian", "8th-century Jain and Brahmanical temples in the desert, an hour and a half out.")
         ],
         knowBefore: [
           "Mehrangarh needs 2-3 hours; the lift saves the climb but the ramps are the interesting part.",
@@ -55853,12 +57984,12 @@ var init_attractions = __esm({
       rishikesh: {
         tagline: "the Ganga, yoga ashrams and rafting",
         attractions: [
-          A("Triveni ghat evening aarti", "show", 1, "Rishikesh town", "Lamps floated on the Ganga at dusk, with kirtan on the steps.", true),
-          A("Laxman Jhula and Ram Jhula walk", "walk", 2, "Tapovan", "The two suspension bridges and the ashrams on either bank."),
-          A("White-water rafting, Shivpuri to Rishikesh", "nature", 4, "Shivpuri", "Grade 3-4 rapids over 16 km; operators run from September to June."),
-          A("Beatles Ashram (Chaurasi Kutia)", "sight", 1.5, "Swarg Ashram", "The abandoned meditation domes covered in graffiti, where the Beatles stayed in 1968."),
-          A("Neelkanth Mahadev temple", "temple", 3, "Pauri road", "Hill temple 32 km up, through forest roads."),
-          A("Kunjapuri sunrise", "nature", 3, "Kunjapuri", "Short trek or drive for sunrise over the Himalayan foothills.", true)
+          A2("Triveni ghat evening aarti", "show", 1, "Rishikesh town", "Lamps floated on the Ganga at dusk, with kirtan on the steps.", true),
+          A2("Laxman Jhula and Ram Jhula walk", "walk", 2, "Tapovan", "The two suspension bridges and the ashrams on either bank."),
+          A2("White-water rafting, Shivpuri to Rishikesh", "nature", 4, "Shivpuri", "Grade 3-4 rapids over 16 km; operators run from September to June."),
+          A2("Beatles Ashram (Chaurasi Kutia)", "sight", 1.5, "Swarg Ashram", "The abandoned meditation domes covered in graffiti, where the Beatles stayed in 1968."),
+          A2("Neelkanth Mahadev temple", "temple", 3, "Pauri road", "Hill temple 32 km up, through forest roads."),
+          A2("Kunjapuri sunrise", "nature", 3, "Kunjapuri", "Short trek or drive for sunrise over the Himalayan foothills.", true)
         ],
         knowBefore: [
           "Rafting stops in the monsoon (July-August) when the river is unsafe.",
@@ -55870,12 +58001,12 @@ var init_attractions = __esm({
       amritsar: {
         tagline: "the Golden Temple, Punjabi food and the border ceremony",
         attractions: [
-          A("Golden Temple and langar", "temple", 3, "Golden Temple", "The Harmandir Sahib at dawn or after dark; the langar serves free meals to everyone."),
-          A("Jallianwala Bagh", "sight", 1, "Golden Temple", "The 1919 massacre memorial next to the temple complex."),
-          A("Wagah border ceremony", "show", 3, "Attari", "The evening flag-lowering at the India-Pakistan gate, 30 km out; leave by 15:00.", true),
-          A("Partition Museum", "museum", 1.5, "Town hall", "Oral histories and objects from the 1947 partition."),
-          A("Food walk: kulcha, lassi, jalebi", "food", 2, "Old city", "Kesar da Dhaba, Gian Chand lassi and the jalebiwala near the temple.", true),
-          A("Gobindgarh fort", "sight", 2, "Lohgarh", "Restored Sikh fort with live shows and a bhangra performance.")
+          A2("Golden Temple and langar", "temple", 3, "Golden Temple", "The Harmandir Sahib at dawn or after dark; the langar serves free meals to everyone."),
+          A2("Jallianwala Bagh", "sight", 1, "Golden Temple", "The 1919 massacre memorial next to the temple complex."),
+          A2("Wagah border ceremony", "show", 3, "Attari", "The evening flag-lowering at the India-Pakistan gate, 30 km out; leave by 15:00.", true),
+          A2("Partition Museum", "museum", 1.5, "Town hall", "Oral histories and objects from the 1947 partition."),
+          A2("Food walk: kulcha, lassi, jalebi", "food", 2, "Old city", "Kesar da Dhaba, Gian Chand lassi and the jalebiwala near the temple.", true),
+          A2("Gobindgarh fort", "sight", 2, "Lohgarh", "Restored Sikh fort with live shows and a bhangra performance.")
         ],
         knowBefore: [
           "Head covering and bare feet are required at the Golden Temple; free lockers are at the entrance.",
@@ -55887,12 +58018,12 @@ var init_attractions = __esm({
       shimla: {
         tagline: "the mall road, deodar ridges and toy-train tracks",
         attractions: [
-          A("The Ridge and Mall road", "walk", 2, "Shimla", "The pedestrian spine of the town, with Christ Church at the high point.", true),
-          A("Jakhoo temple", "temple", 1.5, "Jakhoo hill", "The highest point in Shimla, with the giant Hanuman statue and the macaques."),
-          A("Kufri and Green Valley", "nature", 3, "Kufri", "Viewpoints and pony rides on the ridge road; snow in winter."),
-          A("Kalka-Shimla toy train", "nature", 5, "Kalka", "UNESCO narrow-gauge line through 102 tunnels; book the first-class coach."),
-          A("Viceregal lodge", "museum", 1.5, "Observatory hill", "The colonial summer residence where the 1945 Simla conference was held."),
-          A("Chail day trip", "daytrip", 5, "Chail", "The world\u2019s highest cricket ground and a quiet deodar forest, an hour and a half out.")
+          A2("The Ridge and Mall road", "walk", 2, "Shimla", "The pedestrian spine of the town, with Christ Church at the high point.", true),
+          A2("Jakhoo temple", "temple", 1.5, "Jakhoo hill", "The highest point in Shimla, with the giant Hanuman statue and the macaques."),
+          A2("Kufri and Green Valley", "nature", 3, "Kufri", "Viewpoints and pony rides on the ridge road; snow in winter."),
+          A2("Kalka-Shimla toy train", "nature", 5, "Kalka", "UNESCO narrow-gauge line through 102 tunnels; book the first-class coach."),
+          A2("Viceregal lodge", "museum", 1.5, "Observatory hill", "The colonial summer residence where the 1945 Simla conference was held."),
+          A2("Chail day trip", "daytrip", 5, "Chail", "The world\u2019s highest cricket ground and a quiet deodar forest, an hour and a half out.")
         ],
         knowBefore: [
           "Cars cannot reach Mall road: park below and walk or take the lift.",
@@ -55904,12 +58035,12 @@ var init_attractions = __esm({
       darjeeling: {
         tagline: "tea gardens, the toy train and Kanchenjunga at dawn",
         attractions: [
-          A("Tiger Hill sunrise", "nature", 3, "Tiger Hill", "Leave by 04:00 for the Kanchenjunga sunrise; the Everest tip shows on clear days.", true),
-          A("Darjeeling Himalayan Railway joy ride", "nature", 2, "Ghum", "Steam-hauled loop to Ghum and back, the UNESCO toy train."),
-          A("Happy Valley tea estate", "nature", 1.5, "Happy Valley", "Working garden with a plucking walk and a tasting room."),
-          A("Peace Pagoda and Batasia loop", "temple", 1.5, "Ghum road", "Japanese pagoda above the town, and the war memorial garden loop."),
-          A("Mall road and Chowrasta", "walk", 2, "Chowrasta", "The promenade with bookshops, bakeries and pony rides.", true),
-          A("Mirik lake day trip", "daytrip", 6, "Mirik", "Summit lake, orange orchards and the Nepal border road.")
+          A2("Tiger Hill sunrise", "nature", 3, "Tiger Hill", "Leave by 04:00 for the Kanchenjunga sunrise; the Everest tip shows on clear days.", true),
+          A2("Darjeeling Himalayan Railway joy ride", "nature", 2, "Ghum", "Steam-hauled loop to Ghum and back, the UNESCO toy train."),
+          A2("Happy Valley tea estate", "nature", 1.5, "Happy Valley", "Working garden with a plucking walk and a tasting room."),
+          A2("Peace Pagoda and Batasia loop", "temple", 1.5, "Ghum road", "Japanese pagoda above the town, and the war memorial garden loop."),
+          A2("Mall road and Chowrasta", "walk", 2, "Chowrasta", "The promenade with bookshops, bakeries and pony rides.", true),
+          A2("Mirik lake day trip", "daytrip", 6, "Mirik", "Summit lake, orange orchards and the Nepal border road.")
         ],
         knowBefore: [
           "Tiger Hill needs a 04:00 start and a clear morning; the view is never guaranteed.",
@@ -55921,12 +58052,12 @@ var init_attractions = __esm({
       hampi: {
         tagline: "Vijayanagara ruins across a boulder landscape",
         attractions: [
-          A("Virupaksha temple and Hampi bazaar", "temple", 2, "Hampi village", "The working temple at the centre of the old capital, with the bazaar street in front."),
-          A("Vittala temple and the stone chariot", "sight", 2, "Vittala", "The chariot and the musical pillars; the icon on the old notes."),
-          A("Matanga hill sunrise", "nature", 2, "Hampi village", "Short climb for the best view over the ruins and the Tungabhadra.", true),
-          A("Royal enclosure and stepped tank", "sight", 2, "Kamalapuram", "The queen\u2019s bath, the mahanavami platform and the symmetric stepwell."),
-          A("Coracle ride and Anegundi", "nature", 3, "Tungabhadra", "Coracle across the river to the older village and the Hanuman temple."),
-          A("Lotus mahal and elephant stables", "sight", 1.5, "Zenana", "Indo-Islamic pavilions in the royal centre.")
+          A2("Virupaksha temple and Hampi bazaar", "temple", 2, "Hampi village", "The working temple at the centre of the old capital, with the bazaar street in front."),
+          A2("Vittala temple and the stone chariot", "sight", 2, "Vittala", "The chariot and the musical pillars; the icon on the old notes."),
+          A2("Matanga hill sunrise", "nature", 2, "Hampi village", "Short climb for the best view over the ruins and the Tungabhadra.", true),
+          A2("Royal enclosure and stepped tank", "sight", 2, "Kamalapuram", "The queen\u2019s bath, the mahanavami platform and the symmetric stepwell."),
+          A2("Coracle ride and Anegundi", "nature", 3, "Tungabhadra", "Coracle across the river to the older village and the Hanuman temple."),
+          A2("Lotus mahal and elephant stables", "sight", 1.5, "Zenana", "Indo-Islamic pavilions in the royal centre.")
         ],
         knowBefore: [
           "The site is huge: rent a cycle or a scooter, or book a car for the day.",
@@ -55938,12 +58069,12 @@ var init_attractions = __esm({
       mysore: {
         tagline: "the palace, sandalwood and a very walkable centre",
         attractions: [
-          A("Mysore palace", "sight", 2.5, "Palace", "The Wodeyar palace, lit with 97,000 bulbs on Sunday evenings.", true),
-          A("Chamundi hill and Nandi", "temple", 2, "Chamundi", "Hill temple with the monolithic Nandi bull halfway up."),
-          A("Devaraja market", "market", 1.5, "Old city", "Flowers, sandalwood and kumkum in the old market hall."),
-          A("Brindavan gardens", "nature", 2, "Krishnarajasagara", "Terraced gardens below the dam with a musical fountain in the evening.", true),
-          A("Srirangapatna day trip", "daytrip", 5, "Srirangapatna", "Tipu Sultan\u2019s island capital, the fort and the Ranganathaswamy temple."),
-          A("St Philomena\u2019s church and Mysore zoo", "sight", 2, "City", "Neo-gothic cathedral and one of India\u2019s oldest zoos, next to each other.")
+          A2("Mysore palace", "sight", 2.5, "Palace", "The Wodeyar palace, lit with 97,000 bulbs on Sunday evenings.", true),
+          A2("Chamundi hill and Nandi", "temple", 2, "Chamundi", "Hill temple with the monolithic Nandi bull halfway up."),
+          A2("Devaraja market", "market", 1.5, "Old city", "Flowers, sandalwood and kumkum in the old market hall."),
+          A2("Brindavan gardens", "nature", 2, "Krishnarajasagara", "Terraced gardens below the dam with a musical fountain in the evening.", true),
+          A2("Srirangapatna day trip", "daytrip", 5, "Srirangapatna", "Tipu Sultan\u2019s island capital, the fort and the Ranganathaswamy temple."),
+          A2("St Philomena\u2019s church and Mysore zoo", "sight", 2, "City", "Neo-gothic cathedral and one of India\u2019s oldest zoos, next to each other.")
         ],
         knowBefore: [
           "The palace is busiest on Sunday evening when it is illuminated; go early for the interior.",
@@ -55955,12 +58086,12 @@ var init_attractions = __esm({
       pondicherry: {
         tagline: "French quarter lanes, Auroville and the sea",
         attractions: [
-          A("White town heritage walk", "walk", 2, "White town", "Mustard-yellow villas, the promenade and the French consulate lanes."),
-          A("Promenade beach and Rock beach", "walk", 1.5, "Promenade", "The sea road closes to traffic in the evening; the Gandhi statue and the pier.", true),
-          A("Sri Aurobindo ashram and Auroville", "sight", 3, "Auroville", "The ashram in town and the Matrimandir at Auroville, 12 km out; book the Matrimandir viewing pass."),
-          A("Paradise beach ferry", "beach", 3, "Chunnambar", "Boat from Chunnambar backwater to a clean sand spit."),
-          A("Auroville bakery and cafes", "food", 2, "Auroville", "Sourdough, organic farms and the solar kitchen."),
-          A("Marina and Old Port", "sight", 1.5, "Old port", "The old harbour, customs house and the fishermen\u2019s quarter.")
+          A2("White town heritage walk", "walk", 2, "White town", "Mustard-yellow villas, the promenade and the French consulate lanes."),
+          A2("Promenade beach and Rock beach", "walk", 1.5, "Promenade", "The sea road closes to traffic in the evening; the Gandhi statue and the pier.", true),
+          A2("Sri Aurobindo ashram and Auroville", "sight", 3, "Auroville", "The ashram in town and the Matrimandir at Auroville, 12 km out; book the Matrimandir viewing pass."),
+          A2("Paradise beach ferry", "beach", 3, "Chunnambar", "Boat from Chunnambar backwater to a clean sand spit."),
+          A2("Auroville bakery and cafes", "food", 2, "Auroville", "Sourdough, organic farms and the solar kitchen."),
+          A2("Marina and Old Port", "sight", 1.5, "Old port", "The old harbour, customs house and the fishermen\u2019s quarter.")
         ],
         knowBefore: [
           "The Matrimandir viewing needs a booked slot a day ahead.",
@@ -55972,12 +58103,12 @@ var init_attractions = __esm({
       kochi: {
         tagline: "Fort Kochi, backwater ferries and Kerala\u2019s food",
         attractions: [
-          A("Fort Kochi walk and Chinese fishing nets", "walk", 2, "Fort Kochi", "Dutch and Portuguese lanes, St Francis church and the cantilevered nets at sunset.", true),
-          A("Mattancherry palace and Jew town", "museum", 2, "Mattancherry", "Murals in the Dutch palace, then the spice lanes and the Pardesi synagogue."),
-          A("Kathakali performance", "show", 1.5, "Fort Kochi", "Make-up demonstration then the dance-drama; several venues run nightly.", true),
-          A("Fort Kochi to Ernakulam ferry", "walk", 1, "Harbour", "The public ferry is the cheapest harbour cruise in India."),
-          A("Alleppey backwater day cruise", "daytrip", 8, "Alappuzha", "Day boat through the Kuttanad canals with lunch on board."),
-          A("Kerala cooking class", "food", 3, "Fort Kochi", "Fish moilee and appam with a local host; most run in the afternoon.")
+          A2("Fort Kochi walk and Chinese fishing nets", "walk", 2, "Fort Kochi", "Dutch and Portuguese lanes, St Francis church and the cantilevered nets at sunset.", true),
+          A2("Mattancherry palace and Jew town", "museum", 2, "Mattancherry", "Murals in the Dutch palace, then the spice lanes and the Pardesi synagogue."),
+          A2("Kathakali performance", "show", 1.5, "Fort Kochi", "Make-up demonstration then the dance-drama; several venues run nightly.", true),
+          A2("Fort Kochi to Ernakulam ferry", "walk", 1, "Harbour", "The public ferry is the cheapest harbour cruise in India."),
+          A2("Alleppey backwater day cruise", "daytrip", 8, "Alappuzha", "Day boat through the Kuttanad canals with lunch on board."),
+          A2("Kerala cooking class", "food", 3, "Fort Kochi", "Fish moilee and appam with a local host; most run in the afternoon.")
         ],
         knowBefore: [
           "The synagogue and palace close on Fridays and Saturdays respectively for worship.",
@@ -55989,12 +58120,12 @@ var init_attractions = __esm({
       munnar: {
         tagline: "tea estates, viewpoints and Anamudi",
         attractions: [
-          A("Eravikulam national park", "nature", 3, "Rajamalai", "Home of the Nilgiri tahr; tickets are timed and the park closes in calving season."),
-          A("Tea museum and factory tour", "museum", 2, "Munnar town", "How leaf becomes tea, in a working estate factory."),
-          A("Top station viewpoint", "nature", 2, "Top station", "The highest point on the Munnar-Kodaikanal ridge, above the cloud line."),
-          A("Mattupetty dam and echo point", "nature", 2, "Mattupetty", "Boat rides on the reservoir and the echo point nearby."),
-          A("Attukal and Chinnakanal waterfalls", "nature", 2, "Munnar road", "Roadside falls, strongest just after the monsoon."),
-          A("Kolukkumalai sunrise jeep", "daytrip", 5, "Kolukkumalai", "Jeep up to the world\u2019s highest tea estate for sunrise.", true)
+          A2("Eravikulam national park", "nature", 3, "Rajamalai", "Home of the Nilgiri tahr; tickets are timed and the park closes in calving season."),
+          A2("Tea museum and factory tour", "museum", 2, "Munnar town", "How leaf becomes tea, in a working estate factory."),
+          A2("Top station viewpoint", "nature", 2, "Top station", "The highest point on the Munnar-Kodaikanal ridge, above the cloud line."),
+          A2("Mattupetty dam and echo point", "nature", 2, "Mattupetty", "Boat rides on the reservoir and the echo point nearby."),
+          A2("Attukal and Chinnakanal waterfalls", "nature", 2, "Munnar road", "Roadside falls, strongest just after the monsoon."),
+          A2("Kolukkumalai sunrise jeep", "daytrip", 5, "Kolukkumalai", "Jeep up to the world\u2019s highest tea estate for sunrise.", true)
         ],
         knowBefore: [
           "Eravikulam needs an online slot and closes during the tahr calving season.",
@@ -56006,13 +58137,13 @@ var init_attractions = __esm({
       mumbai: {
         tagline: "sea face, colonial south and street food",
         attractions: [
-          A("Gateway of India and Colaba causeway", "sight", 2, "Colaba", "The arch on the harbour, then the street market behind it."),
-          A("Elephanta caves ferry", "daytrip", 4, "Harbour", "Hour-long boat to the rock-cut Shiva caves; closed on Mondays."),
-          A("Marine Drive and Girgaum chowpatty", "walk", 2, "Marine Drive", "The queen\u2019s necklace curve at sunset, then beach food stalls.", true),
-          A("Chhatrapati Shivaji Maharaj Vastu Sangrahalaya", "museum", 2, "Fort", "The main city museum, next to the UNESCO-listed railway terminus."),
-          A("Dharavi and Dhobi Ghat walk", "walk", 2, "Mahim", "Guided walk through the workshops; book with a community-run operator."),
-          A("Bandra: street art and Bandstand", "walk", 2, "Bandra", "Chapel road murals, Bandstand promenade and the Bandra-Worli sea link view."),
-          A("Sanjay Gandhi national park and Kanheri caves", "nature", 4, "Borivali", "Forest inside the city with 2nd-century Buddhist caves.")
+          A2("Gateway of India and Colaba causeway", "sight", 2, "Colaba", "The arch on the harbour, then the street market behind it."),
+          A2("Elephanta caves ferry", "daytrip", 4, "Harbour", "Hour-long boat to the rock-cut Shiva caves; closed on Mondays."),
+          A2("Marine Drive and Girgaum chowpatty", "walk", 2, "Marine Drive", "The queen\u2019s necklace curve at sunset, then beach food stalls.", true),
+          A2("Chhatrapati Shivaji Maharaj Vastu Sangrahalaya", "museum", 2, "Fort", "The main city museum, next to the UNESCO-listed railway terminus."),
+          A2("Dharavi and Dhobi Ghat walk", "walk", 2, "Mahim", "Guided walk through the workshops; book with a community-run operator."),
+          A2("Bandra: street art and Bandstand", "walk", 2, "Bandra", "Chapel road murals, Bandstand promenade and the Bandra-Worli sea link view."),
+          A2("Sanjay Gandhi national park and Kanheri caves", "nature", 4, "Borivali", "Forest inside the city with 2nd-century Buddhist caves.")
         ],
         knowBefore: [
           "The local trains are the fastest way across the city but avoid 08:00-11:00 and 17:00-20:00.",
@@ -56024,13 +58155,13 @@ var init_attractions = __esm({
       delhi: {
         tagline: "Mughal monuments, bazaars and Lutyens boulevards",
         attractions: [
-          A("Red Fort and Chandni Chowk", "sight", 3, "Old Delhi", "Shahjahanabad\u2019s fort, then the lanes of Chandni Chowk by cycle rickshaw."),
-          A("Jama Masjid and Karim\u2019s", "food", 2, "Old Delhi", "One of India\u2019s largest mosques, with the Mughlai restaurants behind it.", true),
-          A("Humayun\u2019s tomb and Nizamuddin", "sight", 2, "Nizamuddin", "The garden tomb that prefigured the Taj, beside the Sufi dargah."),
-          A("Qutub Minar", "sight", 1.5, "Mehrauli", "73 m victory tower from 1193, with the Iron Pillar in the courtyard."),
-          A("India Gate and Kartavya Path", "walk", 1.5, "Central Delhi", "The war memorial arch and the broad avenue towards Rashtrapati Bhavan.", true),
-          A("Agra day trip: Taj Mahal", "daytrip", 12, "Agra", "Three hours each way by expressway or the Gatimaan express; the Taj is shut on Fridays."),
-          A("Lodhi garden and Khan market", "nature", 2, "Lodhi road", "Lodi-era tombs in a park, then the shops and cafes of Khan market.")
+          A2("Red Fort and Chandni Chowk", "sight", 3, "Old Delhi", "Shahjahanabad\u2019s fort, then the lanes of Chandni Chowk by cycle rickshaw."),
+          A2("Jama Masjid and Karim\u2019s", "food", 2, "Old Delhi", "One of India\u2019s largest mosques, with the Mughlai restaurants behind it.", true),
+          A2("Humayun\u2019s tomb and Nizamuddin", "sight", 2, "Nizamuddin", "The garden tomb that prefigured the Taj, beside the Sufi dargah."),
+          A2("Qutub Minar", "sight", 1.5, "Mehrauli", "73 m victory tower from 1193, with the Iron Pillar in the courtyard."),
+          A2("India Gate and Kartavya Path", "walk", 1.5, "Central Delhi", "The war memorial arch and the broad avenue towards Rashtrapati Bhavan.", true),
+          A2("Agra day trip: Taj Mahal", "daytrip", 12, "Agra", "Three hours each way by expressway or the Gatimaan express; the Taj is shut on Fridays."),
+          A2("Lodhi garden and Khan market", "nature", 2, "Lodhi road", "Lodi-era tombs in a park, then the shops and cafes of Khan market.")
         ],
         knowBefore: [
           "The Taj Mahal is closed on Fridays, which rules out a Friday Agra day trip.",
@@ -56042,11 +58173,11 @@ var init_attractions = __esm({
       agra: {
         tagline: "the Taj, the fort and a Mughal riverfront",
         attractions: [
-          A("Taj Mahal at sunrise", "sight", 3, "Tajganj", "Enter at opening for the smallest crowd and the softest light; closed Fridays."),
-          A("Agra Fort", "sight", 2, "Agra Fort", "Red sandstone fort with the Khas Mahal and a view back to the Taj."),
-          A("Mehtab Bagh sunset view", "nature", 1.5, "River bank", "Mughal garden across the Yamuna with the classic Taj reflection view.", true),
-          A("Itmad-ud-Daulah (Baby Taj)", "sight", 1.5, "Etmadpur", "Pietra dura tomb that anticipates the Taj\u2019s inlay work."),
-          A("Fatehpur Sikri day trip", "daytrip", 5, "Fatehpur Sikri", "Akbar\u2019s abandoned capital and the Buland Darwaza, 40 km out.")
+          A2("Taj Mahal at sunrise", "sight", 3, "Tajganj", "Enter at opening for the smallest crowd and the softest light; closed Fridays."),
+          A2("Agra Fort", "sight", 2, "Agra Fort", "Red sandstone fort with the Khas Mahal and a view back to the Taj."),
+          A2("Mehtab Bagh sunset view", "nature", 1.5, "River bank", "Mughal garden across the Yamuna with the classic Taj reflection view.", true),
+          A2("Itmad-ud-Daulah (Baby Taj)", "sight", 1.5, "Etmadpur", "Pietra dura tomb that anticipates the Taj\u2019s inlay work."),
+          A2("Fatehpur Sikri day trip", "daytrip", 5, "Fatehpur Sikri", "Akbar\u2019s abandoned capital and the Buland Darwaza, 40 km out.")
         ],
         knowBefore: [
           "Tickets are timed and the Taj is closed on Fridays.",
@@ -56058,11 +58189,11 @@ var init_attractions = __esm({
       varanasi: {
         tagline: "ghats, Ganga aarti and the oldest living city",
         attractions: [
-          A("Dashashwamedh ghat Ganga aarti", "show", 1.5, "Ghats", "Evening fire ritual with lamps and chanting, best seen from a boat.", true),
-          A("Sunrise boat ride on the Ganga", "nature", 2, "Ghats", "Row past the bathing ghats and the cremation steps at Manikarnika."),
-          A("Kashi Vishwanath temple", "temple", 2, "Vishwanath corridor", "One of the twelve jyotirlingas; security is strict, phones are not allowed."),
-          A("Sarnath", "sight", 3, "Sarnath", "Where the Buddha gave his first sermon: the stupa, museum and ruins."),
-          A("Old city lane walk", "walk", 2, "Old city", "Narrow lanes between the ghats with sweets, silk shops and akharas.")
+          A2("Dashashwamedh ghat Ganga aarti", "show", 1.5, "Ghats", "Evening fire ritual with lamps and chanting, best seen from a boat.", true),
+          A2("Sunrise boat ride on the Ganga", "nature", 2, "Ghats", "Row past the bathing ghats and the cremation steps at Manikarnika."),
+          A2("Kashi Vishwanath temple", "temple", 2, "Vishwanath corridor", "One of the twelve jyotirlingas; security is strict, phones are not allowed."),
+          A2("Sarnath", "sight", 3, "Sarnath", "Where the Buddha gave his first sermon: the stupa, museum and ruins."),
+          A2("Old city lane walk", "walk", 2, "Old city", "Narrow lanes between the ghats with sweets, silk shops and akharas.")
         ],
         knowBefore: [
           "Boats are negotiated per boat and per hour; fix the price and the route first.",
@@ -56074,12 +58205,12 @@ var init_attractions = __esm({
       indore: {
         tagline: "street food, Holkar palaces and Malwa day trips",
         attractions: [
-          A("Sarafa bazaar night food street", "food", 2, "Sarafa", "The jewellery market becomes a street-food lane after 21:00: jalebi, garadu, sabudana khichdi.", true),
-          A("Rajwada palace and Chhatri bagh", "sight", 2, "Old city", "Holkar palace with its seven-storey facade, and the chhatris beside the river."),
-          A("Lal Bagh palace", "museum", 1.5, "Lal Bagh", "Holkar residence with a durbar hall and a collection of European art."),
-          A("Khajrana Ganesh temple", "temple", 1, "Khajrana", "The city\u2019s best-known temple, busy on Wednesdays."),
-          A("Maheshwar and Omkareshwar day trip", "daytrip", 10, "Narmada", "Ahilya fort ghats at Maheshwar and the Om-shaped island temple at Omkareshwar."),
-          A("Patalpani falls", "nature", 3, "Mhow road", "Monsoon waterfall about 35 km out, best from July to September.")
+          A2("Sarafa bazaar night food street", "food", 2, "Sarafa", "The jewellery market becomes a street-food lane after 21:00: jalebi, garadu, sabudana khichdi.", true),
+          A2("Rajwada palace and Chhatri bagh", "sight", 2, "Old city", "Holkar palace with its seven-storey facade, and the chhatris beside the river."),
+          A2("Lal Bagh palace", "museum", 1.5, "Lal Bagh", "Holkar residence with a durbar hall and a collection of European art."),
+          A2("Khajrana Ganesh temple", "temple", 1, "Khajrana", "The city\u2019s best-known temple, busy on Wednesdays."),
+          A2("Maheshwar and Omkareshwar day trip", "daytrip", 10, "Narmada", "Ahilya fort ghats at Maheshwar and the Om-shaped island temple at Omkareshwar."),
+          A2("Patalpani falls", "nature", 3, "Mhow road", "Monsoon waterfall about 35 km out, best from July to September.")
         ],
         knowBefore: [
           "Sarafa starts late: before 21:00 it is still a jewellery market.",
@@ -56091,12 +58222,12 @@ var init_attractions = __esm({
       leh: {
         tagline: "high-altitude desert, monasteries and the Pangong road",
         attractions: [
-          A("Acclimatisation day in Leh market", "walk", 2, "Leh town", "Rest on arrival day: the altitude is the plan\u2019s biggest risk, not the sightseeing."),
-          A("Thiksey and Hemis monasteries", "temple", 4, "Indus valley", "Morning prayer at Thiksey, then Hemis, the largest gompa in Ladakh."),
-          A("Shanti Stupa and Leh palace", "sight", 2, "Leh town", "White stupa above the town for sunset, and the ruined Namgyal palace below.", true),
-          A("Nubra valley via Khardung La", "daytrip", 24, "Nubra", "Over one of the highest motorable passes to Hunder\u2019s dunes and Diskit monastery; overnight needed."),
-          A("Pangong Tso", "daytrip", 24, "Changthang", "The colour-shifting lake at 4,350 m; an overnight is the only sane way to do it."),
-          A("Magnetic hill and Sangam", "sight", 3, "Leh-Kargil road", "The optical-illusion slope and the Indus-Zanskar confluence.")
+          A2("Acclimatisation day in Leh market", "walk", 2, "Leh town", "Rest on arrival day: the altitude is the plan\u2019s biggest risk, not the sightseeing."),
+          A2("Thiksey and Hemis monasteries", "temple", 4, "Indus valley", "Morning prayer at Thiksey, then Hemis, the largest gompa in Ladakh."),
+          A2("Shanti Stupa and Leh palace", "sight", 2, "Leh town", "White stupa above the town for sunset, and the ruined Namgyal palace below.", true),
+          A2("Nubra valley via Khardung La", "daytrip", 24, "Nubra", "Over one of the highest motorable passes to Hunder\u2019s dunes and Diskit monastery; overnight needed."),
+          A2("Pangong Tso", "daytrip", 24, "Changthang", "The colour-shifting lake at 4,350 m; an overnight is the only sane way to do it."),
+          A2("Magnetic hill and Sangam", "sight", 3, "Leh-Kargil road", "The optical-illusion slope and the Indus-Zanskar confluence.")
         ],
         knowBefore: [
           "Two full days of acclimatisation before any high pass; AMS is the real risk here.",
@@ -56108,11 +58239,11 @@ var init_attractions = __esm({
       andaman: {
         tagline: "coral reefs, white sand and island hopping",
         attractions: [
-          A("Cellular Jail light and sound show", "show", 2, "Port Blair", "The colonial prison museum and the evening history show.", true),
-          A("Radhanagar beach, Havelock", "beach", 4, "Havelock", "The island\u2019s best beach for swimming and sunset."),
-          A("Scuba diving at Havelock", "nature", 4, "Havelock", "Beginner dives at Nemo reef and Elephant beach with certified operators."),
-          A("Neil island day trip", "daytrip", 8, "Neil", "Bharatpur beach, the natural rock bridge and Laxmanpur for sunset."),
-          A("Ross island and North Bay", "daytrip", 6, "Port Blair", "Ferry to the British ruins on Ross and snorkelling at North Bay.")
+          A2("Cellular Jail light and sound show", "show", 2, "Port Blair", "The colonial prison museum and the evening history show.", true),
+          A2("Radhanagar beach, Havelock", "beach", 4, "Havelock", "The island\u2019s best beach for swimming and sunset."),
+          A2("Scuba diving at Havelock", "nature", 4, "Havelock", "Beginner dives at Nemo reef and Elephant beach with certified operators."),
+          A2("Neil island day trip", "daytrip", 8, "Neil", "Bharatpur beach, the natural rock bridge and Laxmanpur for sunset."),
+          A2("Ross island and North Bay", "daytrip", 6, "Port Blair", "Ferry to the British ruins on Ross and snorkelling at North Bay.")
         ],
         knowBefore: [
           "Ferries between islands sell out in season; book with the ferry operator, not a reseller.",
@@ -56125,12 +58256,12 @@ var init_attractions = __esm({
       kathmandu: {
         tagline: "durbar squares, stupas and the Himalaya on the horizon",
         attractions: [
-          A("Swayambhunath stupa", "temple", 2, "Swayambhu", "The monkey temple on a hill with prayer flags and a city-wide view."),
-          A("Pashupatinath and Boudhanath", "temple", 3, "East Kathmandu", "Shiva\u2019s temple on the Bagmati, then the largest stupa in Nepal."),
-          A("Kathmandu durbar square", "sight", 2, "Old city", "Palace square with the Kumari ghar, partly under post-earthquake restoration."),
-          A("Bhaktapur day trip", "daytrip", 6, "Bhaktapur", "Best-preserved medieval square in the valley, with pottery square and Nyatapola."),
-          A("Pokhara and Phewa lake", "daytrip", 48, "Pokhara", "Six hours by road or a short flight; lakeside, Sarangkot sunrise and the Annapurna view."),
-          A("Thamel and momo trail", "food", 2, "Thamel", "The tourist quarter for trekking gear and a plate of buff momos.", true)
+          A2("Swayambhunath stupa", "temple", 2, "Swayambhu", "The monkey temple on a hill with prayer flags and a city-wide view."),
+          A2("Pashupatinath and Boudhanath", "temple", 3, "East Kathmandu", "Shiva\u2019s temple on the Bagmati, then the largest stupa in Nepal."),
+          A2("Kathmandu durbar square", "sight", 2, "Old city", "Palace square with the Kumari ghar, partly under post-earthquake restoration."),
+          A2("Bhaktapur day trip", "daytrip", 6, "Bhaktapur", "Best-preserved medieval square in the valley, with pottery square and Nyatapola."),
+          A2("Pokhara and Phewa lake", "daytrip", 48, "Pokhara", "Six hours by road or a short flight; lakeside, Sarangkot sunrise and the Annapurna view."),
+          A2("Thamel and momo trail", "food", 2, "Thamel", "The tourist quarter for trekking gear and a plate of buff momos.", true)
         ],
         knowBefore: [
           "Indians do not need a visa, but carry a passport or voter ID.",
@@ -56142,12 +58273,12 @@ var init_attractions = __esm({
       srilanka: {
         tagline: "hill-country trains, tea estates and fort towns",
         attractions: [
-          A("Colombo fort and Galle Face", "walk", 2, "Colombo", "Colonial fort buildings and the seaside green where the city gathers at sunset.", true),
-          A("Kandy temple of the tooth", "temple", 2, "Kandy", "The relic temple by the lake, with evening drums."),
-          A("Nuwara Eliya tea estates", "nature", 3, "Hill country", "Tea factory tour and the cool hill town among the plantations."),
-          A("Kandy to Ella train", "nature", 7, "Hill country", "One of the world\u2019s great rail journeys through tea country; book reserved seats early."),
-          A("Galle fort", "sight", 3, "Galle", "Dutch ramparts, lighthouse and boutique lanes inside the walled town."),
-          A("Mirissa whale watching", "nature", 5, "Mirissa", "Blue whales off the south coast, November to April.")
+          A2("Colombo fort and Galle Face", "walk", 2, "Colombo", "Colonial fort buildings and the seaside green where the city gathers at sunset.", true),
+          A2("Kandy temple of the tooth", "temple", 2, "Kandy", "The relic temple by the lake, with evening drums."),
+          A2("Nuwara Eliya tea estates", "nature", 3, "Hill country", "Tea factory tour and the cool hill town among the plantations."),
+          A2("Kandy to Ella train", "nature", 7, "Hill country", "One of the world\u2019s great rail journeys through tea country; book reserved seats early."),
+          A2("Galle fort", "sight", 3, "Galle", "Dutch ramparts, lighthouse and boutique lanes inside the walled town."),
+          A2("Mirissa whale watching", "nature", 5, "Mirissa", "Blue whales off the south coast, November to April.")
         ],
         knowBefore: [
           "The Kandy-Ella train sells out weeks ahead for reserved seats; unreserved is crowded but possible.",
@@ -56159,11 +58290,11 @@ var init_attractions = __esm({
       maldives: {
         tagline: "reefs, overwater villas and very little else",
         attractions: [
-          A("House reef snorkelling", "nature", 3, "Resort reef", "Most resorts have a house reef: snorkel from the beach, no boat needed."),
-          A("Sandbank picnic", "beach", 3, "Lagoon", "A dhoni takes you to a bare sandbank for a few hours with lunch."),
-          A("Dolphin cruise at sunset", "nature", 2, "Lagoon", "Spinner dolphins are common in the evening channel crossings.", true),
-          A("Diving with a certified school", "nature", 4, "Resort reef", "Try-dives for beginners, and manta or wreck dives for certified divers."),
-          A("Male city walk", "walk", 2, "Male", "The old Friday mosque, the fish market and the crowded little capital.")
+          A2("House reef snorkelling", "nature", 3, "Resort reef", "Most resorts have a house reef: snorkel from the beach, no boat needed."),
+          A2("Sandbank picnic", "beach", 3, "Lagoon", "A dhoni takes you to a bare sandbank for a few hours with lunch."),
+          A2("Dolphin cruise at sunset", "nature", 2, "Lagoon", "Spinner dolphins are common in the evening channel crossings.", true),
+          A2("Diving with a certified school", "nature", 4, "Resort reef", "Try-dives for beginners, and manta or wreck dives for certified divers."),
+          A2("Male city walk", "walk", 2, "Male", "The old Friday mosque, the fish market and the crowded little capital.")
         ],
         knowBefore: [
           "Resorts are islands: transfers are by seaplane (daylight only) or speedboat, and are charged separately.",
@@ -56175,13 +58306,13 @@ var init_attractions = __esm({
       istanbul: {
         tagline: "two continents, Ottoman mosques and the Bosphorus",
         attractions: [
-          A("Hagia Sophia and Blue Mosque", "temple", 3, "Sultanahmet", "Byzantine church turned mosque, and the six-minaret Blue Mosque facing it."),
-          A("Topkapi palace", "museum", 3, "Sultanahmet", "Ottoman court with the harem, treasury and the terrace over the Bosphorus."),
-          A("Grand Bazaar and Spice Bazaar", "market", 2, "Beyazit", "4,000 shops under painted vaults; the spice bazaar is smaller and easier."),
-          A("Bosphorus cruise", "show", 2, "Eminonu", "Ferry up the strait past the palaces and the Rumeli fortress.", true),
-          A("Galata tower and Istiklal street", "walk", 3, "Beyoglu", "Tower view over the Golden Horn, then the pedestrian street down to Taksim.", true),
-          A("Basilica cistern", "sight", 1, "Sultanahmet", "The 6th-century underground cistern with the Medusa column bases."),
-          A("Asian side: Kadikoy market", "food", 3, "Kadikoy", "Ferry across for the food market and the Moda seaside walk.")
+          A2("Hagia Sophia and Blue Mosque", "temple", 3, "Sultanahmet", "Byzantine church turned mosque, and the six-minaret Blue Mosque facing it."),
+          A2("Topkapi palace", "museum", 3, "Sultanahmet", "Ottoman court with the harem, treasury and the terrace over the Bosphorus."),
+          A2("Grand Bazaar and Spice Bazaar", "market", 2, "Beyazit", "4,000 shops under painted vaults; the spice bazaar is smaller and easier."),
+          A2("Bosphorus cruise", "show", 2, "Eminonu", "Ferry up the strait past the palaces and the Rumeli fortress.", true),
+          A2("Galata tower and Istiklal street", "walk", 3, "Beyoglu", "Tower view over the Golden Horn, then the pedestrian street down to Taksim.", true),
+          A2("Basilica cistern", "sight", 1, "Sultanahmet", "The 6th-century underground cistern with the Medusa column bases."),
+          A2("Asian side: Kadikoy market", "food", 3, "Kadikoy", "Ferry across for the food market and the Moda seaside walk.")
         ],
         knowBefore: [
           "Prayer times close the mosques to visitors for about 30 minutes, five times a day.",
@@ -56193,12 +58324,12 @@ var init_attractions = __esm({
       baku: {
         tagline: "Caspian waterfront, walled old city and mud volcanoes",
         attractions: [
-          A("Icherisheher old city", "walk", 3, "Old city", "Walled medieval core with the Maiden Tower and the Shirvanshah palace."),
-          A("Flame Towers and Highland park", "sight", 2, "City centre", "Funicular up to the viewpoint over the bay, best after dark.", true),
-          A("Heydar Aliyev centre", "museum", 1.5, "Baku", "Zaha Hadid\u2019s building, with exhibitions and the classic car display."),
-          A("Gobustan petroglyphs and mud volcanoes", "daytrip", 5, "Gobustan", "Stone-age carvings and bubbling mud craters about an hour out."),
-          A("Fire temple and Yanar Dag", "daytrip", 4, "Absheron", "The Ateshgah fire temple and the permanently burning hillside."),
-          A("Baku boulevard and carpet museum", "walk", 2, "Seafront", "Caspian promenade and the rolled-carpet shaped museum.")
+          A2("Icherisheher old city", "walk", 3, "Old city", "Walled medieval core with the Maiden Tower and the Shirvanshah palace."),
+          A2("Flame Towers and Highland park", "sight", 2, "City centre", "Funicular up to the viewpoint over the bay, best after dark.", true),
+          A2("Heydar Aliyev centre", "museum", 1.5, "Baku", "Zaha Hadid\u2019s building, with exhibitions and the classic car display."),
+          A2("Gobustan petroglyphs and mud volcanoes", "daytrip", 5, "Gobustan", "Stone-age carvings and bubbling mud craters about an hour out."),
+          A2("Fire temple and Yanar Dag", "daytrip", 4, "Absheron", "The Ateshgah fire temple and the permanently burning hillside."),
+          A2("Baku boulevard and carpet museum", "walk", 2, "Seafront", "Caspian promenade and the rolled-carpet shaped museum.")
         ],
         knowBefore: [
           "Indians need an e-visa; apply before booking flights.",
@@ -56210,12 +58341,12 @@ var init_attractions = __esm({
       almaty: {
         tagline: "mountain city with ski slopes above the streets",
         attractions: [
-          A("Medeu and Shymbulak cable car", "nature", 5, "Medeu", "Skating rink at 1,700 m, then the gondola up to the Shymbulak ski base."),
-          A("Big Almaty lake", "nature", 4, "Trans-Ili Alatau", "Turquoise alpine reservoir 45 minutes from the city; check the road status."),
-          A("Panfilov park and Zenkov cathedral", "temple", 1.5, "City centre", "Wooden cathedral built without nails, in a park with the war memorial."),
-          A("Green bazaar and Arbat", "market", 2, "City centre", "Spices, dried fruit and horse meat delicacies, then the pedestrian street.", true),
-          A("Charyn canyon day trip", "daytrip", 10, "Charyn", "The Valley of Castles, three hours out; a long day but the best landscape near the city."),
-          A("Kok Tobe hill", "sight", 2, "Kok Tobe", "Cable car up for the city panorama and the alpine coaster.", true)
+          A2("Medeu and Shymbulak cable car", "nature", 5, "Medeu", "Skating rink at 1,700 m, then the gondola up to the Shymbulak ski base."),
+          A2("Big Almaty lake", "nature", 4, "Trans-Ili Alatau", "Turquoise alpine reservoir 45 minutes from the city; check the road status."),
+          A2("Panfilov park and Zenkov cathedral", "temple", 1.5, "City centre", "Wooden cathedral built without nails, in a park with the war memorial."),
+          A2("Green bazaar and Arbat", "market", 2, "City centre", "Spices, dried fruit and horse meat delicacies, then the pedestrian street.", true),
+          A2("Charyn canyon day trip", "daytrip", 10, "Charyn", "The Valley of Castles, three hours out; a long day but the best landscape near the city."),
+          A2("Kok Tobe hill", "sight", 2, "Kok Tobe", "Cable car up for the city panorama and the alpine coaster.", true)
         ],
         knowBefore: [
           "Indians get visa-free entry for short stays, but check the current limit before flying.",
@@ -56227,13 +58358,13 @@ var init_attractions = __esm({
       tokyo: {
         tagline: "neighbourhoods, temples and trains that run on time",
         attractions: [
-          A("Senso-ji and Nakamise street", "temple", 2, "Asakusa", "Tokyo\u2019s oldest temple, with the souvenir street leading to the gate."),
-          A("Shibuya crossing and Harajuku", "walk", 3, "Shibuya", "The scramble crossing, then Takeshita street and Omotesando.", true),
-          A("Meiji shrine and Yoyogi park", "temple", 2, "Harajuku", "Forest shrine in the middle of the city, calm even on weekends."),
-          A("teamLab and Odaiba", "museum", 2.5, "Odaiba", "Immersive digital art, then the bayfront and the rainbow bridge view.", true),
-          A("Tsukiji outer market breakfast", "food", 2, "Tsukiji", "Sushi and tamagoyaki stalls from early morning; the outer market still trades."),
-          A("Mount Fuji and Hakone day trip", "daytrip", 12, "Hakone", "Shinkansen to Odawara, then the ropeway and lake; Fuji is visible on clear days."),
-          A("Shinjuku Gyoen and Kabukicho", "nature", 3, "Shinjuku", "Garden by day, the neon grid after dark.", true)
+          A2("Senso-ji and Nakamise street", "temple", 2, "Asakusa", "Tokyo\u2019s oldest temple, with the souvenir street leading to the gate."),
+          A2("Shibuya crossing and Harajuku", "walk", 3, "Shibuya", "The scramble crossing, then Takeshita street and Omotesando.", true),
+          A2("Meiji shrine and Yoyogi park", "temple", 2, "Harajuku", "Forest shrine in the middle of the city, calm even on weekends."),
+          A2("teamLab and Odaiba", "museum", 2.5, "Odaiba", "Immersive digital art, then the bayfront and the rainbow bridge view.", true),
+          A2("Tsukiji outer market breakfast", "food", 2, "Tsukiji", "Sushi and tamagoyaki stalls from early morning; the outer market still trades."),
+          A2("Mount Fuji and Hakone day trip", "daytrip", 12, "Hakone", "Shinkansen to Odawara, then the ropeway and lake; Fuji is visible on clear days."),
+          A2("Shinjuku Gyoen and Kabukicho", "nature", 3, "Shinjuku", "Garden by day, the neon grid after dark.", true)
         ],
         knowBefore: [
           "Get a Suica or Pasmo card on arrival; cash is still needed at small shops.",
@@ -56245,13 +58376,13 @@ var init_attractions = __esm({
       paris: {
         tagline: "boulevards, museums and the river",
         attractions: [
-          A("Eiffel Tower", "sight", 2.5, "Champ de Mars", "Book the summit lift online; the stairs to the second floor are cheaper and quicker."),
-          A("Louvre", "museum", 3, "1st arrondissement", "Book a timed slot; three hours covers the highlights without exhausting you."),
-          A("Seine river cruise", "show", 1.5, "Seine", "Evening boat past Notre-Dame and the illuminated bridges.", true),
-          A("Montmartre and Sacre-Coeur", "walk", 3, "Montmartre", "Steep lanes, the artists\u2019 square and the basilica steps for the city view.", true),
-          A("Versailles day trip", "daytrip", 8, "Versailles", "RER C to the palace and gardens; the fountains run on selected days only."),
-          A("Latin quarter and Notre-Dame", "walk", 2, "5th arrondissement", "Shakespeare and Company, the restored cathedral and the Seine bookstalls."),
-          A("Marais food walk", "food", 2.5, "Marais", "Falafel on rue des Rosiers, cheese shops and the Place des Vosges.")
+          A2("Eiffel Tower", "sight", 2.5, "Champ de Mars", "Book the summit lift online; the stairs to the second floor are cheaper and quicker."),
+          A2("Louvre", "museum", 3, "1st arrondissement", "Book a timed slot; three hours covers the highlights without exhausting you."),
+          A2("Seine river cruise", "show", 1.5, "Seine", "Evening boat past Notre-Dame and the illuminated bridges.", true),
+          A2("Montmartre and Sacre-Coeur", "walk", 3, "Montmartre", "Steep lanes, the artists\u2019 square and the basilica steps for the city view.", true),
+          A2("Versailles day trip", "daytrip", 8, "Versailles", "RER C to the palace and gardens; the fountains run on selected days only."),
+          A2("Latin quarter and Notre-Dame", "walk", 2, "5th arrondissement", "Shakespeare and Company, the restored cathedral and the Seine bookstalls."),
+          A2("Marais food walk", "food", 2.5, "Marais", "Falafel on rue des Rosiers, cheese shops and the Place des Vosges.")
         ],
         knowBefore: [
           "The Louvre closes on Tuesdays, and many museums close one weekday: check before planning.",
@@ -56263,13 +58394,13 @@ var init_attractions = __esm({
       london: {
         tagline: "parks, museums and the Thames",
         attractions: [
-          A("Tower of London and Tower bridge", "sight", 3, "Tower Hill", "Crown jewels and the White Tower; the bridge exhibition is next door."),
-          A("British Museum", "museum", 3, "Bloomsbury", "Free entry; the Rosetta stone and the Egyptian galleries are the draw."),
-          A("Westminster and the South Bank walk", "walk", 3, "Westminster", "Big Ben, the abbey exterior, then the riverside walk to the Eye.", true),
-          A("Camden and Borough markets", "market", 3, "Camden / Borough", "Street food and vintage stalls; Borough is best on a weekday morning."),
-          A("Windsor or Oxford day trip", "daytrip", 8, "Outside London", "Windsor castle and Eton, or the colleges of Oxford, both under an hour by train."),
-          A("Notting Hill and Portobello road", "walk", 2, "Notting Hill", "Pastel terraces and the antique market on Saturdays."),
-          A("West End show", "show", 3, "Soho", "Book same-day at the TKTS booth for the best prices.", true)
+          A2("Tower of London and Tower bridge", "sight", 3, "Tower Hill", "Crown jewels and the White Tower; the bridge exhibition is next door."),
+          A2("British Museum", "museum", 3, "Bloomsbury", "Free entry; the Rosetta stone and the Egyptian galleries are the draw."),
+          A2("Westminster and the South Bank walk", "walk", 3, "Westminster", "Big Ben, the abbey exterior, then the riverside walk to the Eye.", true),
+          A2("Camden and Borough markets", "market", 3, "Camden / Borough", "Street food and vintage stalls; Borough is best on a weekday morning."),
+          A2("Windsor or Oxford day trip", "daytrip", 8, "Outside London", "Windsor castle and Eton, or the colleges of Oxford, both under an hour by train."),
+          A2("Notting Hill and Portobello road", "walk", 2, "Notting Hill", "Pastel terraces and the antique market on Saturdays."),
+          A2("West End show", "show", 3, "Soho", "Book same-day at the TKTS booth for the best prices.", true)
         ],
         knowBefore: [
           "Contactless payment is the cheapest way to travel; a paper ticket costs more.",
@@ -56281,12 +58412,12 @@ var init_attractions = __esm({
       rome: {
         tagline: "ruins, piazzas and very good pasta",
         attractions: [
-          A("Colosseum and Roman forum", "sight", 3.5, "Ancient Rome", "One combined timed ticket; the arena floor add-on is worth it."),
-          A("Vatican museums and St Peter\u2019s", "museum", 4, "Vatican", "Book the first slot of the day; the Sistine chapel is at the end of the route."),
-          A("Pantheon and Piazza Navona", "sight", 2, "Centro storico", "The intact Roman dome, then the fountains of Navona."),
-          A("Trevi fountain and Spanish steps", "walk", 1.5, "Centro storico", "Best before 08:00 if you want a photo without a crowd.", true),
-          A("Trastevere food walk", "food", 3, "Trastevere", "Cacio e pepe, suppli and the evening lanes across the river.", true),
-          A("Ostia antica day trip", "daytrip", 5, "Ostia", "Rome\u2019s old port, 30 minutes by train, with mosaics and almost no crowds.")
+          A2("Colosseum and Roman forum", "sight", 3.5, "Ancient Rome", "One combined timed ticket; the arena floor add-on is worth it."),
+          A2("Vatican museums and St Peter\u2019s", "museum", 4, "Vatican", "Book the first slot of the day; the Sistine chapel is at the end of the route."),
+          A2("Pantheon and Piazza Navona", "sight", 2, "Centro storico", "The intact Roman dome, then the fountains of Navona."),
+          A2("Trevi fountain and Spanish steps", "walk", 1.5, "Centro storico", "Best before 08:00 if you want a photo without a crowd.", true),
+          A2("Trastevere food walk", "food", 3, "Trastevere", "Cacio e pepe, suppli and the evening lanes across the river.", true),
+          A2("Ostia antica day trip", "daytrip", 5, "Ostia", "Rome\u2019s old port, 30 minutes by train, with mosaics and almost no crowds.")
         ],
         knowBefore: [
           "The Vatican museums close on Sundays except the last Sunday of the month, which is free and packed.",
@@ -56296,6 +58427,7 @@ var init_attractions = __esm({
         gettingAround: "Walking inside the centre, metro and buses for the Vatican and Ostia."
       }
     };
+    Object.assign(PLACES, WORLD_PLACES);
   }
 });
 
@@ -56412,11 +58544,23 @@ function buildItinerary(input) {
           acts.push({ name: `Airport or station transfer to your hotel in ${place}`, duration: "1 hr", detail: "Pre-paid taxi or app cab on arrival." });
         }
         acts.push({
-          name: `Local sightseeing in ${place}`,
-          duration: isArrival ? "2 hrs" : "5 hrs",
-          detail: `We do not have a vetted list for ${place} yet, so pick the top sights from the local tourism board or your hotel desk. Do not over-schedule: one area per day works best.`
+          name: `${place}: main sight or old town, morning`,
+          duration: isArrival ? "2 hrs" : "3 hrs",
+          detail: `We do not have a vetted list for ${place} yet. Start with the one sight every guide agrees on (ask your hotel desk or the local tourism board), and stay in one area rather than crossing the city.`
         });
-        dayCost += 600;
+        if (!isArrival) {
+          acts.push({
+            name: `${place}: local market, museum or viewpoint`,
+            duration: "2 hrs",
+            detail: "Pick whatever is closest to the morning sight; a market or a viewpoint is the cheapest way to see how the place actually works."
+          });
+          acts.push({
+            name: `Evening free in ${place}`,
+            duration: "2 hrs",
+            detail: "Keep the evening unplanned: a local restaurant and a walk is the part most travellers remember."
+          });
+        }
+        dayCost += isArrival ? 600 : 1400;
         theme = isArrival ? `Arrive in ${place} and settle in` : `Explore ${place}`;
       }
       if (!theme) theme = picked.length ? `${place}: ${picked[0].name.split("(")[0].trim()}` : `A day in ${place}`;
@@ -56585,9 +58729,66 @@ var init_destination = __esm({
       qatar: { city: "Doha" },
       oman: { city: "Muscat" },
       bahrain: { city: "Manama" },
-      kenya: { city: "Nairobi" },
-      southafrica: { city: "Johannesburg" },
-      "south africa": { city: "Johannesburg", areas: ["Johannesburg", "Cape Town"] }
+      // Owner 3 Dec ("sb destination world ke cover hone chaiye"): the rest of the world, with the areas a plan
+      // should normally spread across when someone types the country rather than a city.
+      portugal: { city: "Lisbon", areas: ["Lisbon", "Porto"] },
+      netherlands: { city: "Amsterdam" },
+      belgium: { city: "Brussels", areas: ["Brussels", "Bruges"] },
+      austria: { city: "Vienna", areas: ["Vienna", "Salzburg"] },
+      czechia: { city: "Prague", areas: ["Prague", "Cesky Krumlov"] },
+      "czech republic": { city: "Prague", areas: ["Prague", "Cesky Krumlov"] },
+      hungary: { city: "Budapest" },
+      poland: { city: "Warsaw", areas: ["Warsaw", "Krakow"] },
+      greece: { city: "Athens", areas: ["Athens", "Santorini", "Mykonos"] },
+      croatia: { city: "Split", areas: ["Split", "Dubrovnik", "Hvar"] },
+      ireland: { city: "Dublin" },
+      scotland: { city: "Edinburgh" },
+      iceland: { city: "Reykjavik" },
+      denmark: { city: "Copenhagen" },
+      sweden: { city: "Stockholm" },
+      norway: { city: "Oslo", areas: ["Oslo", "Bergen"] },
+      finland: { city: "Helsinki" },
+      estonia: { city: "Tallinn" },
+      romania: { city: "Bucharest", areas: ["Bucharest", "Brasov"] },
+      bulgaria: { city: "Sofia" },
+      serbia: { city: "Belgrade" },
+      slovenia: { city: "Ljubljana", areas: ["Ljubljana", "Lake Bled"] },
+      malta: { city: "Valletta" },
+      cyprus: { city: "Larnaca", areas: ["Larnaca", "Limassol", "Paphos"] },
+      armenia: { city: "Yerevan" },
+      israel: { city: "Tel Aviv", areas: ["Tel Aviv", "Jerusalem"] },
+      jordan: { city: "Amman", areas: ["Amman", "Petra", "Wadi Rum"] },
+      lebanon: { city: "Beirut" },
+      saudi: { city: "Jeddah", areas: ["Jeddah", "Riyadh", "AlUla"] },
+      "saudi arabia": { city: "Jeddah", areas: ["Jeddah", "Riyadh", "AlUla"] },
+      kuwait: { city: "Kuwait City" },
+      morocco: { city: "Marrakesh", areas: ["Marrakesh", "Casablanca", "Fes"] },
+      tunisia: { city: "Tunis" },
+      "south africa": { city: "Cape Town", areas: ["Cape Town", "Johannesburg", "Durban"] },
+      kenya: { city: "Nairobi", areas: ["Nairobi", "Mombasa", "Maasai Mara"] },
+      tanzania: { city: "Dar es Salaam", areas: ["Zanzibar", "Dar es Salaam", "Arusha"] },
+      zanzibar: { city: "Zanzibar" },
+      seychelles: { city: "Mahe" },
+      madagascar: { city: "Antananarivo" },
+      "south america": { city: "Lima", areas: ["Lima", "Cusco", "Rio de Janeiro", "Buenos Aires"] },
+      brazil: { city: "Rio de Janeiro", areas: ["Rio de Janeiro", "Sao Paulo"] },
+      argentina: { city: "Buenos Aires", areas: ["Buenos Aires", "Mendoza"] },
+      peru: { city: "Lima", areas: ["Lima", "Cusco", "Sacred Valley"] },
+      chile: { city: "Santiago" },
+      colombia: { city: "Bogota", areas: ["Bogota", "Cartagena", "Medellin"] },
+      mexico: { city: "Mexico City", areas: ["Mexico City", "Cancun", "Playa del Carmen"] },
+      cuba: { city: "Havana" },
+      "dominican republic": { city: "Punta Cana" },
+      "new zealand": { city: "Auckland", areas: ["Auckland", "Queenstown", "Rotorua"] },
+      fiji: { city: "Nadi" },
+      taiwan: { city: "Taipei", areas: ["Taipei", "Kaohsiung"] },
+      cambodia: { city: "Siem Reap", areas: ["Siem Reap", "Phnom Penh"] },
+      laos: { city: "Luang Prabang" },
+      myanmar: { city: "Yangon", areas: ["Yangon", "Bagan", "Mandalay"] },
+      philippines: { city: "Manila", areas: ["Manila", "Cebu", "Boracay"] },
+      mongolia: { city: "Ulaanbaatar" },
+      uzbekistan: { city: "Tashkent", areas: ["Tashkent", "Samarkand", "Bukhara"] },
+      "united states of america": { city: "New York", areas: ["New York", "Las Vegas", "Los Angeles"] }
     };
     clean4 = (x) => String(x || "").replace(/\s+/g, " ").trim();
   }
@@ -69403,14 +71604,14 @@ function resolveAppRoute(path22) {
   if (head3 === "flights" || head3 === "bus") {
     const m = /^([a-z]+(?:-[a-z]+)*?)-to-([a-z]+(?:-[a-z]+)*?)-(flights|bus)$/.exec(tail);
     if (m) {
-      const A2 = m[1].replace(/-/g, " "), B = m[2].replace(/-/g, " ");
+      const A3 = m[1].replace(/-/g, " "), B = m[2].replace(/-/g, " ");
       const pretty = (x) => titleCase2(x);
       if (head3 === "flights") {
         const aI = IATA3[m[1]] ? ` (${IATA3[m[1]]})` : "";
         const bI = IATA3[m[2]] ? ` (${IATA3[m[2]]})` : "";
-        return { vertical: "flights", query: `${pretty(A2)}${aI} to ${pretty(B)}${bI}` };
+        return { vertical: "flights", query: `${pretty(A3)}${aI} to ${pretty(B)}${bI}` };
       }
-      return { vertical: "bus", query: `${pretty(A2)} to ${pretty(B)}` };
+      return { vertical: "bus", query: `${pretty(A3)} to ${pretty(B)}` };
     }
     return { vertical: vid };
   }
@@ -69606,57 +71807,57 @@ function resolveSeoPage(path22) {
   }
   if (head3 === "flights" && /-to-.*-flights$/.test(tail)) {
     const m = /^([a-z]+(?:-[a-z]+)*?)-to-([a-z]+(?:-[a-z]+)*?)-flights$/.exec(tail);
-    const A2 = cityName(m[1]), B = cityName(m[2]);
+    const A3 = cityName(m[1]), B = cityName(m[2]);
     const aI = IATA3[m[1]], bI = IATA3[m[2]];
-    const routeName = `${A2} to ${B}`;
+    const routeName = `${A3} to ${B}`;
     const codeSuffix = aI && bI ? ` (${aI}\u2013${bI})` : "";
     return {
       path: clean5,
-      title: `${A2} to ${B} Flights \u2014 Compare Live Airfares${codeSuffix} | Try1Second`,
-      description: `Compare live ${A2} to ${B} flight fares across 16+ airlines and OTAs. Every ${routeName} airfare ranked lowest first, direct booking links included.`,
-      h1: `${A2} to ${B} Flights \u2014 Live Fare Comparison`,
+      title: `${A3} to ${B} Flights \u2014 Compare Live Airfares${codeSuffix} | Try1Second`,
+      description: `Compare live ${A3} to ${B} flight fares across 16+ airlines and OTAs. Every ${routeName} airfare ranked lowest first, direct booking links included.`,
+      h1: `${A3} to ${B} Flights \u2014 Live Fare Comparison`,
       intro: [
         `This page compares live airfares for the ${routeName} route. One search asks airlines and travel sites together, and every fare lands in one ranked list \u2014 cheapest first.`,
         `Fares on ${routeName} change through the day and differ between airlines and OTAs. We show the live price each source reports right now, with a direct link to book on that seller.`
       ],
       faqs: [
-        { q: `How do I find the cheapest ${A2} to ${B} flight?`, a: `Run the comparison on this page: we query airlines and OTAs live for ${routeName} and rank every returned fare lowest first. Pick the top verified row.` },
-        { q: `Are ${A2} to ${B} fares shown live?`, a: `Yes. Each fare is fetched live from the seller at scan time. Re-run the search before booking to see the very latest price.` },
+        { q: `How do I find the cheapest ${A3} to ${B} flight?`, a: `Run the comparison on this page: we query airlines and OTAs live for ${routeName} and rank every returned fare lowest first. Pick the top verified row.` },
+        { q: `Are ${A3} to ${B} fares shown live?`, a: `Yes. Each fare is fetched live from the seller at scan time. Re-run the search before booking to see the very latest price.` },
         { q: "Do you add any booking fee?", a: "No. You book on the airline or OTA site at their price \u2014 Try1Second only finds and ranks the fares." },
-        { q: `Can I book ${A2} to ${B} flights from outside India?`, a: `Yes. NRIs and travellers in Dubai, Singapore, London, New York and the Gulf see the same live INR fares for ${routeName} and pay on the airline or OTA checkout from any country.` }
+        { q: `Can I book ${A3} to ${B} flights from outside India?`, a: `Yes. NRIs and travellers in Dubai, Singapore, London, New York and the Gulf see the same live INR fares for ${routeName} and pay on the airline or OTA checkout from any country.` }
       ],
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Flights", path: "/flights" }, { name: `${A2} to ${B}`, path: clean5 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Flights", path: "/flights" }, { name: `${A3} to ${B}`, path: clean5 }],
       links: [
         { label: "All flight routes", href: "/flights" },
         ...FLIGHT_ROUTES.filter(([a, b]) => a === m[1] || b === m[2]).slice(0, 5).map(([a, b]) => ({ label: `${cityName(a)} to ${cityName(b)} flights`, href: `/flights/${routeSlug(a, b, "flights")}` })),
-        { label: `${A2} hotels`, href: `/hotels/${m[1]}` },
-        { label: `${A2} cabs`, href: `/cabs/${m[1]}` },
+        { label: `${A3} hotels`, href: `/hotels/${m[1]}` },
+        { label: `${A3} cabs`, href: `/cabs/${m[1]}` },
         { label: "Best flight comparison in India", href: "/best/flights" }
       ]
     };
   }
   if (head3 === "bus" && /-to-.*-bus$/.test(tail)) {
     const m = /^([a-z]+(?:-[a-z]+)*?)-to-([a-z]+(?:-[a-z]+)*?)-bus$/.exec(tail);
-    const A2 = cityName(m[1]), B = cityName(m[2]);
+    const A3 = cityName(m[1]), B = cityName(m[2]);
     return {
       path: clean5,
-      title: `${A2} to ${B} Bus Tickets \u2014 Compare Live Fares & Operators | Try1Second`,
-      description: `Compare live ${A2} to ${B} bus fares across redBus, zingbus, AbhiBus and state carriers. Every operator and price on one screen, cheapest seat first.`,
-      h1: `${A2} to ${B} Bus \u2014 Fare and Operator Comparison`,
+      title: `${A3} to ${B} Bus Tickets \u2014 Compare Live Fares & Operators | Try1Second`,
+      description: `Compare live ${A3} to ${B} bus fares across redBus, zingbus, AbhiBus and state carriers. Every operator and price on one screen, cheapest seat first.`,
+      h1: `${A3} to ${B} Bus \u2014 Fare and Operator Comparison`,
       intro: [
-        `One search compares every bus operator running the ${A2} to ${B} route \u2014 private carriers and state RTCs together, fares lowest first.`,
+        `One search compares every bus operator running the ${A3} to ${B} route \u2014 private carriers and state RTCs together, fares lowest first.`,
         `Filter by operator, departure window and price, then book on the platform with the genuine lowest fare. No single seller decides what you see.`
       ],
       faqs: [
-        { q: `Which operators run ${A2} to ${B} buses?`, a: `The comparison on this page lists every operator our sources return live for the route \u2014 typically private carriers plus state road transport buses.` },
+        { q: `Which operators run ${A3} to ${B} buses?`, a: `The comparison on this page lists every operator our sources return live for the route \u2014 typically private carriers plus state road transport buses.` },
         { q: "Are bus fares live?", a: "Fares are fetched live at search time from the booking platforms we query. Confirm the final fare on the booking page." }
       ],
-      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Bus", path: "/bus" }, { name: `${A2} to ${B}`, path: clean5 }],
+      breadcrumbs: [{ name: "Home", path: "/" }, { name: "Bus", path: "/bus" }, { name: `${A3} to ${B}`, path: clean5 }],
       links: [
         { label: "All bus routes", href: "/bus" },
-        { label: `${A2} to ${B} flights`, href: `/flights/${routeSlug(m[1], m[2], "flights")}` },
+        { label: `${A3} to ${B} flights`, href: `/flights/${routeSlug(m[1], m[2], "flights")}` },
         { label: `${B} hotels`, href: `/hotels/${m[2]}` },
-        { label: `${A2} cabs`, href: `/cabs/${m[1]}` }
+        { label: `${A3} cabs`, href: `/cabs/${m[1]}` }
       ]
     };
   }
