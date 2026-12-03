@@ -193,7 +193,30 @@ export const PriceLensAndAssistant: React.FC = () => {
         headers: { 'Content-Type': 'application/json', ...(sessionId ? { 'x-t1s-session': sessionId } : {}) },
         body: JSON.stringify({ text: q, ...(sessionId ? { sessionId } : {}) }),
       });
-      const data = await res.json();
+      let data = await res.json();
+      // OWNER 3 Dec ("ni aa raha result", screenshot: "No live grocery result ... the engine is still scanning"):
+      // the chat asked ONCE, printed the still-scanning line and never asked again, so a cold pass left the user with
+      // an empty bubble forever even though the very next call returns priced rows. The feed already polls; the chat
+      // now does the same — same question, same session, a few short waits — and REPLACES the last AI bubble with the
+      // settled answer instead of appending a second one.
+      if (data && data.pendingRefresh && !(Number(data.count) > 0)) {
+        const attempts = 6;
+        for (let i = 0; i < attempts; i += 1) {
+          await new Promise((r) => setTimeout(r, 1600 + i * 400));
+          try {
+            const again = await fetch('/api/assist/answer', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...(sessionId ? { 'x-t1s-session': sessionId } : {}) },
+              body: JSON.stringify({ text: q, ...(sessionId ? { sessionId } : {}) }),
+            });
+            const next = await again.json();
+            if (!next) continue;
+            // Keep the newest answer, but stop as soon as real rows land or the engine stops scanning.
+            if (Number(next.count) > 0 || !next.pendingRefresh) { data = next; break; }
+            data = next;
+          } catch { /* one failed poll never ends the chain */ }
+        }
+      }
       const replyText = data.reply || 'Sorry, I could not understand that.';
       setChat((c) => [...c.slice(-3), { from: 'ai', text: replyText }]);
       // A voice question is answered in voice too, from the exact same text.

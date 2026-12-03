@@ -64263,8 +64263,11 @@ var init_routes = __esm({
           pending = rows.length === 0;
         }
         if (rows.length === 0 && pending) {
-          for (let attempt = 0; attempt < 2 && rows.length === 0; attempt += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 1100));
+          const categoryCold = ["grocery", "food"].includes(String(searchInput.vertical));
+          const coldAttempts = categoryCold ? 3 : 2;
+          const coldWaits = categoryCold ? [1100, 1500, 1900] : [1100, 1100];
+          for (let attempt = 0; attempt < coldAttempts && rows.length === 0; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, coldWaits[attempt] ?? 1100));
             try {
               const retry = await runSearch(searchInput);
               const retryRows = retry.results || [];

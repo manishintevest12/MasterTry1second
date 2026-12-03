@@ -77,7 +77,24 @@ class _HomeLensAndAssistantState extends State<HomeLensAndAssistant> {
     try {
       // One call answers in EVERY vertical: the server routes the question, runs the
       // same acquisition pipeline as the feed and returns the priced rows here.
-      final answer = await widget.api.assistAnswer(text, city: AppState.instance.city);
+      var answer = await widget.api.assistAnswer(text, city: AppState.instance.city);
+      // Owner 3 Dec ("ni aa raha result"): the chat asked ONCE and printed the still-scanning line, so a cold pass
+      // left an empty answer on screen forever even though the next call returns priced rows. The feed already polls;
+      // the chat now follows up with the same question a few short times and shows the settled answer. Web
+      // (src/components/PriceLensAndAssistant.tsx) is the mirror of this loop — keep the two identical.
+      if (answer.pendingRefresh && answer.count == 0) {
+        for (var i = 0; i < 6; i++) {
+          await Future<void>.delayed(Duration(milliseconds: 1600 + i * 400));
+          if (!mounted) return;
+          try {
+            final next = await widget.api.assistAnswer(text, city: AppState.instance.city);
+            answer = next;
+            if (next.count > 0 || !next.pendingRefresh) break;
+          } catch (_) {
+            // one failed poll never ends the chain
+          }
+        }
+      }
       if (!mounted) return;
       setState(() {
         _chat.add((me: false, text: answer.reply));

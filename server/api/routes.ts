@@ -4126,8 +4126,16 @@ apiRouter.post('/assist/answer', async (req, res) => {
     // the pipeline's own cache a couple more times inside the same request and
     // answer with the real rows.
     if (rows.length === 0 && pending) {
-      for (let attempt = 0; attempt < 2 && rows.length === 0; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 1100));
+      // OWNER 3 Dec ("ni aa raha result", "20kg aata"): a cold grocery pass needed longer than two short waits —
+      // the very next call returns priced rows, so the single-shot answer must wait a little more itself. Category
+      // verticals (the 10-minute apps, restaurants) get a third, longer attempt; travel keeps the short pair so a
+      // flight question never sits on the wire. The chat also follows up client-side, so this is the belt, not the
+      // only braces.
+      const categoryCold = ['grocery', 'food'].includes(String(searchInput.vertical));
+      const coldAttempts = categoryCold ? 3 : 2;
+      const coldWaits = categoryCold ? [1100, 1500, 1900] : [1100, 1100];
+      for (let attempt = 0; attempt < coldAttempts && rows.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, coldWaits[attempt] ?? 1100));
         try {
           const retry = await runSearch(searchInput);
           const retryRows = (retry.results || []) as any[];
