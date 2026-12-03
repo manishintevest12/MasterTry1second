@@ -91,12 +91,10 @@ class _HomeLensAndAssistantState extends State<HomeLensAndAssistant> {
           await Future<void>.delayed(const Duration(milliseconds: 1200));
           if (!mounted) return;
           try {
-            final snapshot = await widget.api.search(
-              probeQuery,
-              vertical: probeVertical,
-              city: AppState.instance.city,
-            );
-            if (snapshot.results.isNotEmpty) {
+            // Catalogue-only readiness probe with a short timeout; a full search here could block for
+            // tens of seconds while a cold sweep runs. Web mirror: src/components/PriceLensAndAssistant.tsx.
+            final ready = await widget.api.catalogueReady(probeQuery, vertical: probeVertical);
+            if (ready) {
               answer = await widget.api.assistAnswer(text, city: AppState.instance.city);
               break;
             }

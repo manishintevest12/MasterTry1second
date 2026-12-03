@@ -1138,6 +1138,30 @@ async function lastChanceRows(input: SearchInput, ms = 500): Promise<any | null>
   }
 }
 
+/**
+ * READINESS PROBE (owner 3 Dec, "ni aa raha result"): the chat needs one cheap question — "does the catalogue hold
+ * priced rows for this yet?" — while it waits for a cold pass. /api/search cannot answer that cheaply: it runs (or
+ * joins) the whole acquisition sweep, so a probe against it can block for tens of seconds. This reads the catalogue
+ * ONLY, with a hard 1.2 s budget, and answers a count. No acquisition, no cache writes, no side effects.
+ */
+apiRouter.get('/ready', async (req, res) => {
+  const vertical = normalizeVerticalId(String(req.query.vertical || '')) || 'ecommerce';
+  const query = String(req.query.query || '').slice(0, 120);
+  const city = String(req.query.city || '').slice(0, 60) || undefined;
+  const terms = query.split(/\s+/).filter((t) => t.length >= 3).slice(0, 2);
+  try {
+    const { findCatalogueOffers } = await import('../catalogue/catalogueService');
+    const rows = await Promise.race([
+      findCatalogueOffers(String(vertical), { city, limit: 8, queryTerms: terms.length ? terms : undefined }),
+      new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1_200)),
+    ]);
+    const priced = (rows || []).filter((r: any) => Number(r.effective_price || r.price || 0) > 0);
+    res.json({ ok: true, vertical, ready: priced.length > 0, rows: priced.length });
+  } catch {
+    res.json({ ok: true, vertical, ready: false, rows: 0 });
+  }
+});
+
 apiRouter.post('/search', async (req, res) => {
   const input: SearchInput = {
     query: String(req.body.query || '').slice(0, 300),

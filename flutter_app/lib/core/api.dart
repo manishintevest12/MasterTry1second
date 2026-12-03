@@ -1568,6 +1568,19 @@ class Try1SecondApi {
     return SearchResponse.fromJson(res);
   }
 
+  /// Catalogue-only readiness probe (GET /api/ready): "are there priced rows for this yet?".
+  /// The chat uses it while a cold pass fills, because a full search here would block for tens of seconds.
+  Future<bool> catalogueReady(String query, {String vertical = 'ecommerce'}) async {
+    try {
+      final res = await _get(
+        '/api/ready?vertical=${Uri.encodeComponent(vertical)}&query=${Uri.encodeComponent(query)}',
+      ).timeout(const Duration(milliseconds: 1800));
+      return res['ready'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<List<HistoryPoint>> history(String entityId, {int limit = 120}) async {
     final res = await _get(
         '/api/history?entity=${Uri.encodeQueryComponent(entityId)}&limit=$limit');

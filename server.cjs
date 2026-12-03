@@ -62473,6 +62473,23 @@ var init_routes = __esm({
       }
     });
     PLACE_IN_QUERY_VERTICALS = /* @__PURE__ */ new Set(["hotels", "hotel", "flights", "flight", "bus", "cab", "trains", "train", "nearby"]);
+    apiRouter.get("/ready", async (req, res) => {
+      const vertical = normalizeVerticalId(String(req.query.vertical || "")) || "ecommerce";
+      const query = String(req.query.query || "").slice(0, 120);
+      const city = String(req.query.city || "").slice(0, 60) || void 0;
+      const terms = query.split(/\s+/).filter((t) => t.length >= 3).slice(0, 2);
+      try {
+        const { findCatalogueOffers: findCatalogueOffers2 } = await Promise.resolve().then(() => (init_catalogueService(), catalogueService_exports));
+        const rows = await Promise.race([
+          findCatalogueOffers2(String(vertical), { city, limit: 8, queryTerms: terms.length ? terms : void 0 }),
+          new Promise((resolve) => setTimeout(() => resolve([]), 1200))
+        ]);
+        const priced = (rows || []).filter((r) => Number(r.effective_price || r.price || 0) > 0);
+        res.json({ ok: true, vertical, ready: priced.length > 0, rows: priced.length });
+      } catch {
+        res.json({ ok: true, vertical, ready: false, rows: 0 });
+      }
+    });
     apiRouter.post("/search", async (req, res) => {
       const input = {
         query: String(req.body.query || "").slice(0, 300),

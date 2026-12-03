@@ -209,14 +209,19 @@ export const PriceLensAndAssistant: React.FC = () => {
         for (let i = 0; i < 15; i += 1) {
           await new Promise((r) => setTimeout(r, 1200));
           try {
-            const probe = await fetch('/api/search', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ query: probeQuery, vertical: probeVertical }),
-            });
-            const snapshot = await probe.json();
-            const rows = Array.isArray(snapshot?.results) ? snapshot.results : [];
-            if (rows.length > 0) {
+            // Cheap catalogue-only probe with its own short abort: a readiness check must never stall the chain
+            // (a /api/search probe could block for tens of seconds while a cold sweep ran).
+            const ctrl = new AbortController();
+            const kill = window.setTimeout(() => ctrl.abort(), 1600);
+            let ready = false;
+            try {
+              const probe = await fetch(`/api/ready?vertical=${encodeURIComponent(probeVertical)}&query=${encodeURIComponent(probeQuery)}`, { signal: ctrl.signal });
+              const snapshot = await probe.json();
+              ready = Boolean(snapshot?.ready);
+            } finally {
+              window.clearTimeout(kill);
+            }
+            if (ready) {
               const again = await fetch('/api/assist/answer', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...(sessionId ? { 'x-t1s-session': sessionId } : {}) },
