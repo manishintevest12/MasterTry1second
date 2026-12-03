@@ -58,25 +58,48 @@ const creditOf = async (fileTitle) => {
   const licence = strip(meta.LicenseShortName?.value || '');
   return 'Photo: ' + (artist || 'Wikimedia Commons') + ' \\u00b7 ' + (licence || 'Wikimedia Commons');
 };
+const STOP = new Set(['and','the','with','from','tour','day','beach','walk','city','fort','temple','island','islands','park','lake','palace','museum','market','garden','viewpoint','sunset']);
+const words = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter((w) => w.length >= 3);
+const same = (title, asked) => {
+  const tw = new Set(words(title)); const aw = words(asked);
+  if (!tw.size || !aw.length) return false;
+  const d = aw.filter((w) => !STOP.has(w)); const pool = d.length ? d : aw;
+  if (pool.some((w) => tw.has(w))) return true;
+  const t = String(title || '').toLowerCase();
+  return pool.some((w) => w.length >= 4 && t.includes(w));
+};
+const fetchPhoto = async (q) => {
+  const search = 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search' +
+    '&gsrsearch=' + encodeURIComponent(q) + '&gsrlimit=3&prop=pageimages&piprop=thumbnail|name' +
+    '&pithumbsize=900&pilicense=any';
+  const json = await j(search);
+  const pages = Object.values(json?.query?.pages || {}).sort((a, b) => (a.index || 9) - (b.index || 9));
+  return pages.filter((p) => p?.thumbnail?.source);
+};
 const one = async (name) => {
   try {
-    const search = 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search' +
-      '&gsrsearch=' + encodeURIComponent(name) + '&gsrlimit=1&prop=pageimages&piprop=thumbnail|name' +
-      '&pithumbsize=720&pilicense=any';
-    const json = await j(search);
-    const page = Object.values(json?.query?.pages || {})[0];
-    const url = page?.thumbnail?.source;
-    if (!url) return { name, err: 'no photo' };
-    const credit = await creditOf(page?.pageimage ? 'File:' + page.pageimage : '');
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), 12000);
-    let b64 = null;
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: c.signal });
-      clearTimeout(t);
-      if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 20000 && buf.length < 3000000) b64 = buf.toString('base64'); }
-    } catch { clearTimeout(t); }
-    return { name, title: String(page?.title || ''), url, credit, pageUrl: page?.title ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(page.title).replace(/ /g, '_')) : '', b64 };
-  } catch (e) { return { name, err: String(e && e.message || e) }; }
+    const queries = Array.isArray(name) ? name : [name];
+    for (const q of queries) {
+      const pages = await fetchPhoto(q);
+      for (const page of pages) {
+        // A film or an article that merely mentions the place is not a photo of the place: fall through.
+        if (!same(String(page?.title || ''), q)) continue;
+        const url = page.thumbnail.source;
+        const credit = await creditOf(page?.pageimage ? 'File:' + page.pageimage : '');
+        const c = new AbortController(); const t = setTimeout(() => c.abort(), 12000);
+        let b64 = null;
+        try {
+          const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: c.signal });
+          clearTimeout(t);
+          if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 20000 && buf.length < 3000000) b64 = buf.toString('base64'); }
+        } catch { clearTimeout(t); }
+        if (!b64) continue;
+        return { name: queries[0], query: q, title: String(page?.title || ''), url, credit,
+          pageUrl: page?.title ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(page.title).replace(/ /g, '_')) : '', b64 };
+      }
+    }
+    return { name: queries[0], err: 'no photo' };
+  } catch (e) { return { name: Array.isArray(name) ? name[0] : name, err: String(e && e.message || e) }; }
 };
 (async () => {
   const out = [];
@@ -110,7 +133,29 @@ function sameSubject(title: string, asked: string): boolean {
   return pool.some((w) => w.length >= 4 && t.includes(w));
 }
 
-function runChild(names: string[]): Promise<Hit[]> {
+/**
+ * An itinerary line is a sentence ("Calangute and Baga beach evening", "Dudhsagar Falls day trip"), and Wikipedia
+ * has articles for places, not sentences. Try the line as written, then with the filler stripped, then each
+ * named place on its own, always keeping the destination out of it so a wrong city cannot slip in.
+ */
+export function photoQueries(line: string): string[] {
+  const clean = String(line || '').replace(/\s+/g, ' ').trim();
+  const FILLER = /\b(day trip|half day|full day|evening|morning|sunset|sunrise|afternoon|night|visit|tour|walk|stroll|experience|excursion|ride|cruise|transfer|and the lighthouse)\b/gi;
+  const stripped = clean.replace(FILLER, ' ').replace(/\s+/g, ' ').trim();
+  const parts = stripped.split(/\s+(?:and|&)\s+|,\s*/i).map((p) => p.trim()).filter((p) => p.length >= 4);
+  // "Calangute and Baga beach": the trailing generic word belongs to every part.
+  const tail = (stripped.match(/\b(beach|falls|fort|temple|market|lake|palace|museum|church|cliffs?)\s*$/i) || [])[1];
+  const withTail = parts.map((p) => (tail && !new RegExp(`\\b${tail}\\b`, 'i').test(p) ? `${p} ${tail}` : p));
+  return [...new Set([clean, stripped, ...withTail, ...parts].filter((q) => q.length >= 4))].slice(0, 5);
+}
+
+/** The caption is the sight, not the schedule slot: "Dudhsagar Falls day trip" -> "Dudhsagar Falls". */
+export function photoLabel(line: string): string {
+  const cleaned = String(line || '').replace(/\s+\b(day trip|half day|full day|evening|morning|sunset|sunrise|afternoon|night)\b\s*$/i, '').trim();
+  return cleaned.length >= 3 ? cleaned : String(line || '').trim();
+}
+
+function runChild(names: Array<string[] | string>): Promise<Hit[]> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
@@ -144,14 +189,14 @@ export async function sightImages(names: string[], limit = MAX_IMAGES): Promise<
     return cached.value.map((c) => ({ label: c.label, credit: c.credit, pageUrl: c.pageUrl, bytes: Buffer.from(c.b64, 'base64') }));
   }
 
-  const hits = await runChild(wanted);
+  const hits = await runChild(wanted.map((n) => photoQueries(n)));
   const good: SightImage[] = [];
   for (const hit of hits) {
     if (!hit?.b64 || !hit.url) continue;
     // A fuzzy search happily returns SOME article for nonsense, and a photo of the wrong place is worse than none.
-    if (!sameSubject(String(hit.title || ''), hit.name)) continue;
+    if (!sameSubject(String(hit.title || ''), String((hit as any).query || hit.name))) continue;
     good.push({
-      label: hit.name,
+      label: photoLabel(hit.name),
       bytes: Buffer.from(hit.b64, 'base64'),
       credit: hit.credit || 'Photo: Wikimedia Commons',
       pageUrl: hit.pageUrl || '',

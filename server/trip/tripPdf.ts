@@ -80,6 +80,17 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     const hasLogo = fs.existsSync(LOGO);
 
     const room = (h: number) => { if (doc.y + h > PAGE_H - 60) doc.addPage(); };
+    /** Start a section on the current page when `need` points fit, otherwise on a fresh one: no near-empty pages. */
+    const section = (need: number) => {
+      if (doc.y + need > PAGE_H - 60) doc.addPage();
+      else doc.moveDown(1.4);
+    };
+    const sectionTitle = (t: string) => {
+      const y = doc.y;
+      doc.rect(M, y + 3, 4, 20).fill(BLUE);
+      doc.font('B').fontSize(18).fillColor(BLUE).text(t, M + 14, y, { width: W - 14 });
+      doc.moveDown(0.3);
+    };
     const heading = (t: string) => {
       room(60);
       doc.moveDown(0.4);
@@ -90,29 +101,29 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     // ---------------------------------------------------------------- page 1: cover
     if (hasLogo) doc.image(LOGO, PAGE_W - M - 150, M - 6, { width: 150 });
     doc.font('R').fontSize(22).fillColor(INK).text('Your trip to', M, M + 8);
-    doc.font('B').fontSize(46).fillColor('#3b82c4').text(plan.destination, M, doc.y - 2, { width: W - 160 });
-    doc.moveDown(0.2);
+    doc.font('B').fontSize(40).fillColor('#3b82c4').text(plan.destination, M, doc.y - 2, { width: W - 160 });
+    doc.moveDown(0.1);
     const tagY = doc.y;
     doc.roundedRect(M, tagY, 62, 22, 6).fill('#e5e7eb');
     doc.font('B').fontSize(11).fillColor(INK).text(`${plan.nights}N/${plan.days}D`, M, tagY + 5, { width: 62, align: 'center' });
     doc.font('B').fontSize(15).fillColor(INK).text(plan.title, M + 74, tagY + 3);
-    doc.moveDown(1.0);
-    doc.font('B').fontSize(10).fillColor(GREY).text(plan.stays.map((s) => `${s.nights}N ${s.place}`).join('   \u2022   '), M, doc.y);
     doc.moveDown(0.6);
+    doc.font('B').fontSize(10).fillColor(GREY).text(plan.stays.map((s) => `${s.nights}N ${s.place}`).join('   \u2022   '), M, doc.y);
+    doc.moveDown(0.4);
     doc.moveTo(M, doc.y).lineTo(M + W, doc.y).strokeColor(LINE).lineWidth(1).stroke();
-    doc.moveDown(0.8);
-    doc.font('R').fontSize(11).fillColor('#374151').text(plan.summary, M, doc.y, { width: W, lineGap: 3 });
+    doc.moveDown(0.5);
+    doc.font('R').fontSize(10.5).fillColor('#374151').text(plan.summary, M, doc.y, { width: W, lineGap: 2 });
     if (plan.genericNote) {
-      doc.moveDown(0.6);
-      doc.font('R').fontSize(9).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W, lineGap: 2 });
+      doc.moveDown(0.3);
+      doc.font('R').fontSize(8.5).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W, lineGap: 2 });
     }
 
     // A real photo of the place opens the document (owner 3 Dec: 'images v add krna sightseeing ka').
     if (photos[0]) {
       try {
-        doc.moveDown(0.7);
+        doc.moveDown(0.4);
         const heroY = doc.y;
-        const heroH = 132;
+        const heroH = 112;
         doc.save();
         doc.roundedRect(M, heroY, W, heroH, 10).clip();
         doc.image(photos[0].bytes, M, heroY, { cover: [W, heroH], align: 'center', valign: 'center' });
@@ -122,32 +133,32 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
         doc.y = heroY + heroH + 16;
       } catch { /* a photo must never break the document */ }
     }
-    doc.moveDown(1.2);
+    doc.moveDown(0.5);
 
     // contents + trip card
     const boxY = doc.y;
     doc.font('B').fontSize(15).fillColor(INK).text('Contents', M, boxY);
     const items = ['Your Itinerary', 'Day Wise Details', 'Estimated Budget', 'Good To Know'];
     items.forEach((t, i) => {
-      const y = boxY + 30 + i * 36;
+      const y = boxY + 26 + i * 27;
       doc.circle(M + 12, y + 8, 12).fill(SOFT);
       doc.font('B').fontSize(11).fillColor(BLUE).text(String(i + 1), M, y + 3, { width: 24, align: 'center' });
       doc.font('B').fontSize(11).fillColor(BLUE).text(t, M + 34, y + 3);
     });
-    doc.roundedRect(M + 280, boxY - 6, W - 280, 150, 12).fill(SOFT);
+    doc.roundedRect(M + 280, boxY - 6, W - 280, 128, 12).fill(SOFT);
     doc.font('R').fontSize(10).fillColor(GREY).text('Trip plan created on', M + 296, boxY + 8);
     doc.font('B').fontSize(14).fillColor(INK).text(fmtDateLong(plan.createdOn), M + 296, boxY + 24, { width: W - 310 });
-    doc.font('R').fontSize(10).fillColor(GREY).text('Planned by', M + 296, boxY + 60);
-    doc.font('B').fontSize(14).fillColor(INK).text('Try1Second AI', M + 296, boxY + 76);
+    doc.font('R').fontSize(10).fillColor(GREY).text('Planned by', M + 296, boxY + 56);
+    doc.font('B').fontSize(14).fillColor(INK).text('Try1Second AI', M + 296, boxY + 72);
     doc.font('R').fontSize(9).fillColor(GREY).text(
       'AI-generated plan. Prices are estimates; confirm on the partner site before you pay.',
-      M + 296, boxY + 104, { width: W - 312, lineGap: 2 },
+      M + 296, boxY + 96, { width: W - 312, lineGap: 1.5 },
     );
-    doc.y = boxY + 175;
+    doc.y = boxY + 132;
 
     // highlights
-    doc.font('B').fontSize(14).fillColor('#1f2937').text('Highlights', M, doc.y);
-    doc.moveDown(0.5);
+    doc.font('B').fontSize(13).fillColor('#1f2937').text('Highlights', M, doc.y);
+    doc.moveDown(0.3);
     const hy = doc.y;
     const hl = [
       [`${plan.stays.length}`, plan.stays.length === 1 ? 'Stay area' : 'Stay areas'],
@@ -155,44 +166,49 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
       [`${plan.days}`, 'Days'],
     ];
     hl.forEach(([n, label], i) => {
-      const x = M + i * 132;
-      doc.roundedRect(x, hy, 120, 74, 4).lineWidth(1).strokeColor(LINE).stroke();
-      doc.font('B').fontSize(24).fillColor(BLUE).text(n, x, hy + 12, { width: 120, align: 'center' });
-      doc.font('B').fontSize(10).fillColor(INK).text(label, x, hy + 48, { width: 120, align: 'center' });
+      const cw = (W - 24) / 3;
+      const x = M + i * (cw + 12);
+      doc.roundedRect(x, hy, cw, 52, 8).lineWidth(1).strokeColor(LINE).stroke();
+      doc.font('B').fontSize(20).fillColor(BLUE).text(n, x, hy + 6, { width: cw, align: 'center', lineBreak: false });
+      doc.font('B').fontSize(9.5).fillColor(INK).text(label, x, hy + 32, { width: cw, align: 'center', lineBreak: false });
     });
-    doc.y = hy + 96;
+    doc.y = hy + 62;
 
     // total
     const ty = doc.y;
-    doc.roundedRect(M, ty, W, 128, 12).fill(SOFT);
-    doc.font('B').fontSize(18).fillColor(INK).text('Estimated Cost', M + 16, ty + 14);
-    doc.font('R').fontSize(9.5).fillColor(GREY).text(
+    doc.roundedRect(M, ty, W, 100, 12).fill(SOFT);
+    doc.font('B').fontSize(14).fillColor(INK).text('Estimated Cost', M + 16, ty + 10);
+    doc.font('R').fontSize(8.5).fillColor(GREY).text(
       'An AI estimate for the whole trip, built from typical prices for this destination. Real prices change with dates and availability, so treat this as a planning budget, not a quotation.',
-      M + 16, ty + 40, { width: W - 32, lineGap: 2 },
+      M + 16, ty + 28, { width: W - 190, lineGap: 1.5 },
     );
-    doc.font('B').fontSize(26).fillColor(BLUE).text(inr(plan.budget.total), M + 16, ty + 84, { continued: true });
-    doc.font('B').fontSize(10).fillColor(GREY).text(`   for ${plan.travellers}`, { continued: false });
-    doc.y = ty + 146;
+    doc.font('B').fontSize(24).fillColor(BLUE).text(inr(plan.budget.total), M + W - 176, ty + 26, { width: 160, align: 'right', lineBreak: false });
+    doc.font('B').fontSize(9.5).fillColor(GREY).text(`for ${plan.travellers}`, M + W - 176, ty + 58, { width: 160, align: 'right', lineBreak: false });
+    doc.y = ty + 108;
     // The three numbers the owner asked to see on the quotation itself (owner 2 Dec): cheapest live hotel
     // night, cheapest live flight, cheapest live cab - or an honest dash when nothing came back.
     if (plan.quotes) {
-      room(86);
-      const qy = doc.y + 10;
+      const qy = doc.y + 14;
       const cards: Array<[string, string, string]> = [
-        ['Hotel', plan.quotes.hotels.length ? `${inr(plan.quotes.hotels[0].price)}` : '-', plan.quotes.hotels.length ? `per night, ${plan.quotes.hotels[0].seller}` : 'no live price now'],
-        ['Flight', plan.quotes.flights.length ? `${inr(plan.quotes.flights[0].price)}` : '-', plan.quotes.flights.length ? `per person, ${plan.quotes.flights[0].seller}` : 'no live price now'],
-        ['Cab', plan.quotes.cabs.length ? `${inr(plan.quotes.cabs[0].price)}` : '-', plan.quotes.cabs.length ? `cheapest, ${plan.quotes.cabs[0].seller}` : 'no live price now'],
+        ['Hotel', plan.quotes.hotels.length ? `${inr(plan.quotes.hotels[0].price)}` : 'Not live', plan.quotes.hotels.length ? `per night, ${plan.quotes.hotels[0].seller}` : 'no live price now'],
+        ['Flight', plan.quotes.flights.length ? `${inr(plan.quotes.flights[0].price)}` : 'Not live', plan.quotes.flights.length ? `per person, ${plan.quotes.flights[0].seller}` : 'no live price now'],
+        (() => {
+          const c = plan.quotes.cabs.find((x) => x.price > 0);
+          if (c) return ['Cab', inr(c.price), `cheapest, ${c.seller}`] as [string, string, string];
+          const any = plan.quotes.cabs[0];
+          return ['Cab', 'In app', any ? `${any.seller}, fare shown at booking` : 'no live price now'] as [string, string, string];
+        })(),
       ];
       cards.forEach(([label, value, sub], i) => {
         const x = M + i * (W / 3);
-        doc.roundedRect(x + 2, qy, W / 3 - 8, 66, 8).fillAndStroke('#ffffff', LINE);
+        doc.roundedRect(x + 2, qy, W / 3 - 8, 62, 8).fillAndStroke('#ffffff', LINE);
         doc.font('B').fontSize(9).fillColor(GREY).text(label.toUpperCase(), x + 12, qy + 10);
         doc.font('B').fontSize(17).fillColor(BLUE).text(value, x + 12, qy + 24, { width: W / 3 - 26 });
         doc.font('R').fontSize(7.5).fillColor(GREY).text(sub, x + 12, qy + 48, { width: W / 3 - 26, lineBreak: false, ellipsis: true });
       });
-      doc.y = qy + 82;
+      doc.y = qy + 70;
     }
-    doc.font('R').fontSize(9).fillColor(GREY).text('Please think twice before printing. Save paper, it is good for the environment.', M, doc.y);
+    doc.font('R').fontSize(8).fillColor(GREY).text('Please think twice before printing. Save paper, it is good for the environment.', M, Math.min(doc.y, PAGE_H - 58), { lineBreak: false });
 
     // ---------------------------------------------------------------- itinerary table
     doc.addPage();
@@ -230,9 +246,9 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     }
 
     // ---------------------------------------------------------------- day wise
-    doc.addPage();
-    doc.font('B').fontSize(18).fillColor(BLUE).text('Day Wise Details', M, M);
-    doc.moveDown(0.4);
+    section(260);
+    sectionTitle('Day Wise Details');
+    doc.moveDown(0.2);
     for (const d of plan.itinerary) {
       room(120);
       doc.moveDown(0.4);
@@ -285,35 +301,38 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     }
 
     // ---------------------------------------------------------------- sights, with their photos
-    if (photos.length) {
-      doc.addPage();
-      doc.font('B').fontSize(20).fillColor(BLUE).text('Sights You Will See', M, M);
-      doc.moveDown(0.2);
+    // The cover already carries photo 1. The rest go in a grid sized to how many we really have, so a plan with
+    // two photos gets two large pictures instead of one small one on an empty page.
+    const gallery = photos.slice(1);
+    if (gallery.length) {
+      const cols = gallery.length === 1 ? 1 : 2;
+      const gap = 14;
+      const cellW = (W - gap * (cols - 1)) / cols;
+      const imgH = cols === 1 ? 210 : 128;
+      const rowsN = Math.ceil(gallery.length / cols);
+      section(70 + rowsN * (imgH + 44));
+      sectionTitle('Sights You Will See');
       doc.font('R').fontSize(9.5).fillColor(GREY)
         .text('Photos of the places named in your itinerary. Each picture is credited to its photographer.', M, doc.y, { width: W });
-      doc.moveDown(0.9);
-      const cols = 2;
-      const gap = 14;
-      const cellW = (W - gap) / cols;
-      const imgH = 104;
+      doc.moveDown(0.8);
       let x = M;
       let y = doc.y;
       let col = 0;
-      for (const ph of photos) {
+      for (const ph of gallery) {
+        if (y + imgH + 44 > PAGE_H - 60 && col === 0) { doc.addPage(); y = M; }
         try {
           doc.save();
-          doc.roundedRect(x, y, cellW, imgH, 8).clip();
+          doc.roundedRect(x, y, cellW, imgH, 10).clip();
           doc.image(ph.bytes, x, y, { cover: [cellW, imgH], align: 'center', valign: 'center' });
           doc.restore();
         } catch { continue; }
-        doc.font('B').fontSize(9).fillColor(INK).text(ph.label.slice(0, 60), x, y + imgH + 5, { width: cellW, lineBreak: false, ellipsis: true });
-        doc.font('R').fontSize(6.8).fillColor(GREY).text(ph.credit.slice(0, 90), x, y + imgH + 18, { width: cellW, lineBreak: false, ellipsis: true });
+        doc.font('B').fontSize(9.5).fillColor(INK).text(ph.label.slice(0, 60), x, y + imgH + 6, { width: cellW, lineBreak: false, ellipsis: true });
+        doc.font('R').fontSize(7).fillColor(GREY).text(ph.credit.slice(0, 90), x, y + imgH + 20, { width: cellW, lineBreak: false, ellipsis: true });
         col += 1;
-        if (col === cols) { col = 0; x = M; y += imgH + 40; }
+        if (col === cols) { col = 0; x = M; y += imgH + 44; }
         else x += cellW + gap;
-        if (y + imgH + 40 > PAGE_H - 70 && col === 0) { doc.addPage(); y = M; }
       }
-      doc.y = y + imgH + 46;
+      doc.y = (col === 0 ? y : y + imgH + 44) + 4;
     }
 
     // ---------------------------------------------------------------- live prices
@@ -321,15 +340,15 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     // read from the same metasearch the site runs, for THIS destination, with the seller and the read time.
     const q = plan.quotes;
     if (q) {
-      doc.addPage();
-      doc.font('B').fontSize(18).fillColor(BLUE).text('Live Prices Right Now', M, M);
+      section(300);
+      sectionTitle('Live Prices Right Now');
       doc.font('R').fontSize(9.5).fillColor(GREY).text(
         `Real prices for ${q.city}, read ${readAtLabel(q.readAt)} IST from the sellers below. Fares and room rates move through the day, so confirm on the seller's page before you pay.`,
         M, doc.y + 2, { width: W, lineGap: 2 },
       );
       doc.moveDown(0.8);
       const group = (label: string, rows: LiveQuote[], status: string, per: string) => {
-        room(120);
+        room(rows.length ? 110 : 50);
         doc.moveDown(0.5);
         doc.font('B').fontSize(13).fillColor(INK).text(label, M, doc.y);
         doc.moveDown(0.25);
@@ -352,7 +371,7 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
           doc.font('B').fontSize(9).fillColor(BLUE).text(r.seller, M + 8, y + 6, { width: 90 });
           doc.font('B').fontSize(9.5).fillColor(INK).text(r.title, M + 100, y + 6, { width: W - 250, lineBreak: false, ellipsis: true });
           if (r.detail) doc.font('R').fontSize(8).fillColor(GREY).text(r.detail, M + 100, y + 19, { width: W - 250, lineBreak: false, ellipsis: true });
-          doc.font('B').fontSize(11).fillColor(INK).text(inr(r.price), M + W - 142, y + 8, { width: 134, align: 'right' });
+          doc.font('B').fontSize(r.price > 0 ? 11 : 9.5).fillColor(r.price > 0 ? INK : GREY).text(r.price > 0 ? inr(r.price) : 'Fare in app', M + W - 142, y + 8, { width: 134, align: 'right' });
           doc.y = y + rowH + 2;
         }
         doc.moveDown(0.5);
@@ -369,8 +388,8 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     }
 
     // ---------------------------------------------------------------- budget
-    doc.addPage();
-    doc.font('B').fontSize(18).fillColor(BLUE).text('Estimated Budget', M, M);
+    section(230);
+    sectionTitle('Estimated Budget');
     doc.font('R').fontSize(9.5).fillColor(GREY).text(
       `For ${plan.travellers}. Estimates only, in Indian rupees, taxes included where typical.`, M, doc.y + 2, { width: W },
     );
@@ -402,9 +421,9 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     doc.font('R').fontSize(9.5).fillColor(GREY).text(plan.budget.note, M, doc.y, { width: W, lineGap: 2 });
 
     // ---------------------------------------------------------------- good to know
-    doc.addPage();
-    doc.font('B').fontSize(18).fillColor(BLUE).text('Good To Know', M, M);
-    doc.moveDown(0.6);
+    section(330);
+    sectionTitle('Good To Know');
+    doc.moveDown(0.3);
     const block = (title: string, lines: string[]) => {
       if (!lines.length) return;
       room(40 + lines.length * 16);
