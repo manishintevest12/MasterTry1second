@@ -31,6 +31,8 @@ export const settings = {
   redisRestUrl: process.env.UPSTASH_REDIS_REST_URL || '',
   redisRestToken: process.env.UPSTASH_REDIS_REST_TOKEN || '',
 
+  // OWNER 3 Dec: no hosted model is called anywhere any more (own engine in lens/ownBrain.ts). The key is kept only
+  // so an old deployment does not crash on a missing setting; nothing reads it.
   geminiApiKey: process.env.GEMINI_API_KEY || '',
 
   /** First-admin bootstrap: any account registered with this email gets the admin role. */
@@ -40,7 +42,8 @@ export const settings = {
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
-  aiAssistEnabled: process.env.AI_ASSIST !== 'false' && Boolean(process.env.GEMINI_API_KEY),
+  // OWNER 3 Dec: the assist is our own local engine now, so it needs no key and is on unless AI_ASSIST=false.
+  aiAssistEnabled: process.env.AI_ASSIST !== 'false',
 
   searchApi: {
     apiKey: process.env.SEARCHAPI_API_KEY || '',

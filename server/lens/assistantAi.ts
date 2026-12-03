@@ -8,17 +8,15 @@
  *  - The deterministic interpreter (assistantIntent.ts) stays FIRST and stays authoritative. It is fast,
  *    free, and it is right for every phrasing the owner has already taught it.
  *  - This module is only consulted when that interpreter could NOT place the question (understood=false or
- *    no vertical). It then asks Gemini with MASTER_SYSTEM_PROMPT at temperature 0.1 for parameters only.
+ *    no vertical). It then asks OUR OWN reader (lens/ownBrain.ts) for parameters only — no hosted model.
  *  - Whatever comes back is validated against the engine's own allowlists and shapes. A field that fails
  *    validation is dropped, never "fixed up": no price, stock, seller or URL can enter from here, and the
  *    real search still runs through the same pipeline as /api/search.
- *  - Any failure (no key, outage, bad JSON) returns null and the caller keeps the deterministic answer, so
- *    the assistant never breaks because of the model.
+ *  - Nothing external can fail here: the reader is pure and synchronous, so the assistant cannot degrade
+ *    because a provider is down or a key is missing.
  */
-import { settings } from '../common/settings';
 import type { AssistantIntent, AssistantVertical } from './assistantIntent';
-import { normalizeAssistantQuestion } from './questionNormalizer';
-import { MASTER_JSON_CONTRACT, MASTER_MODEL, MASTER_SYSTEM_PROMPT, MASTER_TEMPERATURE } from '../ai/masterPrompt';
+import { readQuestion } from './ownBrain';
 
 /** The verticals the assistant can route to, exactly as assistantIntent defines them. */
 const ROUTABLE: AssistantVertical[] = [
@@ -65,42 +63,18 @@ export function validateAiIntent(raw: any): AiIntent | null {
  */
 export async function aiRouteQuestion(text: string): Promise<AiIntent | null> {
   const question = String(text || '').trim().slice(0, 300);
-  if (!question || !settings.aiAssistEnabled || !settings.geminiApiKey) return null;
-  try {
-    const { GoogleGenAI } = await import('@google/genai');
-    const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
-    const res = await ai.models.generateContent({
-      model: MASTER_MODEL,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text:
-                `Question (typos and Hinglish included, keep every stated quantity, size, city, date and count):\n` +
-                `"""${question}"""\n\n${MASTER_JSON_CONTRACT}`,
-            },
-          ],
-        },
-      ],
-      config: {
-        systemInstruction: MASTER_SYSTEM_PROMPT,
-        temperature: MASTER_TEMPERATURE,
-        responseMimeType: 'application/json',
-        maxOutputTokens: 400,
-      },
-    });
-    const out = String((res as any).text || '');
-    const json = JSON.parse(out.replace(/```json|```/g, '').trim());
-    const valid = validateAiIntent(json);
-    if (!valid) return null;
-    // Transparency: the assistant already tells the user which words it repaired.
-    const normalized = normalizeAssistantQuestion(question);
-    if (normalized.repaired?.length) valid.repaired = normalized.repaired.slice(0, 6);
-    return valid;
-  } catch {
-    return null; // AI is an assist, never a dependency
-  }
+  if (!question) return null;
+  // OWNER 3 Dec: this is our own engine now (server/lens/ownBrain.ts). No hosted model, no API key, no network — the
+  // same read every time, in ~1-10 ms, and it can never fail because a provider is down.
+  const brain = readQuestion(question);
+  if (!brain.vertical) return null; // the words justified no shelf: keep the deterministic answer, never guess
+  const out: AiIntent = { vertical: brain.vertical, query: brain.query || question };
+  if (brain.city) out.city = brain.city;
+  if (brain.date) out.date = brain.date;
+  if (brain.budget) out.budget = brain.budget;
+  if (brain.quantity) out.quantity = { value: brain.quantity.base, unit: brain.quantity.unit };
+  if (brain.repaired?.length) out.repaired = brain.repaired;
+  return out;
 }
 
 /**

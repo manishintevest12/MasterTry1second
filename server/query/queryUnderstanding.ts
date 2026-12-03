@@ -1,14 +1,13 @@
 /**
  * QueryUnderstanding (Section 6): vertical detection, entity/intent extraction,
  * location/date/party/configuration extraction. Rule-based core — runs with zero
- * external dependencies. Gemini MAY assist when configured; AI output is used only
+ * external dependencies. Our own reader (lens/ownBrain.ts) assists, keyless; its output is used only
  * for classification/extraction, never to invent prices or source responses
  * (Section 10), and every AI candidate must pass deterministic validation.
  */
 import type { ParsedQuery, VerticalId } from '../types';
 import { ALL_VERTICALS } from '../types';
 import { settings } from '../common/settings';
-import { MASTER_JSON_CONTRACT, MASTER_MODEL, MASTER_SYSTEM_PROMPT, MASTER_TEMPERATURE } from '../ai/masterPrompt';
 
 const VERTICAL_KEYWORDS: Record<VerticalId, string[]> = {
   food: ['pizza', 'biryani', 'order food', 'swiggy', 'zomato', 'restaurant', 'dosa', 'burger', 'meal', 'thali', 'combo', 'sandwich', 'pasta'],
@@ -177,45 +176,18 @@ export function understandQuery(rawQuery: string, provided?: Partial<ParsedQuery
 }
 
 /**
- * Optional AI assist (Section 10): Gemini refines classification/attribute extraction when
- * configured. Output is advisory only — it must pass deterministic validation, and any
- * AI-suggested price/stock/source field is discarded (never trusted, never stored).
+ * Optional assist (Section 10): our own reader (lens/ownBrain.ts) fills classification/location/date gaps the
+ * deterministic parser could not. Output is advisory only — a value the parser already produced is never overwritten,
+ * and nothing price/stock/seller shaped can enter (there is no model to suggest one).
  */
 export async function aiAssistedUnderstanding(query: ParsedQuery): Promise<ParsedQuery> {
-  if (!settings.aiAssistEnabled || !settings.geminiApiKey) return query;
+  // OWNER 3 Dec: the reader is our own engine (lens/ownBrain.ts) — same contract as before (advisory parameters only,
+  // never a price/seller/URL), but local, keyless and ~1-10 ms instead of a network round-trip to a hosted model.
   try {
-    const { GoogleGenAI } = await import('@google/genai');
-    const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
-    // OWNER 18 Nov: this call runs on the master system prompt (server/ai/masterPrompt.ts) at
-    // temperature 0.1 with a strict JSON contract, so a typo or a Hinglish phrasing is understood the same
-    // way every time. The prompt is the system instruction; the question itself is the user turn.
-    const res = await ai.models.generateContent({
-      model: MASTER_MODEL,
-      contents: [{ role: 'user', parts: [{ text: `Query: ${String(query.rawQuery).slice(0, 300)}\n\n${MASTER_JSON_CONTRACT}` }] }],
-      config: {
-        systemInstruction: MASTER_SYSTEM_PROMPT,
-        temperature: MASTER_TEMPERATURE,
-        responseMimeType: 'application/json',
-        maxOutputTokens: 400,
-      },
-    });
-    const text = res.text || '';
-    const json = JSON.parse(text.replace(/```json|```/g, '').trim());
-    const refined: ParsedQuery = { ...query };
-    if (json.vertical && ALL_VERTICALS.includes(json.vertical)) refined.vertical = json.vertical;
-    if (json.entity) refined.entityName = String(json.entity).slice(0, 160);
-    if (json.city && !query.location.city) refined.location = { ...query.location, city: String(json.city) };
-    if (json.pincode && /^\d{6}$/.test(String(json.pincode))) refined.location = { ...query.location, pincode: String(json.pincode) };
-    if (json.dates?.depart && /^\d{4}-\d{2}-\d{2}$/.test(json.dates.depart)) refined.travelDates = { ...query.travelDates, depart: json.dates.depart };
-    if (json.attributes && typeof json.attributes === 'object') {
-      refined.configuration = { ...(query.configuration || {}) };
-      for (const [k, v] of Object.entries(json.attributes)) {
-        if (typeof v === 'string' && !/price|stock|availab/i.test(k)) refined.configuration![k.toLowerCase()] = v.slice(0, 60);
-      }
-    }
-    return refined;
+    const { refineParsedQuery } = await import('../lens/ownBrain');
+    return refineParsedQuery(query);
   } catch {
-    // AI unavailable → deterministic core result stands (never a failure for search)
+    // The deterministic core result stands (never a failure for search)
     return query;
   }
 }
