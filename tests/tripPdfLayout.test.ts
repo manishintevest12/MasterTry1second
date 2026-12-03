@@ -67,3 +67,30 @@ test('trip pdf: every page carries the tinted canvas, not a white background', a
   const fullPageRects = (content.match(/0 0 595\.2\d* 841\.8\d* re/g) || []).length;
   assert.ok(fullPageRects >= pages, `a full-page canvas rect expected on every page (${fullPageRects} for ${pages})`);
 });
+
+// OWNER 3 Dec: "logo red and black mai hai tho hume text v red and black mai chaiye blue mai nahi".
+// The palette is read from the logo (#cc2341 red, #020205 ink). A blue reappearing anywhere in the document is
+// the regression this guards: it would be off-brand on every page.
+test('trip pdf: the document is brand red and black, with no blue left anywhere', async () => {
+  const pdf = await renderTripPdf(plan, []);
+  const raw = pdf.toString('latin1');
+  const objects = raw.split(/\bendobj\b/);
+  let content = '';
+  for (const obj of objects) {
+    if (!/stream/.test(obj)) continue;
+    const at = obj.indexOf('stream');
+    const end = obj.lastIndexOf('endstream');
+    if (end <= at) continue;
+    const body = obj.slice(at + 6, end).replace(/^\r?\n/, '');
+    try {
+      const out = zlib.inflateSync(Buffer.from(body, 'latin1')).toString('latin1');
+      if (/\b(re|Tj|TJ|rg|RG)\b/.test(out)) content += out;
+    } catch { /* image or font */ }
+  }
+  assert.ok(content.length > 1000, 'page content streams not found');
+  // #cc2341 = 0.8 0.137 0.255 and #020205 = 0.0078 0.0078 0.0196; pdfkit prints them with full precision.
+  assert.ok(/0\.8\s+0\.137\d*\s+0\.2549\d*/.test(content), 'brand red #cc2341 is used');
+  // A blue page accent would show up as a blue-dominant colour operator (high B, low R).
+  const blueish = content.match(/(0\.0\d+|0\.1\d+|0\.2\d+|0\.3\d+)\s+(0\.4\d+|0\.5\d+|0\.6\d+|0\.7\d+)\s+1(\s|$)/g) || [];
+  assert.equal(blueish.length, 0, `no blue fill may remain: ${blueish.slice(0, 3).join(' | ')}`);
+});
