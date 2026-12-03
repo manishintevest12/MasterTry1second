@@ -117,8 +117,14 @@ export function allocateNights(stops: Stop[], totalNights: number): Stop[] {
  * top up from the next area when the day is still thin. A day that carries a transfer or an arrival only takes
  * light, short stops - an 8-hour island tour cannot sit behind a 5-hour inter-city drive.
  */
-function pickDay(remaining: Attraction[], maxHours: number, lightOnly: boolean): Attraction[] {
+function pickDay(remaining: Attraction[], maxHours: number, lightOnly: boolean, preferDaytrip = false): Attraction[] {
   if (!remaining.length) return [];
+  // A short stop has one full day, and that day is usually the reason the place is on the route: take the
+  // day trip (Phi Phi from Phuket, Dudhsagar from Goa) instead of a museum plus a walk.
+  if (preferDaytrip) {
+    const trip = remaining.find((a) => a.kind === 'daytrip' && a.hours <= Math.max(maxHours, 10));
+    if (trip) return [trip];
+  }
   const fits = (a: Attraction) => a.hours <= maxHours && (!lightOnly || (a.hours <= 2.5 && !['daytrip'].includes(a.kind)));
   const candidates = remaining.filter(fits);
   if (!candidates.length) return [];
@@ -187,7 +193,9 @@ export function buildItinerary(input: EngineInput): EnginePlan {
 
       // arrival and transfer days stay light; full days take a proper block
       const budgetHours = isArrival ? 3 : 7;
-      const picked = pickDay(pool, budgetHours, isArrival);
+      // Is this the only full day this stop gets? Then the headline day trip wins.
+      const fullDaysLeft = stop.nights - i - (isArrival ? 0 : 0);
+      const picked = pickDay(pool, budgetHours, isArrival, !isArrival && fullDaysLeft <= 1);
       pool = pool.filter((a) => !picked.includes(a));
       for (const a of picked) {
         acts.push({ name: a.name, duration: hrs(a.hours), detail: `${a.note} ${KIND_DETAIL[a.kind] || ''}`.trim() });

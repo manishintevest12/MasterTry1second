@@ -56330,8 +56330,12 @@ function allocateNights(stops, totalNights) {
   });
   return out.filter((s) => s.nights > 0);
 }
-function pickDay(remaining, maxHours, lightOnly) {
+function pickDay(remaining, maxHours, lightOnly, preferDaytrip = false) {
   if (!remaining.length) return [];
+  if (preferDaytrip) {
+    const trip = remaining.find((a) => a.kind === "daytrip" && a.hours <= Math.max(maxHours, 10));
+    if (trip) return [trip];
+  }
   const fits = (a) => a.hours <= maxHours && (!lightOnly || a.hours <= 2.5 && !["daytrip"].includes(a.kind));
   const candidates = remaining.filter(fits);
   if (!candidates.length) return [];
@@ -56394,7 +56398,8 @@ function buildItinerary(input) {
         });
       }
       const budgetHours = isArrival ? 3 : 7;
-      const picked = pickDay(pool2, budgetHours, isArrival);
+      const fullDaysLeft = stop.nights - i - (isArrival ? 0 : 0);
+      const picked = pickDay(pool2, budgetHours, isArrival, !isArrival && fullDaysLeft <= 1);
       pool2 = pool2.filter((a) => !picked.includes(a));
       for (const a of picked) {
         acts.push({ name: a.name, duration: hrs(a.hours), detail: `${a.note} ${KIND_DETAIL[a.kind] || ""}`.trim() });
