@@ -1644,11 +1644,21 @@ class Try1SecondApi {
 
   /// Plan My Trip (owner 2 Dec): start a background job and poll it. Plain POST/GET, uncached, because a job
   /// status changes every few seconds and the offline cache must never replay an old "building".
-  Future<Map<String, dynamic>> startTripPlan(String destination, int days, {List<Map<String, dynamic>>? places}) =>
+  Future<Map<String, dynamic>> startTripPlan(
+    String destination,
+    int days, {
+    List<Map<String, dynamic>>? places,
+    int? travellers,
+    String? origin,
+    String? startDate,
+  }) =>
       _post('/api/trip/plan', {
         'destination': destination,
         'days': days,
         if (places != null && places.isNotEmpty) 'places': places,
+        if (travellers != null && travellers > 0) 'travellers': travellers,
+        if (origin != null && origin.isNotEmpty) 'origin': origin,
+        if (startDate != null && startDate.isNotEmpty) 'startDate': startDate,
       });
 
   Future<Map<String, dynamic>> tripPlanStatus(String jobId) =>

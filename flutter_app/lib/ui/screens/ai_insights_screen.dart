@@ -42,6 +42,11 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   final List<TextEditingController> _tripPlaceNames = [TextEditingController()];
   final List<TextEditingController> _tripPlaceNights = [TextEditingController()];
   final _tripDays = TextEditingController();
+  // OWNER 3 Dec: the website's optional refinements (people, departure city) plus a real start
+  // date, so the PDF's day headings and the flight/hotel prices land on the travel dates.
+  final _tripPeople = TextEditingController();
+  final _tripFrom = TextEditingController();
+  DateTime? _tripStartDate;
   bool _tripStarting = false;
   String? _tripError;
   String? _tripNotice;
@@ -70,6 +75,11 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   void dispose() {
     _tripTimer?.cancel();
     _url.dispose();
+    _tripDays.dispose();
+    _tripPeople.dispose();
+    _tripFrom.dispose();
+    for (final c in _tripPlaceNames) { c.dispose(); }
+    for (final c in _tripPlaceNights) { c.dispose(); }
     super.dispose();
   }
 
@@ -215,6 +225,26 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   // at once with the honest "up to 5 minutes" promise, the PDF is built in the background, and the download
   // button plus a notification appear when it is ready.
   // ---------------------------------------------------------------------------------------------------
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  String _isoDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  String _prettyDate(DateTime d) => '${d.day.toString().padLeft(2, '0')} ${_months[d.month - 1]} ${d.year}';
+
+  Future<void> _pickTripDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _tripStartDate ?? today.add(const Duration(days: 1)),
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)),
+      helpText: 'Trip start date',
+    );
+    if (picked != null && mounted) setState(() => _tripStartDate = picked);
+  }
+
   Future<void> _startTripPlan() async {
     if (_tripStarting) return;
     final places = <Map<String, dynamic>>[];
@@ -244,7 +274,14 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
     }
     setState(() => _tripStarting = true);
     try {
-      final res = await _state.api.startTripPlan(destination, days, places: places);
+      final res = await _state.api.startTripPlan(
+        destination,
+        days,
+        places: places,
+        travellers: int.tryParse(_tripPeople.text.trim()),
+        origin: _tripFrom.text.trim(),
+        startDate: _tripStartDate == null ? null : _isoDate(_tripStartDate!),
+      );
       if (res['success'] != true || res['jobId'] == null) {
         throw Exception((res['error'] ?? 'Could not start your trip plan.').toString());
       }
@@ -341,17 +378,17 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [T1SColors.slate950, Color(0xFF0B1B3F)]),
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [T1SColors.slate950, Color(0xFF3B0A16)]),
         border: Border.all(color: T1SColors.slate800),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(color: const Color(0x332563EB), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0x4D60A5FA))),
+          decoration: BoxDecoration(color: const Color(0x33E11D48), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0x4DF43F5E))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.psychology_rounded, size: 14, color: Color(0xFF22D3EE)),
+            const Icon(Icons.psychology_rounded, size: 14, color: Color(0xFFFB7185)),
             const SizedBox(width: 6),
-            Flexible(child: Text('TRY1SECOND AI TRIP PLANNER', style: tx(context, 8.5, w: FontWeight.w900, color: const Color(0xFF93C5FD)), maxLines: 2)),
+            Flexible(child: Text('TRY1SECOND AI TRIP PLANNER', style: tx(context, 8.5, w: FontWeight.w900, color: const Color(0xFFFDA4AF)), maxLines: 2)),
             const SizedBox(width: 6),
             Container(width: 6, height: 6, decoration: const BoxDecoration(color: T1SColors.emerald400, shape: BoxShape.circle)),
           ]),
@@ -359,7 +396,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
         const SizedBox(height: 14),
         Text('Plan My Trip with', style: tx(context, 25, w: FontWeight.w900, color: Colors.white, h: 1.15)),
         ShaderMask(
-          shaderCallback: (b) => const LinearGradient(colors: [Color(0xFF22D3EE), Color(0xFF60A5FA), Color(0xFFA5B4FC)]).createShader(b),
+          shaderCallback: (b) => const LinearGradient(colors: [Color(0xFFFB7185), Color(0xFFF87171), Color(0xFFFDBA74)]).createShader(b),
           child: Text('Try1Second AI', style: tx(context, 25, w: FontWeight.w900, color: Colors.white, h: 1.15)),
         ),
         const SizedBox(height: 10),
@@ -381,7 +418,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
                   child: Row(children: [
-                    const Icon(Icons.place_rounded, size: 16, color: Color(0xFF22D3EE)),
+                    const Icon(Icons.place_rounded, size: 16, color: Color(0xFFFB7185)),
                     const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
@@ -434,7 +471,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
                 }),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  child: Text('+ Add another place', style: tx(context, 11, w: FontWeight.w800, color: const Color(0xFF67E8F9))),
+                  child: Text('+ Add another place', style: tx(context, 11, w: FontWeight.w800, color: const Color(0xFFFDA4AF))),
                 ),
               ),
             ),
@@ -443,7 +480,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
               child: Row(children: [
-                const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF22D3EE)),
+                const Icon(Icons.schedule_rounded, size: 16, color: Color(0xFFFB7185)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
@@ -462,12 +499,92 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
               ]),
             ),
             const SizedBox(height: 6),
+            // Start date (optional): the server uses it for the day headings and the live
+            // flight/hotel lookups instead of its +30-day default.
+            GestureDetector(
+              onTap: _pickTripDate,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+                decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
+                child: Row(children: [
+                  const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFFFB7185)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _tripStartDate == null ? 'Trip start date (optional)' : _prettyDate(_tripStartDate!),
+                      style: tx(context, 12, color: _tripStartDate == null ? T1SColors.slate400 : Colors.white),
+                    ),
+                  ),
+                  if (_tripStartDate != null)
+                    GestureDetector(
+                      onTap: () => setState(() => _tripStartDate = null),
+                      child: const Icon(Icons.close_rounded, size: 15, color: T1SColors.slate400),
+                    ),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 6),
+            // Optional refinements, same as the website: both blank keeps the old behaviour.
+            Row(children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
+                  child: Row(children: [
+                    const Icon(Icons.people_alt_rounded, size: 16, color: Color(0xFFFB7185)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _tripPeople,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        style: tx(context, 12, color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'People',
+                          hintStyle: tx(context, 11, color: T1SColors.slate400),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                          border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
+                  child: Row(children: [
+                    const Icon(Icons.flight_takeoff_rounded, size: 16, color: Color(0xFFFB7185)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _tripFrom,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _startTripPlan(),
+                        style: tx(context, 12, color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'Flying from',
+                          hintStyle: tx(context, 11, color: T1SColors.slate400),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                          border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 6),
             GestureDetector(
               onTap: _tripStarting ? null : _startTripPlan,
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 13),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: const LinearGradient(colors: [Color(0xFF0891B2), Color(0xFF2563EB)])),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: const LinearGradient(colors: [Color(0xFFE11D48), Color(0xFFB91C1C)])),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   if (_tripStarting)
                     const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))

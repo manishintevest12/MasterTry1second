@@ -128,6 +128,7 @@ export const AiInsightsView: React.FC = () => {
   // they make the budget, the flight row and the PDF's "for N Adults" exact instead of assumed.
   const [tripPeople, setTripPeople] = useState<string>('');
   const [tripFrom, setTripFrom] = useState<string>('');
+  const [tripDate, setTripDate] = useState<string>('');
   const [isPlanningTrip, setIsPlanningTrip] = useState<boolean>(false);
   const [tripError, setTripError] = useState<string>('');
   const [tripNotice, setTripNotice] = useState<string>('');
@@ -219,6 +220,7 @@ export const AiInsightsView: React.FC = () => {
           destination, days, places,
           travellers: Number(tripPeople) > 0 ? Number(tripPeople) : undefined,
           origin: tripFrom.trim() || undefined,
+          startDate: /^\d{4}-\d{2}-\d{2}$/.test(tripDate) ? tripDate : undefined,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -649,18 +651,18 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
             backgroundImage: `url('https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1600&auto=format&fit=crop&q=80')`,
           }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-blue-950/50 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-rose-950/50 pointer-events-none" />
 
         <div className="relative z-10 max-w-4xl space-y-5">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-bold border border-blue-400/30">
-            <Brain className="w-4 h-4 text-cyan-400" />
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold border border-rose-400/30">
+            <Brain className="w-4 h-4 text-rose-400" />
             <span className="tracking-wide">TRY1SECOND AI TRIP PLANNER</span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
             Plan My Trip with{' '}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-400 to-indigo-300">
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-red-400 to-orange-300">
               Try1Second AI
             </span>
           </h1>
@@ -675,7 +677,7 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
             <div className="flex-1 min-w-[210px] space-y-1.5">
               {tripPlaces.map((p, i) => (
                 <div key={i} className="flex items-center gap-2 px-2.5 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60">
-                  <MapPin className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <MapPin className="w-4 h-4 text-rose-400 shrink-0" />
                   <input
                     type="text"
                     value={p.name}
@@ -710,13 +712,13 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
               <button
                 type="button"
                 onClick={() => setTripPlaces((prev) => [...prev, { name: '', nights: '' }])}
-                className="text-[11px] font-bold text-cyan-300 hover:text-cyan-200 cursor-pointer"
+                className="text-[11px] font-bold text-rose-300 hover:text-rose-200 cursor-pointer"
               >
                 + Add another place
               </button>
             </div>
             <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-44">
-              <Calendar className="w-4 h-4 text-cyan-400 shrink-0" />
+              <Clock className="w-4 h-4 text-rose-400 shrink-0" />
               <input
                 type="number"
                 min={2}
@@ -729,9 +731,22 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
                 className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
               />
             </div>
+            {/* OWNER 3 Dec: a real start date, so the PDF's day headings and the flight/hotel
+                prices land on the dates the customer is actually travelling. */}
+            <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-44">
+              <Calendar className="w-4 h-4 text-rose-400 shrink-0" />
+              <input
+                type="date"
+                value={tripDate}
+                onChange={(e) => setTripDate(e.target.value)}
+                min={new Date().toISOString().slice(0, 10)}
+                aria-label="Trip start date (optional)"
+                className="w-full min-w-0 bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden [color-scheme:dark]"
+              />
+            </div>
             {/* Optional refinements: both blank keeps the old behaviour, both filled makes the plan exact. */}
             <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-36">
-              <Users className="w-4 h-4 text-cyan-400 shrink-0" />
+              <Users className="w-4 h-4 text-rose-400 shrink-0" />
               <input
                 type="number"
                 min={1}
@@ -745,7 +760,7 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
               />
             </div>
             <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-44">
-              <PlaneTakeoff className="w-4 h-4 text-cyan-400 shrink-0" />
+              <PlaneTakeoff className="w-4 h-4 text-rose-400 shrink-0" />
               <input
                 type="text"
                 value={tripFrom}
@@ -758,7 +773,7 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
             <button
               type="submit"
               disabled={isPlanningTrip}
-              className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-70 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-cyan-500/30 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
+              className="px-6 py-3 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 disabled:opacity-70 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-rose-500/30 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
             >
               {isPlanningTrip ? (
                 <>
