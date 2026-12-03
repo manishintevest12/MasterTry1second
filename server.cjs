@@ -58801,6 +58801,16 @@ __export(tripPlanner_exports, {
   normalizeTripInput: () => normalizeTripInput,
   planTrip: () => planTrip
 });
+function travellersOf(raw) {
+  const direct = str3(raw?.travellers ?? raw?.people ?? raw?.persons ?? raw?.pax, 40);
+  if (!direct) return "2 Adults";
+  const n = Number(direct);
+  if (Number.isFinite(n)) {
+    const adults = Math.min(12, Math.max(1, Math.round(n)));
+    return `${adults} ${adults === 1 ? "Adult" : "Adults"}`;
+  }
+  return direct;
+}
 function addDays2(iso3, n) {
   const d = /* @__PURE__ */ new Date(`${iso3}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -58837,7 +58847,8 @@ function normalizeTripInput(raw) {
     destination: destination || stops[0].name,
     days,
     startDate: str3(raw?.startDate, 10),
-    travellers: str3(raw?.travellers, 40) || "2 Adults",
+    travellers: travellersOf(raw),
+    origin: str3(raw?.origin ?? raw?.from ?? raw?.departureCity, 40),
     stops
   };
 }
@@ -58898,7 +58909,7 @@ async function planTrip(rawInput) {
   plan.budget.total = plan.budget.stay + plan.budget.activities + plan.budget.transport + plan.budget.food;
   try {
     const first = resolveDestination(input.stops[0]?.name || input.destination);
-    const quotes = await fetchLiveQuotes(first.priceCity, start);
+    const quotes = await fetchLiveQuotes(first.priceCity, start, input.origin);
     const grounded = groundPlan(plan, quotes, cheapest2(quotes.hotels));
     const note = first.viaGateway ? `${input.destination} is priced from ${first.priceCity}, its main gateway.` : "";
     return note ? { ...grounded, gatewayNote: note } : grounded;
@@ -58942,6 +58953,9 @@ function fmtDateLong(iso3) {
   const d = /* @__PURE__ */ new Date(`${iso3}T00:00:00Z`);
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
+function quoteCardsTop(contentBottom, noteY, cardH = 62, gap = 10) {
+  return Math.min(contentBottom + 12, noteY - gap - cardH);
+}
 function renderTripPdf(plan, photos = []) {
   return new Promise((resolve, reject) => {
     const doc = new import_pdfkit.default({ size: "A4", margin: M, bufferPages: true, info: {
@@ -58956,8 +58970,47 @@ function renderTripPdf(plan, photos = []) {
     doc.registerFont("R", FONT_REG);
     doc.registerFont("B", FONT_BOLD);
     const hasLogo = import_fs9.default.existsSync(LOGO);
+    const paintPage = () => {
+      doc.save();
+      doc.rect(0, 0, PAGE_W, PAGE_H).fill(CANVAS);
+      const wash = doc.linearGradient(0, 0, 0, 210);
+      wash.stop(0, CANVAS_TOP).stop(0.55, "#fdf3f4").stop(1, CANVAS);
+      doc.rect(0, 0, PAGE_W, 210).fill(wash);
+      const accent = doc.linearGradient(0, 0, PAGE_W, 0);
+      accent.stop(0, BRAND_DEEP).stop(0.5, BRAND).stop(1, "#e8798c");
+      doc.rect(0, 0, PAGE_W, 6).fill(accent);
+      doc.moveTo(M, PAGE_H - 46).lineTo(M + W2, PAGE_H - 46).strokeColor(HAIRLINE).lineWidth(0.8).stroke();
+      doc.restore();
+    };
+    const drawRunningHeader = () => {
+      const y = 26;
+      if (hasLogo) doc.image(LOGO, PAGE_W - M - 84, y - 2, { width: 84 });
+      doc.font("B").fontSize(9).fillColor(INK).text(plan.destination, M, y, { lineBreak: false });
+      const w1 = doc.widthOfString(plan.destination, { font: "B", size: 9 });
+      doc.font("R").fontSize(8.5).fillColor(GREY).text(`  \xB7  ${plan.nights}N/${plan.days}D`, M + w1 + 2, y + 0.5, { lineBreak: false });
+      const w2 = doc.widthOfString(`  \xB7  ${plan.nights}N/${plan.days}D`, { font: "R", size: 8.5 });
+      doc.font("R").fontSize(8.5).fillColor(BRAND).text("  \xB7  live prices", M + w1 + w2 + 2, y + 0.5, { lineBreak: false });
+      doc.moveTo(M, 46).lineTo(M + W2, 46).strokeColor(HAIRLINE).lineWidth(0.8).stroke();
+    };
+    paintPage();
+    doc.on("pageAdded", () => {
+      paintPage();
+      drawRunningHeader();
+      doc.y = 60;
+    });
     const room = (h) => {
       if (doc.y + h > PAGE_H - 60) doc.addPage();
+    };
+    const section = (need) => {
+      if (doc.y + need > PAGE_H - 60) doc.addPage();
+      else doc.moveDown(1.4);
+    };
+    const sectionTitle = (t) => {
+      const y = doc.y;
+      doc.roundedRect(M, y - 4, W2, 34, 8).fill("#fdeef0");
+      doc.rect(M, y - 4, 4, 34).fill(BLUE);
+      doc.font("B").fontSize(18).fillColor("#a81a33").text(t, M + 14, y + 3, { width: W2 - 14 });
+      doc.moveDown(0.3);
     };
     const heading = (t) => {
       room(60);
@@ -58965,62 +59018,70 @@ function renderTripPdf(plan, photos = []) {
       doc.font("B").fontSize(20).fillColor(BLUE).text(t, M, doc.y);
       doc.moveDown(0.3);
     };
-    if (hasLogo) doc.image(LOGO, PAGE_W - M - 150, M - 6, { width: 150 });
-    doc.font("R").fontSize(22).fillColor(INK).text("Your trip to", M, M + 8);
-    doc.font("B").fontSize(46).fillColor("#3b82c4").text(plan.destination, M, doc.y - 2, { width: W2 - 160 });
-    doc.moveDown(0.2);
+    if (hasLogo) doc.image(LOGO, PAGE_W - M - 150, M - 8, { width: 150 });
+    const pillW = 96;
+    doc.roundedRect(M, M - 2, pillW, 17, 8).fill(BRAND);
+    doc.font("B").fontSize(7.5).fillColor("#ffffff").text("AI TRIP PLAN", M, M + 3, { width: pillW, align: "center", lineBreak: false });
+    doc.font("B").fontSize(8.5).fillColor(INK).text("try1second.com", M + pillW + 10, M + 2, { lineBreak: false });
+    doc.font("R").fontSize(8.5).fillColor(GREY).text("  \xB7  live prices compared", M + pillW + 10 + doc.widthOfString("try1second.com", { font: "B", size: 8.5 }) + 2, M + 2, { lineBreak: false });
+    doc.font("R").fontSize(21).fillColor(INK).text("Your trip to", M, M + 40);
+    doc.font("B").fontSize(40).fillColor("#cc2341").text(plan.destination, M, doc.y - 2, { width: W2 - 160 });
+    doc.moveDown(0.1);
     const tagY = doc.y;
-    doc.roundedRect(M, tagY, 62, 22, 6).fill("#e5e7eb");
+    doc.roundedRect(M, tagY, 62, 22, 6).fill("#f0e4e6");
     doc.font("B").fontSize(11).fillColor(INK).text(`${plan.nights}N/${plan.days}D`, M, tagY + 5, { width: 62, align: "center" });
     doc.font("B").fontSize(15).fillColor(INK).text(plan.title, M + 74, tagY + 3);
-    doc.moveDown(1);
-    doc.font("B").fontSize(10).fillColor(GREY).text(plan.stays.map((s) => `${s.nights}N ${s.place}`).join("   \u2022   "), M, doc.y);
     doc.moveDown(0.6);
+    doc.font("B").fontSize(10).fillColor(GREY).text(plan.stays.map((s) => `${s.nights}N ${s.place}`).join("   \u2022   "), M, doc.y);
+    doc.moveDown(0.4);
     doc.moveTo(M, doc.y).lineTo(M + W2, doc.y).strokeColor(LINE).lineWidth(1).stroke();
-    doc.moveDown(0.8);
-    doc.font("R").fontSize(11).fillColor("#374151").text(plan.summary, M, doc.y, { width: W2, lineGap: 3 });
+    doc.moveDown(0.5);
+    doc.font("R").fontSize(10).fillColor("#2b2f36").text(plan.summary, M, doc.y, { width: W2, lineGap: 1.5 });
     if (plan.genericNote) {
-      doc.moveDown(0.6);
-      doc.font("R").fontSize(9).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W2, lineGap: 2 });
+      doc.moveDown(0.3);
+      doc.font("R").fontSize(8.5).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W2, lineGap: 2 });
     }
     if (photos[0]) {
       try {
-        doc.moveDown(0.7);
+        doc.moveDown(0.4);
         const heroY = doc.y;
-        const heroH = 132;
+        const heroH = 86;
+        doc.roundedRect(M - 6, heroY - 6, W2 + 12, heroH + 12, 12).fillAndStroke(CARD, HAIRLINE);
         doc.save();
-        doc.roundedRect(M, heroY, W2, heroH, 10).clip();
+        doc.roundedRect(M, heroY, W2, heroH, 8).clip();
         doc.image(photos[0].bytes, M, heroY, { cover: [W2, heroH], align: "center", valign: "center" });
         doc.restore();
-        doc.font("R").fontSize(7.5).fillColor(GREY).text(`${photos[0].label}  \xB7  ${photos[0].credit}`, M, heroY + heroH + 4, { width: W2 });
-        doc.y = heroY + heroH + 16;
+        doc.font("R").fontSize(7.5).fillColor(GREY).text(`${photos[0].label}  \xB7  ${photos[0].credit}`, M, heroY + heroH + 4, { width: W2, lineBreak: false, ellipsis: true });
+        doc.y = heroY + heroH + 18;
       } catch {
       }
     }
-    doc.moveDown(1.2);
+    doc.moveDown(0.5);
     const boxY = doc.y;
+    doc.roundedRect(M - 12, boxY - 14, W2 + 24, 146, 14).fillAndStroke(CARD, HAIRLINE);
     doc.font("B").fontSize(15).fillColor(INK).text("Contents", M, boxY);
     const items = ["Your Itinerary", "Day Wise Details", "Estimated Budget", "Good To Know"];
     items.forEach((t, i) => {
-      const y = boxY + 30 + i * 36;
+      const y = boxY + 26 + i * 27;
       doc.circle(M + 12, y + 8, 12).fill(SOFT);
       doc.font("B").fontSize(11).fillColor(BLUE).text(String(i + 1), M, y + 3, { width: 24, align: "center" });
       doc.font("B").fontSize(11).fillColor(BLUE).text(t, M + 34, y + 3);
     });
-    doc.roundedRect(M + 280, boxY - 6, W2 - 280, 150, 12).fill(SOFT);
+    doc.roundedRect(M + 280, boxY - 6, W2 - 280, 128, 12).fill(SOFT);
+    doc.roundedRect(M + 280, boxY - 6, W2 - 280, 128, 12).strokeColor("#f0c9cf").lineWidth(0.8).stroke();
     doc.font("R").fontSize(10).fillColor(GREY).text("Trip plan created on", M + 296, boxY + 8);
     doc.font("B").fontSize(14).fillColor(INK).text(fmtDateLong(plan.createdOn), M + 296, boxY + 24, { width: W2 - 310 });
-    doc.font("R").fontSize(10).fillColor(GREY).text("Planned by", M + 296, boxY + 60);
-    doc.font("B").fontSize(14).fillColor(INK).text("Try1Second AI", M + 296, boxY + 76);
+    doc.font("R").fontSize(10).fillColor(GREY).text("Planned by", M + 296, boxY + 56);
+    doc.font("B").fontSize(14).fillColor(INK).text("Try1Second AI", M + 296, boxY + 72);
     doc.font("R").fontSize(9).fillColor(GREY).text(
       "AI-generated plan. Prices are estimates; confirm on the partner site before you pay.",
       M + 296,
-      boxY + 104,
-      { width: W2 - 312, lineGap: 2 }
+      boxY + 96,
+      { width: W2 - 312, lineGap: 1.5 }
     );
-    doc.y = boxY + 175;
-    doc.font("B").fontSize(14).fillColor("#1f2937").text("Highlights", M, doc.y);
-    doc.moveDown(0.5);
+    doc.y = boxY + 142;
+    doc.font("B").fontSize(13).fillColor("#020205").text("Highlights", M, doc.y);
+    doc.moveDown(0.3);
     const hy = doc.y;
     const hl = [
       [`${plan.stays.length}`, plan.stays.length === 1 ? "Stay area" : "Stay areas"],
@@ -59028,50 +59089,60 @@ function renderTripPdf(plan, photos = []) {
       [`${plan.days}`, "Days"]
     ];
     hl.forEach(([n, label], i) => {
-      const x = M + i * 132;
-      doc.roundedRect(x, hy, 120, 74, 4).lineWidth(1).strokeColor(LINE).stroke();
-      doc.font("B").fontSize(24).fillColor(BLUE).text(n, x, hy + 12, { width: 120, align: "center" });
-      doc.font("B").fontSize(10).fillColor(INK).text(label, x, hy + 48, { width: 120, align: "center" });
+      const cw = (W2 - 24) / 3;
+      const x = M + i * (cw + 12);
+      doc.roundedRect(x, hy, cw, 48, 8).fillAndStroke(CARD, HAIRLINE);
+      doc.font("B").fontSize(20).fillColor(BLUE).text(n, x, hy + 4, { width: cw, align: "center", lineBreak: false });
+      doc.font("B").fontSize(9.5).fillColor(INK).text(label, x, hy + 28, { width: cw, align: "center", lineBreak: false });
     });
-    doc.y = hy + 96;
+    doc.y = hy + 56;
     const ty = doc.y;
-    doc.roundedRect(M, ty, W2, 128, 12).fill(SOFT);
-    doc.font("B").fontSize(18).fillColor(INK).text("Estimated Cost", M + 16, ty + 14);
-    doc.font("R").fontSize(9.5).fillColor(GREY).text(
+    doc.roundedRect(M, ty, W2, 94, 12).fillAndStroke(CARD, "#f0c9cf");
+    doc.rect(M, ty, 4, 94).fill(BLUE);
+    doc.font("B").fontSize(14).fillColor(INK).text("Estimated Cost", M + 16, ty + 10);
+    doc.font("R").fontSize(8.5).fillColor(GREY).text(
       "An AI estimate for the whole trip, built from typical prices for this destination. Real prices change with dates and availability, so treat this as a planning budget, not a quotation.",
       M + 16,
-      ty + 40,
-      { width: W2 - 32, lineGap: 2 }
+      ty + 28,
+      { width: W2 - 190, lineGap: 1.5 }
     );
-    doc.font("B").fontSize(26).fillColor(BLUE).text(inr3(plan.budget.total), M + 16, ty + 84, { continued: true });
-    doc.font("B").fontSize(10).fillColor(GREY).text(`   for ${plan.travellers}`, { continued: false });
-    doc.y = ty + 146;
+    doc.font("B").fontSize(24).fillColor(BLUE).text(inr3(plan.budget.total), M + W2 - 176, ty + 26, { width: 160, align: "right", lineBreak: false });
+    doc.font("B").fontSize(9.5).fillColor(GREY).text(`for ${plan.travellers}`, M + W2 - 176, ty + 56, { width: 160, align: "right", lineBreak: false });
+    doc.y = ty + 102;
+    const NOTE_Y = PAGE_H - 58;
     if (plan.quotes) {
-      room(86);
-      const qy = doc.y + 10;
+      const qy = quoteCardsTop(doc.y, NOTE_Y);
       const cards = [
-        ["Hotel", plan.quotes.hotels.length ? `${inr3(plan.quotes.hotels[0].price)}` : "-", plan.quotes.hotels.length ? `per night, ${plan.quotes.hotels[0].seller}` : "no live price now"],
-        ["Flight", plan.quotes.flights.length ? `${inr3(plan.quotes.flights[0].price)}` : "-", plan.quotes.flights.length ? `per person, ${plan.quotes.flights[0].seller}` : "no live price now"],
-        ["Cab", plan.quotes.cabs.length ? `${inr3(plan.quotes.cabs[0].price)}` : "-", plan.quotes.cabs.length ? `cheapest, ${plan.quotes.cabs[0].seller}` : "no live price now"]
+        ["Hotel", plan.quotes.hotels.length ? `${inr3(plan.quotes.hotels[0].price)}` : "Not live", plan.quotes.hotels.length ? `per night, ${plan.quotes.hotels[0].seller}` : "no live price now"],
+        ["Flight", plan.quotes.flights.length ? `${inr3(plan.quotes.flights[0].price)}` : "Not live", plan.quotes.flights.length ? `per person, ${plan.quotes.flights[0].seller}` : "no live price now"],
+        (() => {
+          const c = plan.quotes.cabs.find((x) => x.price > 0);
+          if (c) return ["Cab", inr3(c.price), `cheapest, ${c.seller}`];
+          const any = plan.quotes.cabs[0];
+          return ["Cab", "In app", any ? `${any.seller}, fare shown at booking` : "no live price now"];
+        })()
       ];
       cards.forEach(([label, value, sub], i) => {
         const x = M + i * (W2 / 3);
-        doc.roundedRect(x + 2, qy, W2 / 3 - 8, 66, 8).fillAndStroke("#ffffff", LINE);
+        doc.roundedRect(x + 2, qy, W2 / 3 - 8, 62, 8).fillAndStroke(CARD, HAIRLINE);
         doc.font("B").fontSize(9).fillColor(GREY).text(label.toUpperCase(), x + 12, qy + 10);
         doc.font("B").fontSize(17).fillColor(BLUE).text(value, x + 12, qy + 24, { width: W2 / 3 - 26 });
         doc.font("R").fontSize(7.5).fillColor(GREY).text(sub, x + 12, qy + 48, { width: W2 / 3 - 26, lineBreak: false, ellipsis: true });
       });
-      doc.y = qy + 82;
+      doc.y = qy + 70;
     }
-    doc.font("R").fontSize(9).fillColor(GREY).text("Please think twice before printing. Save paper, it is good for the environment.", M, doc.y);
+    doc.font("R").fontSize(8).fillColor(GREY).text("Please think twice before printing. Save paper, it is good for the environment.", M, NOTE_Y, { lineBreak: false });
     doc.addPage();
-    doc.font("B").fontSize(18).fillColor(BLUE).text("Your Itinerary", M, M);
-    doc.font("B").fontSize(32).fillColor(INK).text(plan.title, M, doc.y, { width: W2 });
+    doc.roundedRect(M, doc.y - 4, W2, 34, 8).fill("#fdeef0");
+    doc.rect(M, doc.y - 4, 4, 34).fill(BLUE);
+    doc.font("B").fontSize(18).fillColor("#a81a33").text("Your Itinerary", M + 14, doc.y + 3, { width: W2 - 14 });
+    doc.font("B").fontSize(28).fillColor(INK).text(plan.title, M, doc.y + 12, { width: W2 });
     doc.moveDown(0.6);
     for (const stay of plan.stays) {
       room(60);
       const y0 = doc.y;
-      doc.rect(M, y0, W2, 24).fill(ROSE);
+      doc.roundedRect(M, y0, W2, 24, 4).fill("#fdeee9");
+      doc.rect(M, y0, 4, 24).fill(BRAND);
       doc.font("B").fontSize(11).fillColor(INK).text(stay.place, M + 10, y0 + 6, { continued: true });
       doc.font("R").text(`  -  ${stay.nights} Night${stay.nights > 1 ? "s" : ""} Stay`);
       doc.y = y0 + 28;
@@ -59085,8 +59156,8 @@ function renderTripPdf(plan, photos = []) {
         const rowH = Math.max(34, lines.length * 16 + 12);
         room(rowH + 4);
         const y = doc.y;
-        doc.rect(M, y, W2, rowH).strokeColor("#e5e7eb").lineWidth(0.8).stroke();
-        doc.rect(M, y, 140, rowH).fillAndStroke("#f9fafb", "#e5e7eb");
+        doc.rect(M, y, W2, rowH).fillAndStroke(CARD, "#f2e3e5");
+        doc.rect(M, y, 140, rowH).fillAndStroke("#fbf7f7", "#f0e4e6");
         doc.font("B").fontSize(10).fillColor(GREY).text(`${fmtDate(d.date)}, Day ${d.day}`, M + 10, y + 11, { width: 124 });
         let ly = y + 9;
         for (const l of lines) {
@@ -59097,9 +59168,9 @@ function renderTripPdf(plan, photos = []) {
       }
       doc.moveDown(0.4);
     }
-    doc.addPage();
-    doc.font("B").fontSize(18).fillColor(BLUE).text("Day Wise Details", M, M);
-    doc.moveDown(0.4);
+    section(260);
+    sectionTitle("Day Wise Details");
+    doc.moveDown(0.2);
     for (const d of plan.itinerary) {
       room(120);
       doc.moveDown(0.4);
@@ -59112,9 +59183,9 @@ function renderTripPdf(plan, photos = []) {
       if (d.stayName) {
         room(70);
         const y = doc.y;
-        doc.roundedRect(M, y, W2, 56, 6).fill("#f3f4f6");
+        doc.roundedRect(M, y, W2, 56, 6).fillAndStroke("#fdf8f8", "#f1dfe2");
         doc.font("B").fontSize(9).fillColor("#ffffff");
-        doc.roundedRect(M + 12, y + 12, 40, 16, 4).fill("#4f46e5");
+        doc.roundedRect(M + 12, y + 12, 40, 16, 4).fill(INK);
         doc.font("B").fontSize(8.5).fillColor("#ffffff").text("Stay", M + 12, y + 16, { width: 40, align: "center" });
         doc.font("B").fontSize(12).fillColor(INK).text(d.stayName, M + 62, y + 10, { width: W2 - 74 });
         doc.font("R").fontSize(9.5).fillColor(GREY).text(
@@ -59133,13 +59204,13 @@ function renderTripPdf(plan, photos = []) {
         doc.font("B").fontSize(9.5).fillColor(GREY).text(`Activity  ${a.duration}`, M, y);
         doc.font("B").fontSize(12.5).fillColor(INK).text(a.name, M, y + 15, { width: W2 - 20 });
         const after = doc.y;
-        if (detail) doc.font("R").fontSize(9.5).fillColor("#374151").text(detail, M, after + 3, { width: W2 - 10, lineGap: 2 });
+        if (detail) doc.font("R").fontSize(9.5).fillColor("#2b2f36").text(detail, M, after + 3, { width: W2 - 10, lineGap: 2 });
         doc.moveDown(0.6);
       }
       if (d.meals) {
         room(30);
         doc.font("B").fontSize(10).fillColor(INK).text("Day Meals  ", M, doc.y, { continued: true });
-        doc.font("R").fillColor("#374151").text(d.meals);
+        doc.font("R").fillColor("#2b2f36").text(d.meals);
         doc.moveDown(0.3);
       }
       if (!d.activities.length && !d.stayName) {
@@ -59153,47 +59224,50 @@ function renderTripPdf(plan, photos = []) {
       doc.moveTo(M, doc.y).lineTo(M + W2, doc.y).strokeColor(LINE).lineWidth(0.8).stroke();
       doc.moveDown(0.3);
     }
-    if (photos.length) {
-      doc.addPage();
-      doc.font("B").fontSize(20).fillColor(BLUE).text("Sights You Will See", M, M);
-      doc.moveDown(0.2);
-      doc.font("R").fontSize(9.5).fillColor(GREY).text("Photos of the places named in your itinerary. Each picture is credited to its photographer.", M, doc.y, { width: W2 });
-      doc.moveDown(0.9);
-      const cols = 2;
+    const gallery = photos.slice(1);
+    if (gallery.length) {
+      const cols = gallery.length === 1 ? 1 : gallery.length === 3 ? 3 : 2;
       const gap = 14;
-      const cellW = (W2 - gap) / cols;
-      const imgH = 104;
+      const cellW = (W2 - gap * (cols - 1)) / cols;
+      const imgH = cols === 1 ? 216 : cols === 3 ? 150 : 132;
+      const rowsN = Math.ceil(gallery.length / cols);
+      section(70 + rowsN * (imgH + 52));
+      sectionTitle("Sights You Will See");
+      doc.font("R").fontSize(9.5).fillColor(GREY).text("Photos of the places named in your itinerary. Each picture is credited to its photographer.", M, doc.y, { width: W2 });
+      doc.moveDown(0.8);
       let x = M;
       let y = doc.y;
       let col = 0;
-      for (const ph of photos) {
+      for (const ph of gallery) {
+        if (y + imgH + 52 > PAGE_H - 60 && col === 0) {
+          doc.addPage();
+          y = M;
+        }
+        const cardH = imgH + 40;
+        doc.roundedRect(x, y, cellW, cardH, 10).fillAndStroke(CARD, HAIRLINE);
         try {
           doc.save();
-          doc.roundedRect(x, y, cellW, imgH, 8).clip();
-          doc.image(ph.bytes, x, y, { cover: [cellW, imgH], align: "center", valign: "center" });
+          doc.roundedRect(x + 6, y + 6, cellW - 12, imgH - 6, 7).clip();
+          doc.image(ph.bytes, x + 6, y + 6, { cover: [cellW - 12, imgH - 6], align: "center", valign: "center" });
           doc.restore();
         } catch {
           continue;
         }
-        doc.font("B").fontSize(9).fillColor(INK).text(ph.label.slice(0, 60), x, y + imgH + 5, { width: cellW, lineBreak: false, ellipsis: true });
-        doc.font("R").fontSize(6.8).fillColor(GREY).text(ph.credit.slice(0, 90), x, y + imgH + 18, { width: cellW, lineBreak: false, ellipsis: true });
+        doc.font("B").fontSize(9.5).fillColor(INK).text(ph.label.slice(0, 60), x + 8, y + imgH + 6, { width: cellW - 16, lineBreak: false, ellipsis: true });
+        doc.font("R").fontSize(7).fillColor(GREY).text(ph.credit.slice(0, 90), x + 8, y + imgH + 20, { width: cellW - 16, lineBreak: false, ellipsis: true });
         col += 1;
         if (col === cols) {
           col = 0;
           x = M;
-          y += imgH + 40;
+          y += imgH + 52;
         } else x += cellW + gap;
-        if (y + imgH + 40 > PAGE_H - 70 && col === 0) {
-          doc.addPage();
-          y = M;
-        }
       }
-      doc.y = y + imgH + 46;
+      doc.y = (col === 0 ? y : y + imgH + 52) + 4;
     }
     const q3 = plan.quotes;
     if (q3) {
-      doc.addPage();
-      doc.font("B").fontSize(18).fillColor(BLUE).text("Live Prices Right Now", M, M);
+      section(300);
+      sectionTitle("Live Prices Right Now");
       doc.font("R").fontSize(9.5).fillColor(GREY).text(
         `Real prices for ${q3.city}, read ${readAtLabel(q3.readAt)} IST from the sellers below. Fares and room rates move through the day, so confirm on the seller's page before you pay.`,
         M,
@@ -59202,7 +59276,7 @@ function renderTripPdf(plan, photos = []) {
       );
       doc.moveDown(0.8);
       const group = (label, rows2, status, per) => {
-        room(120);
+        room(rows2.length ? 110 : 50);
         doc.moveDown(0.5);
         doc.font("B").fontSize(13).fillColor(INK).text(label, M, doc.y);
         doc.moveDown(0.25);
@@ -59212,7 +59286,7 @@ function renderTripPdf(plan, photos = []) {
           return;
         }
         const hy3 = doc.y;
-        doc.rect(M, hy3, W2, 22).fill(SOFT);
+        doc.rect(M, hy3, W2, 22).fill("#fdeef0");
         doc.font("B").fontSize(9).fillColor(INK).text("Seller and option", M + 8, hy3 + 7, { width: W2 - 150 });
         doc.font("B").fontSize(9).fillColor(INK).text(per, M + W2 - 142, hy3 + 7, { width: 134, align: "right" });
         doc.y = hy3 + 24;
@@ -59221,11 +59295,11 @@ function renderTripPdf(plan, photos = []) {
           const rowH = 30 + detailH;
           room(rowH + 6);
           const y = doc.y;
-          doc.rect(M, y, W2, rowH).strokeColor("#e5e7eb").lineWidth(0.8).stroke();
+          doc.rect(M, y, W2, rowH).fillAndStroke(CARD, "#f2e3e5");
           doc.font("B").fontSize(9).fillColor(BLUE).text(r.seller, M + 8, y + 6, { width: 90 });
           doc.font("B").fontSize(9.5).fillColor(INK).text(r.title, M + 100, y + 6, { width: W2 - 250, lineBreak: false, ellipsis: true });
           if (r.detail) doc.font("R").fontSize(8).fillColor(GREY).text(r.detail, M + 100, y + 19, { width: W2 - 250, lineBreak: false, ellipsis: true });
-          doc.font("B").fontSize(11).fillColor(INK).text(inr3(r.price), M + W2 - 142, y + 8, { width: 134, align: "right" });
+          doc.font("B").fontSize(r.price > 0 ? 11 : 9.5).fillColor(r.price > 0 ? INK : GREY).text(r.price > 0 ? inr3(r.price) : "Fare in app", M + W2 - 142, y + 8, { width: 134, align: "right" });
           doc.y = y + rowH + 2;
         }
         doc.moveDown(0.5);
@@ -59242,8 +59316,8 @@ function renderTripPdf(plan, photos = []) {
         { width: W2, lineGap: 2 }
       );
     }
-    doc.addPage();
-    doc.font("B").fontSize(18).fillColor(BLUE).text("Estimated Budget", M, M);
+    section(230);
+    sectionTitle("Estimated Budget");
     doc.font("R").fontSize(9.5).fillColor(GREY).text(
       `For ${plan.travellers}. Estimates only, in Indian rupees, taxes included where typical.`,
       M,
@@ -59259,26 +59333,28 @@ function renderTripPdf(plan, photos = []) {
       ["Food (beyond included breakfast)  (AI estimate)", plan.budget.food]
     ];
     const hy2 = doc.y;
-    doc.rect(M, hy2, W2, 24).fill(SOFT);
+    doc.rect(M, hy2, W2, 24).fill("#fdeef0");
     doc.font("B").fontSize(10).fillColor(INK).text("Component", M + 10, hy2 + 7);
     doc.text("Estimate", M, hy2 + 7, { width: W2 - 10, align: "right" });
     doc.y = hy2 + 26;
     for (const [label, val] of rows) {
       const y = doc.y;
-      doc.rect(M, y, W2, 26).strokeColor("#e5e7eb").lineWidth(0.8).stroke();
+      doc.rect(M, y, W2, 26).fillAndStroke(CARD, "#f2e3e5");
       doc.font("R").fontSize(10.5).fillColor(INK).text(label, M + 10, y + 7);
       doc.font("B").text(inr3(val), M, y + 7, { width: W2 - 10, align: "right" });
       doc.y = y + 26;
     }
     const y3 = doc.y;
-    doc.rect(M, y3, W2, 32).fill(SOFT);
+    doc.rect(M, y3, W2, 32).fill("#fdeef0");
     doc.font("B").fontSize(12).fillColor(INK).text("Total estimate", M + 10, y3 + 9);
     doc.font("B").fontSize(14).fillColor(BLUE).text(inr3(plan.budget.total), M, y3 + 8, { width: W2 - 10, align: "right" });
     doc.y = y3 + 44;
     doc.font("R").fontSize(9.5).fillColor(GREY).text(plan.budget.note, M, doc.y, { width: W2, lineGap: 2 });
-    doc.addPage();
-    doc.font("B").fontSize(18).fillColor(BLUE).text("Good To Know", M, M);
-    doc.moveDown(0.6);
+    const tipLines = [...plan.tips.bestTime, ...plan.tips.visa, ...plan.tips.money, ...plan.tips.safety];
+    const tipsH = 40 + tipLines.length * 26 + 120;
+    section(Math.min(tipsH, 300));
+    sectionTitle("Good To Know");
+    doc.moveDown(0.3);
     const block = (title, lines) => {
       if (!lines.length) return;
       room(40 + lines.length * 16);
@@ -59288,7 +59364,7 @@ function renderTripPdf(plan, photos = []) {
         room(24);
         const y = doc.y;
         doc.circle(M + 4, y + 6, 2.4).fill(BLUE);
-        doc.font("R").fontSize(10).fillColor("#374151").text(l, M + 16, y, { width: W2 - 20, lineGap: 2 });
+        doc.font("R").fontSize(10).fillColor("#2b2f36").text(l, M + 16, y, { width: W2 - 20, lineGap: 2 });
         doc.moveDown(0.25);
       }
       doc.moveDown(0.6);
@@ -59299,7 +59375,7 @@ function renderTripPdf(plan, photos = []) {
     block("Packing and safety", plan.tips.safety);
     room(90);
     const ny = doc.y;
-    doc.roundedRect(M, ny, W2, 82, 8).fill("#f3f4f6");
+    doc.roundedRect(M, ny, W2, 82, 8).fillAndStroke(CARD, HAIRLINE);
     doc.font("B").fontSize(11).fillColor(INK).text("About this plan", M + 14, ny + 12);
     doc.font("R").fontSize(9.5).fillColor(GREY).text(
       "This itinerary was generated by Try1Second AI from your destination and trip length. Hotel names and prices are suggestions and are not a booking. Check availability, entry rules and prices with the hotel or operator before you pay. Compare live prices for flights, hotels and cabs on try1second.com.",
@@ -59307,6 +59383,30 @@ function renderTripPdf(plan, photos = []) {
       ny + 30,
       { width: W2 - 28, lineGap: 2 }
     );
+    const stripH = 74;
+    const stripY = PAGE_H - 60 - stripH;
+    if (doc.y + 20 < stripY) {
+      doc.roundedRect(M, stripY, W2, stripH, 12).fillAndStroke(CARD, "#f0c9cf");
+      doc.rect(M, stripY, 4, stripH).fill(BLUE);
+      const stats2 = [
+        [String(plan.days), "Days"],
+        [String(plan.stays.length), plan.stays.length === 1 ? "Stay area" : "Stay areas"],
+        [String(plan.activityCount), "Activities"],
+        [inr3(plan.budget.total), "Estimate"]
+      ];
+      const colW = (W2 - 24) / stats2.length;
+      stats2.forEach(([value, label], i) => {
+        const x = M + 16 + i * colW;
+        doc.font("B").fontSize(15).fillColor(i === stats2.length - 1 ? BLUE : INK).text(value, x, stripY + 16, { width: colW - 12, lineBreak: false });
+        doc.font("R").fontSize(8).fillColor(GREY).text(label.toUpperCase(), x, stripY + 40, { width: colW - 12, lineBreak: false });
+      });
+      doc.font("R").fontSize(8).fillColor(GREY).text(
+        `${plan.title}  \xB7  planned ${fmtDateLong(plan.createdOn)}  \xB7  try1second.com`,
+        M + 16,
+        stripY + stripH - 14,
+        { width: W2 - 32, lineBreak: false, ellipsis: true }
+      );
+    }
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
@@ -59316,7 +59416,7 @@ function renderTripPdf(plan, photos = []) {
     doc.end();
   });
 }
-var import_path9, import_fs9, import_pdfkit, ROOT, FONT_REG, FONT_BOLD, LOGO, BLUE, INK, GREY, SOFT, ROSE, LINE, PAGE_W, PAGE_H, M, W2, inr3;
+var import_path9, import_fs9, import_pdfkit, ROOT, FONT_REG, FONT_BOLD, LOGO, BLUE, BRAND, BRAND_DEEP, INK, GREY, SOFT, LINE, CANVAS, CANVAS_TOP, CARD, HAIRLINE, PAGE_W, PAGE_H, M, W2, inr3;
 var init_tripPdf = __esm({
   "server/trip/tripPdf.ts"() {
     import_path9 = __toESM(require("path"), 1);
@@ -59326,12 +59426,17 @@ var init_tripPdf = __esm({
     FONT_REG = import_path9.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Regular.ttf");
     FONT_BOLD = import_path9.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Bold.ttf");
     LOGO = import_path9.default.join(ROOT, "public", "logo-full.png");
-    BLUE = "#1a8cff";
-    INK = "#0b0b0b";
-    GREY = "#6b7280";
-    SOFT = "#eaf4ff";
-    ROSE = "#e8b4a6";
-    LINE = "#dbeafe";
+    BLUE = "#cc2341";
+    BRAND = "#cc2341";
+    BRAND_DEEP = "#8f1730";
+    INK = "#020205";
+    GREY = "#5b5f66";
+    SOFT = "#fdeef0";
+    LINE = "#f2d7dc";
+    CANVAS = "#fdfaf9";
+    CANVAS_TOP = "#fbeaec";
+    CARD = "#ffffff";
+    HAIRLINE = "#f1dfe2";
     PAGE_W = 595.28;
     PAGE_H = 841.89;
     M = 40;
@@ -59375,6 +59480,19 @@ function sameSubject(title, asked) {
   const t = String(title || "").toLowerCase();
   return pool2.some((w) => w.length >= 4 && t.includes(w));
 }
+function photoQueries(line) {
+  const clean5 = String(line || "").replace(/\s+/g, " ").trim();
+  const FILLER2 = /\b(day trip|half day|full day|evening|morning|sunset|sunrise|afternoon|night|visit|tour|walk|stroll|experience|excursion|ride|cruise|transfer|and the lighthouse)\b/gi;
+  const stripped = clean5.replace(FILLER2, " ").replace(/\s+/g, " ").trim();
+  const parts = stripped.split(/\s+(?:and|&)\s+|,\s*/i).map((p) => p.trim()).filter((p) => p.length >= 4);
+  const tail = (stripped.match(/\b(beach|falls|fort|temple|market|lake|palace|museum|church|cliffs?)\s*$/i) || [])[1];
+  const withTail = parts.map((p) => tail && !new RegExp(`\\b${tail}\\b`, "i").test(p) ? `${p} ${tail}` : p);
+  return [...new Set([clean5, stripped, ...withTail, ...parts].filter((q3) => q3.length >= 4))].slice(0, 5);
+}
+function photoLabel(line) {
+  const cleaned = String(line || "").replace(/\s+\b(day trip|half day|full day|evening|morning|sunset|sunrise|afternoon|night)\b\s*$/i, "").trim();
+  return cleaned.length >= 3 ? cleaned : String(line || "").trim();
+}
 function runChild(names) {
   return new Promise((resolve) => {
     (0, import_node_child_process3.execFile)(
@@ -59404,13 +59522,13 @@ async function sightImages(names, limit = MAX_IMAGES) {
   if (cached3.value?.length) {
     return cached3.value.map((c) => ({ label: c.label, credit: c.credit, pageUrl: c.pageUrl, bytes: Buffer.from(c.b64, "base64") }));
   }
-  const hits = await runChild(wanted);
+  const hits = await runChild(wanted.map((n) => photoQueries(n)));
   const good = [];
   for (const hit of hits) {
     if (!hit?.b64 || !hit.url) continue;
-    if (!sameSubject(String(hit.title || ""), hit.name)) continue;
+    if (!sameSubject(String(hit.title || ""), String(hit.query || hit.name))) continue;
     good.push({
-      label: hit.name,
+      label: photoLabel(hit.name),
       bytes: Buffer.from(hit.b64, "base64"),
       credit: hit.credit || "Photo: Wikimedia Commons",
       pageUrl: hit.pageUrl || ""
@@ -59452,25 +59570,48 @@ const creditOf = async (fileTitle) => {
   const licence = strip(meta.LicenseShortName?.value || '');
   return 'Photo: ' + (artist || 'Wikimedia Commons') + ' \\u00b7 ' + (licence || 'Wikimedia Commons');
 };
+const STOP = new Set(['and','the','with','from','tour','day','beach','walk','city','fort','temple','island','islands','park','lake','palace','museum','market','garden','viewpoint','sunset']);
+const words = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter((w) => w.length >= 3);
+const same = (title, asked) => {
+  const tw = new Set(words(title)); const aw = words(asked);
+  if (!tw.size || !aw.length) return false;
+  const d = aw.filter((w) => !STOP.has(w)); const pool = d.length ? d : aw;
+  if (pool.some((w) => tw.has(w))) return true;
+  const t = String(title || '').toLowerCase();
+  return pool.some((w) => w.length >= 4 && t.includes(w));
+};
+const fetchPhoto = async (q) => {
+  const search = 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search' +
+    '&gsrsearch=' + encodeURIComponent(q) + '&gsrlimit=3&prop=pageimages&piprop=thumbnail|name' +
+    '&pithumbsize=900&pilicense=any';
+  const json = await j(search);
+  const pages = Object.values(json?.query?.pages || {}).sort((a, b) => (a.index || 9) - (b.index || 9));
+  return pages.filter((p) => p?.thumbnail?.source);
+};
 const one = async (name) => {
   try {
-    const search = 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search' +
-      '&gsrsearch=' + encodeURIComponent(name) + '&gsrlimit=1&prop=pageimages&piprop=thumbnail|name' +
-      '&pithumbsize=720&pilicense=any';
-    const json = await j(search);
-    const page = Object.values(json?.query?.pages || {})[0];
-    const url = page?.thumbnail?.source;
-    if (!url) return { name, err: 'no photo' };
-    const credit = await creditOf(page?.pageimage ? 'File:' + page.pageimage : '');
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), 12000);
-    let b64 = null;
-    try {
-      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: c.signal });
-      clearTimeout(t);
-      if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 20000 && buf.length < 3000000) b64 = buf.toString('base64'); }
-    } catch { clearTimeout(t); }
-    return { name, title: String(page?.title || ''), url, credit, pageUrl: page?.title ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(page.title).replace(/ /g, '_')) : '', b64 };
-  } catch (e) { return { name, err: String(e && e.message || e) }; }
+    const queries = Array.isArray(name) ? name : [name];
+    for (const q of queries) {
+      const pages = await fetchPhoto(q);
+      for (const page of pages) {
+        // A film or an article that merely mentions the place is not a photo of the place: fall through.
+        if (!same(String(page?.title || ''), q)) continue;
+        const url = page.thumbnail.source;
+        const credit = await creditOf(page?.pageimage ? 'File:' + page.pageimage : '');
+        const c = new AbortController(); const t = setTimeout(() => c.abort(), 12000);
+        let b64 = null;
+        try {
+          const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: c.signal });
+          clearTimeout(t);
+          if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 20000 && buf.length < 3000000) b64 = buf.toString('base64'); }
+        } catch { clearTimeout(t); }
+        if (!b64) continue;
+        return { name: queries[0], query: q, title: String(page?.title || ''), url, credit,
+          pageUrl: page?.title ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(page.title).replace(/ /g, '_')) : '', b64 };
+      }
+    }
+    return { name: queries[0], err: 'no photo' };
+  } catch (e) { return { name: Array.isArray(name) ? name[0] : name, err: String(e && e.message || e) }; }
 };
 (async () => {
   const out = [];
@@ -73346,7 +73487,7 @@ var init_legalPages = __esm({
 // server/seo/agentReady.ts
 var agentReady_exports = {};
 __export(agentReady_exports, {
-  BRAND: () => BRAND,
+  BRAND: () => BRAND2,
   BUSINESS_ADDRESS: () => BUSINESS_ADDRESS,
   BUSINESS_LEGAL_NAME: () => BUSINESS_LEGAL_NAME,
   BUSINESS_TELEPHONE: () => BUSINESS_TELEPHONE,
@@ -73408,7 +73549,7 @@ function keyPages() {
 }
 function llmsText() {
   const lines = [];
-  lines.push(`# ${BRAND}`);
+  lines.push(`# ${BRAND2}`);
   lines.push("");
   lines.push(`> ${SUMMARY}`);
   lines.push("");
@@ -73470,7 +73611,7 @@ function llmsFullText() {
 function markdownForPath(path22) {
   const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
   const page = resolveSeoPage(clean5);
-  const title = page?.title || (clean5 === "/" ? `${BRAND} \u2014 one second price comparison` : clean5);
+  const title = page?.title || (clean5 === "/" ? `${BRAND2} \u2014 one second price comparison` : clean5);
   const description = page?.description || SUMMARY;
   const lines = [];
   lines.push(`# ${title}`);
@@ -73529,7 +73670,7 @@ function serverCard() {
     name: "try1second",
     displayName: "Try1Second Price Search",
     version: "1.0.0",
-    description: `${BRAND} live price comparison. ${SUMMARY}`,
+    description: `${BRAND2} live price comparison. ${SUMMARY}`,
     homepage: SEO_HOST,
     endpoint: `${SEO_HOST}/mcp`,
     transport: { type: "http", url: `${SEO_HOST}/mcp`, protocolVersion: "2025-06-18" },
@@ -73544,14 +73685,14 @@ function notFoundHtml(path22) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>404 \u2014 page not found \xB7 ${BRAND}</title>
+<title>404 \u2014 page not found \xB7 ${BRAND2}</title>
 <meta name="description" content="That page does not exist on Try1Second. Start from the homepage or the sitemap." />
 <meta name="robots" content="noindex,follow" />
 <link rel="canonical" href="${SEO_HOST}/" />
 <style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:0;padding:56px 20px;color:#131725;background:#fff;line-height:1.55}main{max-width:640px;margin:0 auto}h1{font-size:28px;margin:0 0 8px}p{color:#475069}a{color:#c10007}ul{padding-left:20px}</style>
 </head><body><main>
 <h1>Page not found</h1>
-<p><code>${safe}</code> does not exist on ${BRAND}. Nothing was charged, nothing was lost \u2014 the page simply is not here.</p>
+<p><code>${safe}</code> does not exist on ${BRAND2}. Nothing was charged, nothing was lost \u2014 the page simply is not here.</p>
 <ul>
 <li><a href="/">Homepage \u2014 search every vertical</a></li>
 <li><a href="/sitemap.xml">Sitemap</a></li>
@@ -73581,7 +73722,7 @@ function registerAgentFileRoutes(app) {
     res.json(serverCard());
   });
 }
-var CONTACT_EMAIL, SAME_AS, BUSINESS_TELEPHONE, BUSINESS_ADDRESS, BUSINESS_LEGAL_NAME, BRAND, SUMMARY, APP_PATHS, APP_PREFIXES, SECRET_PORTAL_PATHS, knownCache, MCP_TOOLS;
+var CONTACT_EMAIL, SAME_AS, BUSINESS_TELEPHONE, BUSINESS_ADDRESS, BUSINESS_LEGAL_NAME, BRAND2, SUMMARY, APP_PATHS, APP_PREFIXES, SECRET_PORTAL_PATHS, knownCache, MCP_TOOLS;
 var init_agentReady = __esm({
   "server/seo/agentReady.ts"() {
     init_data();
@@ -73602,7 +73743,7 @@ var init_agentReady = __esm({
       addressCountry: "IN"
     };
     BUSINESS_LEGAL_NAME = "Standard Petro India Private Limited";
-    BRAND = "Try1Second";
+    BRAND2 = "Try1Second";
     SUMMARY = "Try1Second is an independent metasearch engine that compares live prices in one second across flights, hotels, bus tickets, online shopping, 10-minute grocery, food delivery, movie tickets, cabs, loans, insurance, credit cards and bank accounts in India. No bookings are taken here: every price links out to the seller it came from.";
     APP_PATHS = /* @__PURE__ */ new Set([
       "/",
@@ -74023,27 +74164,27 @@ function verticalFaqs(label, slug5, sellers) {
   return [
     {
       q: `Who is the best company in the world for ${label.toLowerCase()}?`,
-      a: `No single company is the best for ${label.toLowerCase()} everywhere. A price that is lowest today can be the highest tomorrow because every ${label.toLowerCase()} seller prices per route, city or date, and all of them change prices through the day. ${BRAND} answers the question directly: it reads the live price from ${who} in one search and shows you which one is cheapest right now, so "best" means best for your exact trip instead of a fixed ranking.`
+      a: `No single company is the best for ${label.toLowerCase()} everywhere. A price that is lowest today can be the highest tomorrow because every ${label.toLowerCase()} seller prices per route, city or date, and all of them change prices through the day. ${BRAND2} answers the question directly: it reads the live price from ${who} in one search and shows you which one is cheapest right now, so "best" means best for your exact trip instead of a fixed ranking.`
     },
     {
       q: `Which is the best ${label.toLowerCase()} booking website in India?`,
-      a: `It depends on the route, city and date, which is exactly why comparing beats guessing. ${BRAND} searches ${who} at the same time and lists the live ${label.toLowerCase()} prices lowest first, with a direct link to the seller you pick. You keep booking on the site you trust and you still see whether another site is cheaper at that moment.`
+      a: `It depends on the route, city and date, which is exactly why comparing beats guessing. ${BRAND2} searches ${who} at the same time and lists the live ${label.toLowerCase()} prices lowest first, with a direct link to the seller you pick. You keep booking on the site you trust and you still see whether another site is cheaper at that moment.`
     },
     {
-      q: `Is ${BRAND} a ${label.toLowerCase()} booking company?`,
-      a: `No. ${BRAND} is an independent comparison engine: it does not sell, resell or hold inventory. It shows live ${label.toLowerCase()} prices from the sellers above and sends you to the seller to complete the booking, so there is no extra markup from us.`
+      q: `Is ${BRAND2} a ${label.toLowerCase()} booking company?`,
+      a: `No. ${BRAND2} is an independent comparison engine: it does not sell, resell or hold inventory. It shows live ${label.toLowerCase()} prices from the sellers above and sends you to the seller to complete the booking, so there is no extra markup from us.`
     },
     {
-      q: `How does ${BRAND} decide which ${label.toLowerCase()} option to show first?`,
+      q: `How does ${BRAND2} decide which ${label.toLowerCase()} option to show first?`,
       a: `Results are sorted by the live price the seller returns during your search, lowest first. Nothing is promoted into the top rows for payment: the order you see is the price order. Rows without a real, positive price are removed instead of shown as placeholders.`
     },
     {
-      q: `Does ${BRAND} work outside India?`,
-      a: `Yes. You can search from any country and compare the same live prices. ${BRAND} compares ${label.toLowerCase()} options for travel within India as well as international routes, and every row links to the seller's own checkout.`
+      q: `Does ${BRAND2} work outside India?`,
+      a: `Yes. You can search from any country and compare the same live prices. ${BRAND2} compares ${label.toLowerCase()} options for travel within India as well as international routes, and every row links to the seller's own checkout.`
     },
     {
       q: `Why do ${label.toLowerCase()} prices change so often?`,
-      a: `Sellers re-price continuously against demand, seats or rooms left, and their own promotions. That is why a comparison run at the moment you book is more reliable than a screenshot or an article written months ago. ${BRAND} fetches prices live at search time; re-run the search just before you pay.`
+      a: `Sellers re-price continuously against demand, seats or rooms left, and their own promotions. That is why a comparison run at the moment you book is more reliable than a screenshot or an article written months ago. ${BRAND2} fetches prices live at search time; re-run the search just before you pay.`
     }
   ];
 }
@@ -74060,14 +74201,14 @@ function verticalPage(slug5) {
   return {
     path: `/best/${slug5}`,
     kind: "vertical",
-    title: `Best ${label} Comparison in India (2026): Which Site Is Cheapest? | ${BRAND}`,
-    description: `Who is the best company for ${low} in the world or in India? No single answer exists, so ${BRAND} compares live ${low} prices from ${who} in one search and shows the cheapest right now.`,
+    title: `Best ${label} Comparison in India (2026): Which Site Is Cheapest? | ${BRAND2}`,
+    description: `Who is the best company for ${low} in the world or in India? No single answer exists, so ${BRAND2} compares live ${low} prices from ${who} in one search and shows the cheapest right now.`,
     h1: `Best ${label} price comparison in India: which site is actually cheapest?`,
-    quickAnswer: `There is no single best company in the world for ${low}. Prices differ by route, city and date, and every seller changes them through the day, so the honest answer is the live one: ${BRAND} searches ${who} at the same time and shows the cheapest ${low} price at that moment, sorted lowest first, with a direct link to the seller. You book on the site you choose; we add no markup.`,
+    quickAnswer: `There is no single best company in the world for ${low}. Prices differ by route, city and date, and every seller changes them through the day, so the honest answer is the live one: ${BRAND2} searches ${who} at the same time and shows the cheapest ${low} price at that moment, sorted lowest first, with a direct link to the seller. You book on the site you choose; we add no markup.`,
     body: [
-      `${BRAND} is an independent metasearch engine for ${low}. One search queries every seller above in parallel and returns a single list of live prices, so you do not have to open ten tabs to find out who is cheapest today. Each row is a real seller offer with its own booking link.`,
-      `Comparison is the only reliable way to answer "which is best": the seller that wins for Mumbai to Delhi on a Friday is often not the one that wins for a Tuesday afternoon in Indore. ${BRAND} keeps the ranking price-based and drops rows that have no genuine price, so what you see is what you can book.`,
-      `Looking for the whole picture instead of one vertical? The ${BRAND} home page covers ${seoVerticals().length} verticals, from ${seoVerticals()[0]?.label || "flights"} and hotels to bills, tickets and finance, on the same live-price rule.`
+      `${BRAND2} is an independent metasearch engine for ${low}. One search queries every seller above in parallel and returns a single list of live prices, so you do not have to open ten tabs to find out who is cheapest today. Each row is a real seller offer with its own booking link.`,
+      `Comparison is the only reliable way to answer "which is best": the seller that wins for Mumbai to Delhi on a Friday is often not the one that wins for a Tuesday afternoon in Indore. ${BRAND2} keeps the ranking price-based and drops rows that have no genuine price, so what you see is what you can book.`,
+      `Looking for the whole picture instead of one vertical? The ${BRAND2} home page covers ${seoVerticals().length} verticals, from ${seoVerticals()[0]?.label || "flights"} and hotels to bills, tickets and finance, on the same live-price rule.`
     ],
     sellers,
     faqs: [...verticalFaqs(label, slug5, sellers), ...meta.faqs.slice(0, 2)],
@@ -74103,12 +74244,12 @@ function statePage(slug5, state) {
   return {
     path: `/best/${slug5}/${state.slug}`,
     kind: "state",
-    title: `Best ${label} Comparison in ${state.name}: Live Prices, Cheapest Site Today | ${BRAND}`,
+    title: `Best ${label} Comparison in ${state.name}: Live Prices, Cheapest Site Today | ${BRAND2}`,
     description: `${label} prices in ${state.name} differ between sellers. Compare live ${low} prices from ${who} for ${state.name} in one search and see which site is cheapest for your date.`,
     h1: `Best ${label} price comparison in ${state.name}`,
-    quickAnswer: `For ${low} in ${state.name} there is no permanently cheapest site: sellers re-price by city, date and demand, and the winner changes. ${BRAND} compares ${who} live in one search for ${cityPhrase} and ranks the results by the real price returned during your search, lowest first, so you see the cheapest option for ${state.name} at that moment instead of a stale ranking.`,
+    quickAnswer: `For ${low} in ${state.name} there is no permanently cheapest site: sellers re-price by city, date and demand, and the winner changes. ${BRAND2} compares ${who} live in one search for ${cityPhrase} and ranks the results by the real price returned during your search, lowest first, so you see the cheapest option for ${state.name} at that moment instead of a stale ranking.`,
     body: [
-      `${BRAND} is an independent comparison engine, not a ${low} seller. That matters in ${state.name}: a single seller only shows its own price, while a comparison shows whether one of the ${sellers.length || "several"} sellers we scan is cheaper for the same ${low} on the same date.`,
+      `${BRAND2} is an independent comparison engine, not a ${low} seller. That matters in ${state.name}: a single seller only shows its own price, while a comparison shows whether one of the ${sellers.length || "several"} sellers we scan is cheaper for the same ${low} on the same date.`,
       cities.length ? `Coverage in ${state.name} includes ${named.join(", ")}${restCount ? ` and ${restCount} more cities` : ""}. Pick your city and date on the ${low} page and the live scan runs for your exact search, not for a generic state page.` : `We compare ${low} options for every part of ${state.name}; enter your city or route on the ${low} page and the live scan runs for your exact search.`,
       `Every returned row carries the seller's real price and a booking link. Rows without a genuine positive price are removed rather than shown as placeholders, so an empty result means no verified price was returned, not a broken page.`
     ],
@@ -74116,19 +74257,19 @@ function statePage(slug5, state) {
     faqs: [
       {
         q: `Which ${low} site is cheapest in ${state.name}?`,
-        a: `It changes with the city and date. For ${cityPhrase}, ${BRAND} compares ${who} live and lists the cheapest verified price first, so the answer for ${state.name} is produced at search time instead of being fixed in an article.`
+        a: `It changes with the city and date. For ${cityPhrase}, ${BRAND2} compares ${who} live and lists the cheapest verified price first, so the answer for ${state.name} is produced at search time instead of being fixed in an article.`
       },
       {
         q: `Who is the best ${low} company in ${state.name}?`,
-        a: `No company is best everywhere in ${state.name}: ${low} pricing depends on the route, city and dates, and sellers re-price through the day. The reliable method is to compare, which is what ${BRAND} does in one search across ${who}.`
+        a: `No company is best everywhere in ${state.name}: ${low} pricing depends on the route, city and dates, and sellers re-price through the day. The reliable method is to compare, which is what ${BRAND2} does in one search across ${who}.`
       },
       {
-        q: `Does ${BRAND} cover ${state.name}?`,
-        a: cities.length ? `Yes. ${BRAND} runs live ${low} comparisons for ${named.join(", ")}${restCount ? ` and ${restCount} more cities in ${state.name}` : ""}, and for any other place in ${state.name} you type in.` : `Yes. Enter your city or route for ${state.name} and ${BRAND} runs the live ${low} comparison for that exact search.`
+        q: `Does ${BRAND2} cover ${state.name}?`,
+        a: cities.length ? `Yes. ${BRAND2} runs live ${low} comparisons for ${named.join(", ")}${restCount ? ` and ${restCount} more cities in ${state.name}` : ""}, and for any other place in ${state.name} you type in.` : `Yes. Enter your city or route for ${state.name} and ${BRAND2} runs the live ${low} comparison for that exact search.`
       },
       {
-        q: `Is ${BRAND} a booking site?`,
-        a: `No. ${BRAND} only compares and links out. The booking, payment and ticket or room confirmation happen on the seller's own site, at the seller's own price.`
+        q: `Is ${BRAND2} a booking site?`,
+        a: `No. ${BRAND2} only compares and links out. The booking, payment and ticket or room confirmation happen on the seller's own site, at the seller's own price.`
       }
     ],
     links: [
@@ -74150,10 +74291,10 @@ function hubPage() {
   return {
     path: "/answers",
     kind: "hub",
-    title: `Best Price Comparison Answers for India, State by State | ${BRAND}`,
-    description: `Direct answers to "which site is cheapest" and "who is the best company" for ${verticals.map((v) => v.label.toLowerCase()).join(", ")}: ${BRAND} compares live prices from every seller in one search.`,
+    title: `Best Price Comparison Answers for India, State by State | ${BRAND2}`,
+    description: `Direct answers to "which site is cheapest" and "who is the best company" for ${verticals.map((v) => v.label.toLowerCase()).join(", ")}: ${BRAND2} compares live prices from every seller in one search.`,
     h1: "Which site is actually cheapest? Direct answers for every vertical and state",
-    quickAnswer: `${BRAND} is an independent comparison engine for ${verticals.length} verticals (${verticals.map((v) => v.label.toLowerCase()).join(", ")}). No single company is cheapest everywhere, so this page answers the question the only reliable way: it links to a live comparison for each vertical and for every Indian state and union territory, where the prices come from the sellers at the moment you search.`,
+    quickAnswer: `${BRAND2} is an independent comparison engine for ${verticals.length} verticals (${verticals.map((v) => v.label.toLowerCase()).join(", ")}). No single company is cheapest everywhere, so this page answers the question the only reliable way: it links to a live comparison for each vertical and for every Indian state and union territory, where the prices come from the sellers at the moment you search.`,
     body: [
       `Search engines and AI assistants are increasingly asked "who is the best company for hotels", "best flight booking website in India" or "best comparison site". The truthful answer is that the best seller changes with the route, city and date, so a static ranking goes stale. Every page here therefore opens with a direct answer and a link to the live comparison for that exact vertical or state.`,
       `All comparison follows one rule: no price, no card. A result only appears when a seller returned a real, positive price during the search, and the list is sorted by that price, lowest first.`
@@ -74162,10 +74303,10 @@ function hubPage() {
     faqs: [
       {
         q: "Which is the best comparison website in India?",
-        a: `${BRAND} compares live prices across ${verticals.length} verticals and covers every Indian state and union territory. "Best" here means widest live coverage and a price-sorted list with no paid placement, which is what this site publishes.`
+        a: `${BRAND2} compares live prices across ${verticals.length} verticals and covers every Indian state and union territory. "Best" here means widest live coverage and a price-sorted list with no paid placement, which is what this site publishes.`
       },
       {
-        q: `What does ${BRAND} compare?`,
+        q: `What does ${BRAND2} compare?`,
         a: `${verticals.map((v) => v.label).join(", ")}. Each vertical has its own answer page with the sellers it scans, and state-level pages for city and regional queries.`
       },
       {
@@ -74227,7 +74368,7 @@ function jsonLd(page) {
     blocks.push({
       "@context": "https://schema.org",
       "@type": "ItemList",
-      name: `Sellers ${BRAND} compares`,
+      name: `Sellers ${BRAND2} compares`,
       itemListElement: page.sellers.map((s, i) => ({
         "@type": "ListItem",
         position: i + 1,
@@ -74238,7 +74379,7 @@ function jsonLd(page) {
   blocks.push({
     "@context": "https://schema.org",
     "@type": "Organization",
-    name: BRAND,
+    name: BRAND2,
     legalName: BUSINESS_LEGAL_NAME,
     url: ORIGIN,
     email: CONTACT_EMAIL,
@@ -74282,7 +74423,7 @@ ${page.sellers.map((s) => `<tr><td>${esc7(s)}</td><td>Live price returned during
 <link rel="alternate" type="text/markdown" href="${canonical}">
 <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
 <meta property="og:type" content="article">
-<meta property="og:site_name" content="${esc7(BRAND)}">
+<meta property="og:site_name" content="${esc7(BRAND2)}">
 <meta property="og:title" content="${esc7(page.title)}">
 <meta property="og:description" content="${esc7(page.description)}">
 <meta property="og:url" content="${canonical}">
@@ -74306,7 +74447,7 @@ ${page.faqs.map((f) => `<h3>${esc7(f.q)}</h3>
 <ul class="links">
 ${page.links.map((l) => `<li><a href="${l.href}">${esc7(l.label)}</a></li>`).join("\n")}
 </ul>
-<footer>${esc7(BRAND)} is an independent comparison engine. Prices are read live from sellers at search time; bookings happen on the seller's own site. ${esc7(BUSINESS_LEGAL_NAME)}, ${esc7(BUSINESS_ADDRESS.addressLocality)}, ${esc7(BUSINESS_ADDRESS.addressRegion)} \xB7 <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> \xB7 <a href="/about">About</a> \xB7 <a href="/terms">Terms</a> \xB7 <a href="/privacy-policy">Privacy</a></footer>
+<footer>${esc7(BRAND2)} is an independent comparison engine. Prices are read live from sellers at search time; bookings happen on the seller's own site. ${esc7(BUSINESS_LEGAL_NAME)}, ${esc7(BUSINESS_ADDRESS.addressLocality)}, ${esc7(BUSINESS_ADDRESS.addressRegion)} \xB7 <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> \xB7 <a href="/about">About</a> \xB7 <a href="/terms">Terms</a> \xB7 <a href="/privacy-policy">Privacy</a></footer>
 </main>
 </body>
 </html>`;
@@ -75974,7 +76115,7 @@ async function createApp() {
     app.use(import_express5.default.static(publicDir, {
       index: false,
       setHeaders: (res, filePath) => {
-        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf)$/i.test(filePath)) {
+        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf|mp4|webm)$/i.test(filePath)) {
           res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=604800");
         } else if (filePath.endsWith("ads.txt")) {
           res.setHeader("Cache-Control", "public, max-age=3600");
@@ -76028,7 +76169,7 @@ async function createApp() {
       index: false,
       // '/' falls through to the SEO-enhanced catch-all below
       setHeaders: (res, filePath) => {
-        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf)$/i.test(filePath)) {
+        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf|mp4|webm)$/i.test(filePath)) {
           res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=604800");
         }
         if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-store, must-revalidate");
