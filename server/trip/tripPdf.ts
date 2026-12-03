@@ -155,7 +155,8 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     doc.font('B').fontSize(7.5).fillColor('#ffffff').text('AI TRIP PLAN', M, M + 3, { width: pillW, align: 'center', lineBreak: false });
     doc.font('B').fontSize(8.5).fillColor(INK).text('try1second.com', M + pillW + 10, M + 2, { lineBreak: false });
     doc.font('R').fontSize(8.5).fillColor(GREY).text('  ·  live prices compared', M + pillW + 10 + doc.widthOfString('try1second.com', { font: 'B', size: 8.5 } as any) + 2, M + 2, { lineBreak: false });
-    doc.font('R').fontSize(22).fillColor(INK).text('Your trip to', M, M + 8);
+    // The header row ends at y=55 (pill) and the logo at y=70, so the title starts below both with clear air.
+    doc.font('R').fontSize(21).fillColor(INK).text('Your trip to', M, M + 40);
     doc.font('B').fontSize(40).fillColor('#cc2341').text(plan.destination, M, doc.y - 2, { width: W - 160 });
     doc.moveDown(0.1);
     const tagY = doc.y;
@@ -167,7 +168,7 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     doc.moveDown(0.4);
     doc.moveTo(M, doc.y).lineTo(M + W, doc.y).strokeColor(LINE).lineWidth(1).stroke();
     doc.moveDown(0.5);
-    doc.font('R').fontSize(10.5).fillColor('#2b2f36').text(plan.summary, M, doc.y, { width: W, lineGap: 2 });
+    doc.font('R').fontSize(10).fillColor('#2b2f36').text(plan.summary, M, doc.y, { width: W, lineGap: 1.5 });
     if (plan.genericNote) {
       doc.moveDown(0.3);
       doc.font('R').fontSize(8.5).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W, lineGap: 2 });
@@ -178,7 +179,7 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
       try {
         doc.moveDown(0.4);
         const heroY = doc.y;
-        const heroH = 112;
+        const heroH = 96;
         // A white frame around the picture: on the tinted canvas the photo now sits on the page instead of in it.
         doc.roundedRect(M - 6, heroY - 6, W + 12, heroH + 12, 12).fillAndStroke(CARD, HAIRLINE);
         doc.save();

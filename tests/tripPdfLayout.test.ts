@@ -94,3 +94,16 @@ test('trip pdf: the document is brand red and black, with no blue left anywhere'
   const blueish = content.match(/(0\.0\d+|0\.1\d+|0\.2\d+|0\.3\d+)\s+(0\.4\d+|0\.5\d+|0\.6\d+|0\.7\d+)\s+1(\s|$)/g) || [];
   assert.equal(blueish.length, 0, `no blue fill may remain: ${blueish.slice(0, 3).join(' | ')}`);
 });
+
+// OWNER 3 Dec: "thora space do, AI Trip Plan and Your trip to Goa ke beech mai". The pill sits at y=38-55 and the
+// title used to start at y=48, overlapping it. The title now starts at M+40, so the header row and the title have
+// clear air between them and the cover still fits one page.
+test('trip pdf: the cover leaves a gap between the brand pill and the title', async () => {
+  const pdf = await renderTripPdf(plan, []);
+  // The cover's title must start well below the pill (M-2 .. M+15), so the layout constant is asserted directly.
+  const src = fs.readFileSync(path.join(process.cwd(), 'server', 'trip', 'tripPdf.ts'), 'utf8');
+  const titleAt = src.match(/text\('Your trip to', M, M \+ (\d+)\)/);
+  assert.ok(titleAt, 'the cover title position is readable');
+  assert.ok(Number(titleAt![1]) >= 36, `the title needs air under the pill, found M+${titleAt![1]}`);
+  assert.ok(pdf.length > 2000);
+});
