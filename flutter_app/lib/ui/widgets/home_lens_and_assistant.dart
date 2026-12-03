@@ -82,16 +82,26 @@ class _HomeLensAndAssistantState extends State<HomeLensAndAssistant> {
       // left an empty answer on screen forever even though the next call returns priced rows. The feed already polls;
       // the chat now follows up with the same question a few short times and shows the settled answer. Web
       // (src/components/PriceLensAndAssistant.tsx) is the mirror of this loop — keep the two identical.
-      if (answer.pendingRefresh && answer.count == 0) {
-        for (var i = 0; i < 6; i++) {
-          await Future<void>.delayed(Duration(milliseconds: 1600 + i * 400));
+      if (answer.pendingRefresh && answer.count == 0 && answer.vertical != null) {
+        // Cheap readiness probe first (catalogue-served search, sub-second), then ONE formatted re-ask when rows
+        // exist. Web mirror: src/components/PriceLensAndAssistant.tsx — keep the two loops identical.
+        final probeQuery = answer.query.isNotEmpty ? answer.query : text;
+        final probeVertical = (answer.engineVertical ?? answer.vertical) ?? 'ecommerce';
+        for (var i = 0; i < 15; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 1200));
           if (!mounted) return;
           try {
-            final next = await widget.api.assistAnswer(text, city: AppState.instance.city);
-            answer = next;
-            if (next.count > 0 || !next.pendingRefresh) break;
+            final snapshot = await widget.api.search(
+              probeQuery,
+              vertical: probeVertical,
+              city: AppState.instance.city,
+            );
+            if (snapshot.results.isNotEmpty) {
+              answer = await widget.api.assistAnswer(text, city: AppState.instance.city);
+              break;
+            }
           } catch (_) {
-            // one failed poll never ends the chain
+            // one failed probe never ends the chain
           }
         }
       }
