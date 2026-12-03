@@ -139,7 +139,12 @@ export function groundPlan(plan: TripPlan, quotes: LiveQuotes, hotelNight: numbe
   return { ...plan, quotes, budget: { stay, activities: plan.budget.activities, transport, food: plan.budget.food, total, note: parts.join(' '), basis } };
 }
 
-export async function planTrip(input: TripInput): Promise<TripPlan> {
+export async function planTrip(rawInput: TripInput): Promise<TripPlan> {
+  // Callers pass either a normalised input or the raw request body; normalise here so a missing `stops` can
+  // never crash the job (a raw {destination, days} is exactly what a simple client sends).
+  const input: TripInput = Array.isArray((rawInput as any)?.stops) && (rawInput as any).stops.length
+    ? rawInput
+    : (normalizeTripInput(rawInput) || rawInput);
   const start = startDateOf(input);
   const nights = input.days - 1;
   const engine = buildItinerary({

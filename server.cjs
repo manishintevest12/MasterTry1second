@@ -58860,7 +58860,8 @@ function groundPlan(plan, quotes, hotelNight) {
   if (quotes.flights.length) parts.push("Flight options are listed separately and are not part of this total.");
   return { ...plan, quotes, budget: { stay, activities: plan.budget.activities, transport: transport2, food: plan.budget.food, total, note: parts.join(" "), basis } };
 }
-async function planTrip(input) {
+async function planTrip(rawInput) {
+  const input = Array.isArray(rawInput?.stops) && rawInput.stops.length ? rawInput : normalizeTripInput(rawInput) || rawInput;
   const start = startDateOf(input);
   const nights = input.days - 1;
   const engine = buildItinerary({
@@ -58941,7 +58942,7 @@ function fmtDateLong(iso3) {
   const d = /* @__PURE__ */ new Date(`${iso3}T00:00:00Z`);
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
-function renderTripPdf(plan) {
+function renderTripPdf(plan, photos = []) {
   return new Promise((resolve, reject) => {
     const doc = new import_pdfkit.default({ size: "A4", margin: M, bufferPages: true, info: {
       Title: `${plan.title} - Try1Second Trip Plan`,
@@ -58981,6 +58982,20 @@ function renderTripPdf(plan) {
     if (plan.genericNote) {
       doc.moveDown(0.6);
       doc.font("R").fontSize(9).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W2, lineGap: 2 });
+    }
+    if (photos[0]) {
+      try {
+        doc.moveDown(0.7);
+        const heroY = doc.y;
+        const heroH = 132;
+        doc.save();
+        doc.roundedRect(M, heroY, W2, heroH, 10).clip();
+        doc.image(photos[0].bytes, M, heroY, { cover: [W2, heroH], align: "center", valign: "center" });
+        doc.restore();
+        doc.font("R").fontSize(7.5).fillColor(GREY).text(`${photos[0].label}  \xB7  ${photos[0].credit}`, M, heroY + heroH + 4, { width: W2 });
+        doc.y = heroY + heroH + 16;
+      } catch {
+      }
     }
     doc.moveDown(1.2);
     const boxY = doc.y;
@@ -59138,6 +59153,43 @@ function renderTripPdf(plan) {
       doc.moveTo(M, doc.y).lineTo(M + W2, doc.y).strokeColor(LINE).lineWidth(0.8).stroke();
       doc.moveDown(0.3);
     }
+    if (photos.length) {
+      doc.addPage();
+      doc.font("B").fontSize(20).fillColor(BLUE).text("Sights You Will See", M, M);
+      doc.moveDown(0.2);
+      doc.font("R").fontSize(9.5).fillColor(GREY).text("Photos of the places named in your itinerary. Each picture is credited to its photographer.", M, doc.y, { width: W2 });
+      doc.moveDown(0.9);
+      const cols = 2;
+      const gap = 14;
+      const cellW = (W2 - gap) / cols;
+      const imgH = 104;
+      let x = M;
+      let y = doc.y;
+      let col = 0;
+      for (const ph of photos) {
+        try {
+          doc.save();
+          doc.roundedRect(x, y, cellW, imgH, 8).clip();
+          doc.image(ph.bytes, x, y, { cover: [cellW, imgH], align: "center", valign: "center" });
+          doc.restore();
+        } catch {
+          continue;
+        }
+        doc.font("B").fontSize(9).fillColor(INK).text(ph.label.slice(0, 60), x, y + imgH + 5, { width: cellW, lineBreak: false, ellipsis: true });
+        doc.font("R").fontSize(6.8).fillColor(GREY).text(ph.credit.slice(0, 90), x, y + imgH + 18, { width: cellW, lineBreak: false, ellipsis: true });
+        col += 1;
+        if (col === cols) {
+          col = 0;
+          x = M;
+          y += imgH + 40;
+        } else x += cellW + gap;
+        if (y + imgH + 40 > PAGE_H - 70 && col === 0) {
+          doc.addPage();
+          y = M;
+        }
+      }
+      doc.y = y + imgH + 46;
+    }
     const q3 = plan.quotes;
     if (q3) {
       doc.addPage();
@@ -59288,6 +59340,150 @@ var init_tripPdf = __esm({
   }
 });
 
+// server/trip/tripImages.ts
+function sameSubject(title, asked) {
+  const STOP5 = /* @__PURE__ */ new Set([
+    "and",
+    "the",
+    "with",
+    "from",
+    "tour",
+    "day",
+    "beach",
+    "walk",
+    "city",
+    "fort",
+    "temple",
+    "island",
+    "islands",
+    "park",
+    "lake",
+    "palace",
+    "museum",
+    "market",
+    "garden",
+    "viewpoint",
+    "sunset"
+  ]);
+  const words3 = (t2) => String(t2 || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
+  const titleWords = new Set(words3(title));
+  const askedWords = words3(asked);
+  if (!titleWords.size || !askedWords.length) return false;
+  const distinctive = askedWords.filter((w) => !STOP5.has(w));
+  const pool2 = distinctive.length ? distinctive : askedWords;
+  if (pool2.some((w) => titleWords.has(w))) return true;
+  const t = String(title || "").toLowerCase();
+  return pool2.some((w) => w.length >= 4 && t.includes(w));
+}
+function runChild(names) {
+  return new Promise((resolve) => {
+    (0, import_node_child_process3.execFile)(
+      process.execPath,
+      ["-e", CHILD_CODE, JSON.stringify(names)],
+      { timeout: CHILD_TIMEOUT_MS, maxBuffer: 40 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err) {
+          log.warn("Trip", "photo child failed", { error: err.message.slice(0, 160) });
+          return resolve([]);
+        }
+        try {
+          const parsed = JSON.parse(String(stdout || "[]"));
+          resolve(Array.isArray(parsed) ? parsed : []);
+        } catch {
+          resolve([]);
+        }
+      }
+    );
+  });
+}
+async function sightImages(names, limit = MAX_IMAGES) {
+  const wanted = [...new Set(names.map((n) => String(n || "").trim()).filter((n) => n.length >= 3))].slice(0, Math.min(limit, MAX_IMAGES));
+  if (!wanted.length) return [];
+  const cacheKey2 = `trip:photos:${wanted.map((n) => n.toLowerCase().slice(0, 40)).join("|")}`.slice(0, 180);
+  const cached3 = await cacheGet(cacheKey2);
+  if (cached3.value?.length) {
+    return cached3.value.map((c) => ({ label: c.label, credit: c.credit, pageUrl: c.pageUrl, bytes: Buffer.from(c.b64, "base64") }));
+  }
+  const hits = await runChild(wanted);
+  const good = [];
+  for (const hit of hits) {
+    if (!hit?.b64 || !hit.url) continue;
+    if (!sameSubject(String(hit.title || ""), hit.name)) continue;
+    good.push({
+      label: hit.name,
+      bytes: Buffer.from(hit.b64, "base64"),
+      credit: hit.credit || "Photo: Wikimedia Commons",
+      pageUrl: hit.pageUrl || ""
+    });
+  }
+  if (good.length) {
+    cachePut(cacheKey2, good.map((g) => ({ label: g.label, credit: g.credit, pageUrl: g.pageUrl, b64: g.bytes.toString("base64") })), CACHE_TTL, CACHE_TTL);
+  }
+  return good;
+}
+var import_node_child_process3, CACHE_TTL, CHILD_TIMEOUT_MS, MAX_IMAGES, CHILD_CODE;
+var init_tripImages = __esm({
+  "server/trip/tripImages.ts"() {
+    import_node_child_process3 = require("node:child_process");
+    init_cache();
+    init_logger();
+    CACHE_TTL = 30 * 24 * 60 * 60;
+    CHILD_TIMEOUT_MS = 13e4;
+    MAX_IMAGES = 5;
+    CHILD_CODE = `
+const UA = 'Try1SecondBot/1.0 (+https://www.try1second.com; trip planning photos)';
+const names = JSON.parse(process.argv[1] || '[]');
+const j = async (url) => {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), 9000);
+  try { const r = await fetch(url, { headers: { 'User-Agent': UA } }); clearTimeout(t); return r.ok ? await r.json() : null; }
+  catch { clearTimeout(t); return null; }
+};
+const strip = (s) => String(s || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+const creditOf = async (fileTitle) => {
+  if (!fileTitle) return null;
+  const api = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=extmetadata' +
+    '&iiextmetadatafilter=Artist|LicenseShortName|Credit&titles=' + encodeURIComponent(fileTitle);
+  const json = await j(api);
+  const info = Object.values(json?.query?.pages || {})[0] || {};
+  const meta = info?.imageinfo?.[0]?.extmetadata || {};
+  const artist = strip(meta.Artist?.value || meta.Credit?.value || '')
+    .replace(/^original image:\\s*/i, '').replace(/^(photo|image)\\s*(by|:)\\s*/i, '')
+    .split(/\\.\\s|,\\s(?=[A-Z])/)[0].slice(0, 48).trim();
+  const licence = strip(meta.LicenseShortName?.value || '');
+  return 'Photo: ' + (artist || 'Wikimedia Commons') + ' \\u00b7 ' + (licence || 'Wikimedia Commons');
+};
+const one = async (name) => {
+  try {
+    const search = 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search' +
+      '&gsrsearch=' + encodeURIComponent(name) + '&gsrlimit=1&prop=pageimages&piprop=thumbnail|name' +
+      '&pithumbsize=720&pilicense=any';
+    const json = await j(search);
+    const page = Object.values(json?.query?.pages || {})[0];
+    const url = page?.thumbnail?.source;
+    if (!url) return { name, err: 'no photo' };
+    const credit = await creditOf(page?.pageimage ? 'File:' + page.pageimage : '');
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), 12000);
+    let b64 = null;
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: c.signal });
+      clearTimeout(t);
+      if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 20000 && buf.length < 3000000) b64 = buf.toString('base64'); }
+    } catch { clearTimeout(t); }
+    return { name, title: String(page?.title || ''), url, credit, pageUrl: page?.title ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(page.title).replace(/ /g, '_')) : '', b64 };
+  } catch (e) { return { name, err: String(e && e.message || e) }; }
+};
+(async () => {
+  const out = [];
+  for (let i = 0; i < names.length; i += 4) {
+    const batch = await Promise.all(names.slice(i, i + 4).map(one));
+    out.push(...batch);
+  }
+  process.stdout.write(JSON.stringify(out));
+})();
+`;
+  }
+});
+
 // server/trip/tripJobs.ts
 var tripJobs_exports = {};
 __export(tripJobs_exports, {
@@ -59325,7 +59521,9 @@ async function startTripJob(input) {
   void (async () => {
     try {
       const plan = await planTrip(input);
-      const pdf = await renderTripPdf(plan);
+      const photoNames = plan.itinerary.flatMap((d) => d.activities.map((a) => a.name)).filter((n) => !/transfer|check in|check out|free evening|local sightseeing|^arrive|^depart/i.test(n));
+      const photos = await sightImages(photoNames, 7);
+      const pdf = await renderTripPdf(plan, photos);
       const safeName = `Try1Second-${input.destination.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Trip"}-${input.days}D.pdf`;
       const done = {
         ...rec,
@@ -59361,6 +59559,7 @@ var init_tripJobs = __esm({
     init_logger();
     init_tripPlanner();
     init_tripPdf();
+    init_tripImages();
     JOB_TTL_SEC = 45 * 60;
     ETA_SEC = 300;
     keyOf2 = (id) => `trip:job:${id}`;

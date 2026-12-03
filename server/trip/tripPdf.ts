@@ -13,6 +13,7 @@ import path from 'path';
 import fs from 'fs';
 import PDFDocument from 'pdfkit';
 import type { TripPlan } from './tripPlanner';
+import type { SightImage } from './tripImages';
 import type { LiveQuote } from './tripQuotes';
 
 // server.cjs is one esbuild bundle at the repo root, so __dirname there is the root itself and '../..' would
@@ -62,7 +63,7 @@ function fmtDateLong(iso: string): string {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
+export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: M, bufferPages: true, info: {
       Title: `${plan.title} - Try1Second Trip Plan`,
@@ -104,6 +105,22 @@ export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
     if (plan.genericNote) {
       doc.moveDown(0.6);
       doc.font('R').fontSize(9).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W, lineGap: 2 });
+    }
+
+    // A real photo of the place opens the document (owner 3 Dec: 'images v add krna sightseeing ka').
+    if (photos[0]) {
+      try {
+        doc.moveDown(0.7);
+        const heroY = doc.y;
+        const heroH = 132;
+        doc.save();
+        doc.roundedRect(M, heroY, W, heroH, 10).clip();
+        doc.image(photos[0].bytes, M, heroY, { cover: [W, heroH], align: 'center', valign: 'center' });
+        doc.restore();
+        doc.font('R').fontSize(7.5).fillColor(GREY)
+          .text(`${photos[0].label}  ·  ${photos[0].credit}`, M, heroY + heroH + 4, { width: W });
+        doc.y = heroY + heroH + 16;
+      } catch { /* a photo must never break the document */ }
     }
     doc.moveDown(1.2);
 
@@ -265,6 +282,38 @@ export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
       }
       doc.moveTo(M, doc.y).lineTo(M + W, doc.y).strokeColor(LINE).lineWidth(0.8).stroke();
       doc.moveDown(0.3);
+    }
+
+    // ---------------------------------------------------------------- sights, with their photos
+    if (photos.length) {
+      doc.addPage();
+      doc.font('B').fontSize(20).fillColor(BLUE).text('Sights You Will See', M, M);
+      doc.moveDown(0.2);
+      doc.font('R').fontSize(9.5).fillColor(GREY)
+        .text('Photos of the places named in your itinerary. Each picture is credited to its photographer.', M, doc.y, { width: W });
+      doc.moveDown(0.9);
+      const cols = 2;
+      const gap = 14;
+      const cellW = (W - gap) / cols;
+      const imgH = 104;
+      let x = M;
+      let y = doc.y;
+      let col = 0;
+      for (const ph of photos) {
+        try {
+          doc.save();
+          doc.roundedRect(x, y, cellW, imgH, 8).clip();
+          doc.image(ph.bytes, x, y, { cover: [cellW, imgH], align: 'center', valign: 'center' });
+          doc.restore();
+        } catch { continue; }
+        doc.font('B').fontSize(9).fillColor(INK).text(ph.label.slice(0, 60), x, y + imgH + 5, { width: cellW, lineBreak: false, ellipsis: true });
+        doc.font('R').fontSize(6.8).fillColor(GREY).text(ph.credit.slice(0, 90), x, y + imgH + 18, { width: cellW, lineBreak: false, ellipsis: true });
+        col += 1;
+        if (col === cols) { col = 0; x = M; y += imgH + 40; }
+        else x += cellW + gap;
+        if (y + imgH + 40 > PAGE_H - 70 && col === 0) { doc.addPage(); y = M; }
+      }
+      doc.y = y + imgH + 46;
     }
 
     // ---------------------------------------------------------------- live prices

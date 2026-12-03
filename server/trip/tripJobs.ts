@@ -16,6 +16,7 @@ import { cacheGet, cachePut } from '../common/cache';
 import { log } from '../common/logger';
 import { planTrip, type TripInput, type TripPlan } from './tripPlanner';
 import { renderTripPdf } from './tripPdf';
+import { sightImages } from './tripImages';
 
 export type TripJobStatus = 'building' | 'ready' | 'failed';
 
@@ -94,7 +95,12 @@ export async function startTripJob(input: TripInput): Promise<TripJobView> {
   void (async () => {
     try {
       const plan: TripPlan = await planTrip(input);
-      const pdf = await renderTripPdf(plan);
+      // Photos of the sights the plan actually names, so the quotation looks like the trip it describes.
+      const photoNames = plan.itinerary
+        .flatMap((d) => d.activities.map((a) => a.name))
+        .filter((n) => !/transfer|check in|check out|free evening|local sightseeing|^arrive|^depart/i.test(n));
+      const photos = await sightImages(photoNames, 7);
+      const pdf = await renderTripPdf(plan, photos);
       const safeName = `Try1Second-${input.destination.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Trip'}-${input.days}D.pdf`;
       const done: TripJobRecord = {
         ...rec,
