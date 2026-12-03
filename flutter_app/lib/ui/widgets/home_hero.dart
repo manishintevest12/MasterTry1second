@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../core/app_state.dart';
 import '../../core/theme.dart';
 import '../../core/verticals.dart';
+import 'hero_video_backdrop.dart';
 import 'kit.dart';
 
 /// Website dark hero: #0D0714 background, dotted grid backdrop, engine pill,
@@ -40,11 +41,15 @@ class _HomeHeroState extends State<HomeHero> {
   Widget build(BuildContext context) {
     const merchants = ['amazon.in', 'flipkart.com', 'myntra.com', 'ajio.com', 'tatacliq.com', 'shopsy.in', 'croma.com', 'nykaa.com'];
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 26),
       decoration: const BoxDecoration(
         color: T1SColors.heroBg,
         border: Border(bottom: BorderSide(color: Color(0x663B0764))),
       ),
+      clipBehavior: Clip.hardEdge,
+      // The video sits behind the content (a Stack that sizes itself to the content, not to the screen).
+      child: HeroVideoBackdrop(
+        child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 26),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // Sub-header badge
         Row(children: [
@@ -203,6 +208,8 @@ class _HomeHeroState extends State<HomeHero> {
           // Owner 25 Oct: Live Scanner Radar fully removed from the app.
         ]),
       ]),
+        ),
+      ),
     );
   }
 }

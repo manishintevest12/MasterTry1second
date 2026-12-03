@@ -31,6 +31,7 @@ const ChromeInstallSection = lazy(() => import('./ChromeInstallSection').then((m
 import { Deferred } from './Deferred';
 const HomeShowcase = lazy(() => import('./HomeShowcase'));
 import { HomeBannerStrip } from './HomeBannerStrip';
+import HeroVideoBackdrop from './HeroVideoBackdrop';
 const HeroBannerCarousel = lazy(() => import('./HeroBannerCarousel'));
 const UpcomingMovies = lazy(() => import('./UpcomingMovies'));
 
@@ -89,8 +90,8 @@ export const HomeView: React.FC = () => {
     <div className="space-y-10 pb-12">
       {/* 1. DARK HERO SECTION (Exact to User Screenshot) */}
       <section className="relative bg-[#0d0714] text-white pt-10 pb-16 px-4 sm:px-6 lg:px-8 overflow-hidden border-b border-purple-950/40">
-        {/* Subtle grid pattern backdrop */}
-        <div className="absolute inset-0 bg-[radial-gradient(#2a1b40_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
+        {/* Hero video backdrop (owner 3 Dec: video instead of the plain black background) */}
+        <HeroVideoBackdrop />
 
         <div className="max-w-6xl mx-auto relative z-10">
           {/* Engine Active Pill Banner */}

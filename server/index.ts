@@ -528,7 +528,9 @@ export async function createApp(): Promise<express.Express> {
     app.use(express.static(publicDir, {
       index: false,
       setHeaders: (res, filePath) => {
-        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf)$/i.test(filePath)) {
+        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf|mp4|webm)$/i.test(filePath)) {
+          // OWNER 3 Dec: the hero background video (mp4) is versioned by name and ~2 MB - a month of caching
+          // means a repeat visit never downloads it again. express.static answers Range requests (iOS needs them).
           res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=604800');
         } else if (filePath.endsWith('ads.txt')) {
           res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -547,7 +549,7 @@ export async function createApp(): Promise<express.Express> {
         // versioned by name (logo-icon.webp, logo-tagline.webp, favicon-*.png) yet were served with the
         // static default, which PageSpeed reported as "efficient cache lifetimes: 50". They now get a
         // long, safe lifetime; the hashed /assets/* files below keep a full year.
-        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf)$/i.test(filePath)) {
+        if (/\.(webp|png|jpe?g|svg|ico|woff2?|ttf|mp4|webm)$/i.test(filePath)) {
           res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=604800');
         }
         if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-store, must-revalidate');

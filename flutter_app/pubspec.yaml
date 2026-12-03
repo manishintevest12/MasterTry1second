@@ -5,7 +5,7 @@ description: >-
   in India. Every price comes from the real Try1Second engine; the app
   never invents data.
 publish_to: "none"
-version: 1.8.124+131
+version: 1.8.125+132
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -27,6 +27,7 @@ dependencies:
   google_fonts: ^6.2.1
   google_sign_in: ^7.2.0
   webview_flutter: ^4.14.1
+  video_player: ^2.9.2
   share_plus: ^13.3.1
   firebase_core: ^3.13.0
   firebase_messaging: ^15.2.0
@@ -51,6 +52,8 @@ flutter:
     - assets/images/logo-wordmark.png
     - assets/images/logo-full.png
     - assets/images/logo-tagline.png
+    - assets/images/hero-poster.jpg
+    - assets/video/hero-app.mp4
 
 flutter_launcher_icons:
   android: true
