@@ -57,6 +57,8 @@ export interface TripInput {
   days: number;
   startDate?: string;
   travellers?: string;
+  /** Departure city for the flight row. Optional: when blank the planner picks the usual metro. */
+  origin?: string;
   /** Stops in order. Nights may be 0 when the traveller only named the places. */
   stops: Stop[];
 }
@@ -66,6 +68,22 @@ const clampInt = (n: unknown, lo: number, hi: number, d: number) => {
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 };
 const str = (x: unknown, max: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/**
+ * OWNER 3 Dec: "number of person, flight destination daalne ka v option do aur wo optional hona chaiye".
+ * The form may send a count (travellers=3, or people/persons/pax) or the label the PDF prints ("3 Adults").
+ * Both end up as the same label, and a blank stays the previous default so old links keep working.
+ */
+function travellersOf(raw: any): string {
+  const direct = str(raw?.travellers ?? raw?.people ?? raw?.persons ?? raw?.pax, 40);
+  if (!direct) return '2 Adults';
+  const n = Number(direct);
+  if (Number.isFinite(n)) {
+    const adults = Math.min(12, Math.max(1, Math.round(n)));
+    return `${adults} ${adults === 1 ? 'Adult' : 'Adults'}`;
+  }
+  return direct;
+}
 
 function addDays(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -112,7 +130,8 @@ export function normalizeTripInput(raw: any): TripInput | null {
     destination: destination || stops[0].name,
     days,
     startDate: str(raw?.startDate, 10),
-    travellers: str(raw?.travellers, 40) || '2 Adults',
+    travellers: travellersOf(raw),
+    origin: str(raw?.origin ?? raw?.from ?? raw?.departureCity, 40),
     stops,
   };
 }
@@ -186,7 +205,7 @@ export async function planTrip(rawInput: TripInput): Promise<TripPlan> {
   try {
     const first = resolveDestination(input.stops[0]?.name || input.destination);
     // One price read for the route: hotels in the first stop anchor the stay, cabs anchor local transport.
-    const quotes = await fetchLiveQuotes(first.priceCity, start);
+    const quotes = await fetchLiveQuotes(first.priceCity, start, input.origin);
     const grounded = groundPlan(plan, quotes, cheapest(quotes.hotels));
     const note = first.viaGateway ? `${input.destination} is priced from ${first.priceCity}, its main gateway.` : '';
     return note ? { ...grounded, gatewayNote: note } : grounded;

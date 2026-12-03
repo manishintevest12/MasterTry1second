@@ -35,6 +35,8 @@ import {
   Laptop,
   MapPin,
   Download,
+  Users,
+  PlaneTakeoff,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useApp } from '../context/AppContext';
@@ -121,6 +123,11 @@ export const AiInsightsView: React.FC = () => {
   // The trip is a route: an ordered list of places, each with its own nights.
   const [tripPlaces, setTripPlaces] = useState<Array<{ name: string; nights: string }>>([{ name: '', nights: '' }]);
   const [tripDays, setTripDays] = useState<string>('');
+  // OWNER 3 Dec: "number of person, flight destination daalne ka v option do aur wo optional hona chaiye".
+  // Both are optional: blank keeps the old default (2 adults, planner's own departure city), and when filled
+  // they make the budget, the flight row and the PDF's "for N Adults" exact instead of assumed.
+  const [tripPeople, setTripPeople] = useState<string>('');
+  const [tripFrom, setTripFrom] = useState<string>('');
   const [isPlanningTrip, setIsPlanningTrip] = useState<boolean>(false);
   const [tripError, setTripError] = useState<string>('');
   const [tripNotice, setTripNotice] = useState<string>('');
@@ -208,7 +215,11 @@ export const AiInsightsView: React.FC = () => {
       const res = await fetch('/api/trip/plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ destination, days, places }),
+        body: JSON.stringify({
+          destination, days, places,
+          travellers: Number(tripPeople) > 0 ? Number(tripPeople) : undefined,
+          origin: tripFrom.trim() || undefined,
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not start your trip plan. Please try again.');
@@ -655,13 +666,13 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Tell us where you want to go and for how many days. Our AI plans your stays, activities and budget and hands you a ready-to-share PDF itinerary.
+            Tell us where you want to go and for how many days. Our AI plans your stays, activities and budget and hands you a ready-to-share PDF itinerary. Add how many people are travelling and your departure city for a sharper estimate (both optional).
           </p>
 
           {/* OWNER 2 Dec: "Audit Deal Truth" is replaced by Plan My Trip. Two questions (where, how many days) in,
               a Try1Second-branded itinerary PDF out (POST /api/trip/plan). */}
-          <form onSubmit={handlePlanTrip} className="bg-white/10 backdrop-blur-md p-2 rounded-2xl border border-white/20 flex flex-col sm:flex-row gap-2 shadow-2xl max-w-3xl">
-            <div className="flex-1 space-y-1.5">
+          <form onSubmit={handlePlanTrip} className="bg-white/10 backdrop-blur-md p-2 rounded-2xl border border-white/20 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 shadow-2xl max-w-3xl">
+            <div className="flex-1 min-w-[210px] space-y-1.5">
               {tripPlaces.map((p, i) => (
                 <div key={i} className="flex items-center gap-2 px-2.5 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60">
                   <MapPin className="w-4 h-4 text-cyan-400 shrink-0" />
@@ -716,6 +727,32 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
                 placeholder="How many days?"
                 aria-label="Number of days"
                 className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
+              />
+            </div>
+            {/* Optional refinements: both blank keeps the old behaviour, both filled makes the plan exact. */}
+            <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-36">
+              <Users className="w-4 h-4 text-cyan-400 shrink-0" />
+              <input
+                type="number"
+                min={1}
+                max={12}
+                inputMode="numeric"
+                value={tripPeople}
+                onChange={(e) => setTripPeople(e.target.value)}
+                placeholder="People"
+                aria-label="Number of people (optional)"
+                className="w-full min-w-0 bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
+              />
+            </div>
+            <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-44">
+              <PlaneTakeoff className="w-4 h-4 text-cyan-400 shrink-0" />
+              <input
+                type="text"
+                value={tripFrom}
+                onChange={(e) => setTripFrom(e.target.value)}
+                placeholder="Flying from (optional)"
+                aria-label="Departure city for flights (optional)"
+                className="w-full min-w-0 bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
               />
             </div>
             <button
