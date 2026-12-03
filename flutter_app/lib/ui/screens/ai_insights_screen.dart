@@ -38,7 +38,9 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   ScanResult? _scan;
 
   // Plan My Trip (owner 2 Dec): the PDF is built in the background, so this screen tracks a job.
-  final _tripDestination = TextEditingController();
+  // OWNER 3 Dec: a trip is a route, not one city. Each row is a place with its own nights.
+  final List<TextEditingController> _tripPlaceNames = [TextEditingController()];
+  final List<TextEditingController> _tripPlaceNights = [TextEditingController()];
   final _tripDays = TextEditingController();
   bool _tripStarting = false;
   String? _tripError;
@@ -215,8 +217,16 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   // ---------------------------------------------------------------------------------------------------
   Future<void> _startTripPlan() async {
     if (_tripStarting) return;
-    final destination = _tripDestination.text.trim();
-    final days = int.tryParse(_tripDays.text.trim()) ?? 0;
+    final places = <Map<String, dynamic>>[];
+    for (var i = 0; i < _tripPlaceNames.length; i++) {
+      final name = _tripPlaceNames[i].text.trim();
+      if (name.length < 2) continue;
+      final nights = int.tryParse(_tripPlaceNights[i].text.trim()) ?? 0;
+      places.add({'name': name, 'nights': nights});
+    }
+    final destination = places.isEmpty ? '' : (places.first['name'] as String);
+    final totalNights = places.fold<int>(0, (a, p) => a + (p['nights'] as int));
+    final days = int.tryParse(_tripDays.text.trim()) ?? (totalNights > 0 ? totalNights + 1 : 0);
     setState(() {
       _tripError = null;
       _tripNotice = null;
@@ -224,8 +234,8 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
       _tripJobId = null;
       _tripElapsed = 0;
     });
-    if (destination.length < 2) {
-      setState(() => _tripError = 'Where do you want to go?');
+    if (places.isEmpty) {
+      setState(() => _tripError = 'Where do you want to go? Add at least one place.');
       return;
     }
     if (days < 2 || days > 14) {
@@ -234,7 +244,7 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
     }
     setState(() => _tripStarting = true);
     try {
-      final res = await _state.api.startTripPlan(destination, days);
+      final res = await _state.api.startTripPlan(destination, days, places: places);
       if (res['success'] != true || res['jobId'] == null) {
         throw Exception((res['error'] ?? 'Could not start your trip plan.').toString());
       }
@@ -313,7 +323,8 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
   Widget _tripChip(BuildContext context, String place, String days) {
     return GestureDetector(
       onTap: () => setState(() {
-        _tripDestination.text = place;
+        _tripPlaceNames.first.text = place;
+        _tripPlaceNights.first.text = '';
         _tripDays.text = days;
       }),
       child: Container(
@@ -362,25 +373,70 @@ class _AiInsightsScreenState extends State<AiInsightsScreen> {
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(color: const Color(0x1AFFFFFF), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0x33FFFFFF))),
           child: Column(children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
-              child: Row(children: [
-                const Icon(Icons.place_rounded, size: 16, color: Color(0xFF22D3EE)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _tripDestination,
-                    textInputAction: TextInputAction.next,
-                    style: tx(context, 12, color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: 'Where do you want to visit? (Thailand, Goa, Dubai...)',
-                      hintStyle: tx(context, 11.5, color: T1SColors.slate400),
-                      border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
+            // A route, not one city: add as many places as the trip needs, each with its own nights.
+            ...List.generate(_tripPlaceNames.length, (i) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x99334155))),
+                  child: Row(children: [
+                    const Icon(Icons.place_rounded, size: 16, color: Color(0xFF22D3EE)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _tripPlaceNames[i],
+                        textInputAction: TextInputAction.next,
+                        style: tx(context, 12, color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: i == 0 ? 'Where to? (Thailand, Goa, Jaipur...)' : 'Place ${i + 1}',
+                          hintStyle: tx(context, 11.5, color: T1SColors.slate400),
+                          border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
+                        ),
+                      ),
                     ),
-                  ),
+                    SizedBox(
+                      width: 54,
+                      child: TextField(
+                        controller: _tripPlaceNights[i],
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        textAlign: TextAlign.right,
+                        style: tx(context, 12, color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'Nights',
+                          hintStyle: tx(context, 10.5, color: T1SColors.slate500),
+                          border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
+                        ),
+                      ),
+                    ),
+                    if (_tripPlaceNames.length > 1)
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _tripPlaceNames.removeAt(i).dispose();
+                          _tripPlaceNights.removeAt(i).dispose();
+                        }),
+                        child: const Padding(
+                          padding: EdgeInsets.only(left: 6),
+                          child: Icon(Icons.close_rounded, size: 15, color: T1SColors.slate400),
+                        ),
+                      ),
+                  ]),
                 ),
-              ]),
+              );
+            }),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: GestureDetector(
+                onTap: () => setState(() {
+                  _tripPlaceNames.add(TextEditingController());
+                  _tripPlaceNights.add(TextEditingController());
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Text('+ Add another place', style: tx(context, 11, w: FontWeight.w800, color: const Color(0xFF67E8F9))),
+                ),
+              ),
             ),
             const SizedBox(height: 6),
             Container(

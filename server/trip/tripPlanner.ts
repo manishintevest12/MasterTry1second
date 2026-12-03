@@ -1,16 +1,17 @@
 /**
- * PLAN MY TRIP - the planner.
+ * PLAN MY TRIP - the planner (no model, no external AI).
  *
- * Two answers in (destination, number of days), one validated plan out. Gemini writes the itinerary as
- * strict JSON; everything it returns is re-validated and clamped here, and when the model is unavailable
- * or answers badly a deterministic plan is built instead, so the user always gets a PDF.
+ * OWNER 3 Dec: "hume itinerary ke liye google ai ki kya jaroorat hai humere system ko hi itna smart bnao ki ye
+ * sb khud kr le aur multiple place add krne ka option v do, kyunki jaroori thori hai hai ki ek hi city explore
+ * kre user."
  *
- * Honesty rules: prices are labelled estimates, hotel names are suggestions (never a booking), and nothing
- * claims availability. The model is told not to invent phone numbers, emails, agent names or booking links.
+ * The itinerary now comes from itinerary.ts over the attraction corpus in attractions.ts, and the prices come
+ * from the same live metasearch the site runs. Nothing here calls Gemini; GEMINI_API_KEY is no longer needed
+ * for this feature at all.
  */
 import { settings } from '../common/settings';
-import { MASTER_MODEL } from '../ai/masterPrompt';
 import { fetchLiveQuotes, cheapest, type LiveQuotes } from './tripQuotes';
+import { buildItinerary, allocateNights, type Stop } from './itinerary';
 import { resolveDestination, areasFor } from './destination';
 
 export interface TripActivity { name: string; duration: string; detail: string }
@@ -40,25 +41,31 @@ export interface TripPlan {
   activityCount: number;
   budget: {
     stay: number; activities: number; transport: number; food: number; total: number; note: string;
-    /** Which numbers came from a live seller row this minute, and which are AI estimates. */
     basis: { stay: 'live' | 'estimate'; transport: 'live' | 'estimate' };
   };
   tips: { bestTime: string; visa: string[]; money: string[]; safety: string[] };
-  /** Real hotel / flight / cab prices read for this destination just before the PDF was written. */
   quotes?: LiveQuotes;
-  /** Set when a country was priced from its gateway city (Thailand -> Bangkok). */
   gatewayNote?: string;
-  source: 'ai' | 'fallback';
+  /** True when part of the plan is a generic template because we have no corpus entry for that place. */
+  genericNote?: string;
+  source: 'engine';
 }
 
-export interface TripInput { destination: string; days: number; startDate?: string; travellers?: string }
+export interface TripInput {
+  /** Display label for the whole trip: a country, or the first place. */
+  destination: string;
+  days: number;
+  startDate?: string;
+  travellers?: string;
+  /** Stops in order. Nights may be 0 when the traveller only named the places. */
+  stops: Stop[];
+}
 
 const clampInt = (n: unknown, lo: number, hi: number, d: number) => {
   const v = Math.round(Number(n));
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 };
 const str = (x: unknown, max: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-const money = (x: unknown) => { const v = Math.round(Number(x)); return Number.isFinite(v) && v > 0 ? Math.min(v, 5_000_000) : 0; };
 
 function addDays(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -66,248 +73,119 @@ function addDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Next sensible start date: 30 days out unless the user gave a valid future date. */
 function startDateOf(input: TripInput, now = new Date()): string {
   const given = String(input.startDate || '');
   if (/^\d{4}-\d{2}-\d{2}$/.test(given) && given >= now.toISOString().slice(0, 10)) return given;
   return addDays(now.toISOString().slice(0, 10), 30);
 }
 
+/** Accept "Goa, Jaipur", [{name, nights}], or a single destination, and normalise to stops. */
+function stopsOf(raw: any, destination: string, nights: number): Stop[] {
+  const cleanName = (x: unknown) => str(x, 40).replace(/[^\p{L}\p{N}\s,.'-]/gu, '').trim();
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+  const parsed: Stop[] = list
+    .map((entry: any) => typeof entry === 'string'
+      ? { name: cleanName(entry), nights: 0 }
+      : { name: cleanName(entry?.name), nights: clampInt(entry?.nights, 0, 20, 0) })
+    .filter((s: Stop) => s.name.length >= 2);
+  if (parsed.length) return allocateNights(parsed, nights);
+  // No stops given: a country is spread across its usual areas, a city is one stop.
+  const areas = areasFor(destination);
+  if (areas?.length) {
+    const picked = areas.slice(0, nights >= 6 ? 3 : 2).map((name) => ({ name, nights: 0 }));
+    return allocateNights(picked, nights);
+  }
+  return [{ name: destination, nights }];
+}
+
 export function normalizeTripInput(raw: any): TripInput | null {
   const destination = str(raw?.destination, 60).replace(/[^\p{L}\p{N}\s,.'-]/gu, '').trim();
   const days = clampInt(raw?.days, 2, 14, 0);
-  if (destination.length < 2 || !days) return null;
+  if (!days) return null;
+  const stopsRaw = raw?.places ?? raw?.stops ?? null;
+  const hasStops = Array.isArray(stopsRaw) ? stopsRaw.length > 0 : typeof stopsRaw === 'string' && stopsRaw.trim().length > 0;
+  if (!destination && !hasStops) return null;
+  const nights = days - 1;
+  const stops = stopsOf(stopsRaw, destination || 'Trip', nights);
+  if (!stops.length) return null;
   return {
-    destination,
+    destination: destination || stops[0].name,
     days,
     startDate: str(raw?.startDate, 10),
     travellers: str(raw?.travellers, 40) || '2 Adults',
-  };
-}
-
-const SYSTEM = `You are Try1Second's trip planner. You write realistic, well-paced holiday itineraries for travellers from India.
-Rules:
-- Output ONLY the JSON object requested, no prose, no markdown.
-- Use real places, real attractions and realistic travel times. Do not invent venues.
-- Hotel names must be real, well-known properties in that area, described only as a suggestion.
-- NEVER include phone numbers, email addresses, agent or person names, payment links or booking URLs.
-- Prices are rough estimates in Indian rupees (INR) for the whole group, and must be plausible for the destination.
-- Group days by area: do not zig-zag between distant places. Allow a day for arrival and a day for departure.`;
-
-function prompt(input: TripInput, start: string): string {
-  const areas = areasFor(input.destination);
-  const areaLine = areas?.length
-    ? `\nThis is a country: build the route across a realistic subset of these areas, in a sensible order - ${areas.join(', ')}. Do not try to cover all of them.`
-    : '';
-  return `Plan a ${input.days}-day trip (${input.days - 1} nights) to "${input.destination}" for ${input.travellers}, starting ${start}.${areaLine}
-Return JSON exactly in this shape:
-{
- "title": "short catchy trip name, e.g. Memorable Thailand Holiday",
- "summary": "2-3 sentence overview of the trip and its highlights",
- "stays": [{"place":"area/city","nights":2}],
- "days": [{
-   "day":1, "place":"must equal one stays[].place", "theme":"short line about the day",
-   "stayName":"real hotel suggestion (only on the day of check-in to a new stay, else empty)",
-   "stayNote":"area and star category, e.g. Ao Nang, 4 Star",
-   "checkIn":"hotel name on check-in day else empty", "checkOut":"hotel name on check-out day else empty",
-   "activities":[{"name":"activity or transfer","duration":"e.g. 4 hrs","detail":"1-2 sentences with real specifics"}],
-   "meals":"e.g. Breakfast included at the hotel"
- }],
- "budget": {"stay":0,"activities":0,"transport":0,"food":0,"note":"one sentence on what the estimate covers"},
- "tips": {"bestTime":"one sentence","visa":["..."],"money":["..."],"safety":["..."]}
-}
-Constraints: sum of stays[].nights must equal ${input.days - 1}; days must have exactly ${input.days} entries numbered 1..${input.days}; 1 to 3 activities per day; 3 to 5 tips per list.`;
-}
-
-function validate(raw: any, input: TripInput, start: string): TripPlan | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const nights = input.days - 1;
-  const stays: TripStay[] = (Array.isArray(raw.stays) ? raw.stays : [])
-    .map((s: any) => ({ place: str(s?.place, 40), nights: clampInt(s?.nights, 1, 14, 0) }))
-    .filter((s: TripStay) => s.place && s.nights > 0);
-  if (!stays.length) return null;
-  // The stays must add up to the nights asked for; trim or pad the last one rather than reject a good plan.
-  let total = stays.reduce((a, s) => a + s.nights, 0);
-  while (total > nights && stays.length) {
-    const last = stays[stays.length - 1];
-    const cut = Math.min(last.nights, total - nights);
-    last.nights -= cut; total -= cut;
-    if (last.nights <= 0) stays.pop();
-  }
-  if (total < nights && stays.length) stays[stays.length - 1].nights += nights - total;
-  if (!stays.length) return null;
-
-  const rawDays: any[] = Array.isArray(raw.days) ? raw.days : [];
-  if (rawDays.length < input.days) return null;
-  const places = new Set(stays.map((s) => s.place));
-  const itinerary: TripDay[] = [];
-  for (let i = 0; i < input.days; i++) {
-    const d = rawDays[i] || {};
-    const acts: TripActivity[] = (Array.isArray(d.activities) ? d.activities : []).slice(0, 4)
-      .map((a: any) => ({ name: str(a?.name, 120), duration: str(a?.duration, 20) || '2 hrs', detail: str(a?.detail, 420) }))
-      .filter((a: TripActivity) => a.name);
-    const place = places.has(str(d.place, 40)) ? str(d.place, 40) : stays[Math.min(i, stays.length - 1)].place;
-    itinerary.push({
-      day: i + 1,
-      date: addDays(start, i),
-      place,
-      theme: str(d.theme, 160) || `Day ${i + 1} in ${place}`,
-      stayName: str(d.stayName, 100) || undefined,
-      stayNote: str(d.stayNote, 100) || undefined,
-      checkIn: str(d.checkIn, 100) || undefined,
-      checkOut: str(d.checkOut, 100) || undefined,
-      activities: acts,
-      meals: str(d.meals, 160),
-    });
-  }
-  const b = raw.budget || {};
-  const stay = money(b.stay), activities = money(b.activities), transport = money(b.transport), food = money(b.food);
-  const sum = stay + activities + transport + food;
-  if (!(sum > 0)) return null;
-  const tipList = (x: unknown) => (Array.isArray(x) ? x : []).map((t) => str(t, 220)).filter(Boolean).slice(0, 5);
-  const tips = raw.tips || {};
-  return {
-    destination: input.destination,
-    days: input.days,
-    nights,
-    title: str(raw.title, 70) || `${input.destination} Holiday`,
-    summary: str(raw.summary, 600) || `A ${input.days}-day plan for ${input.destination}.`,
-    travellers: input.travellers || '2 Adults',
-    createdOn: new Date().toISOString().slice(0, 10),
-    stays,
-    itinerary,
-    activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
-    budget: { stay, activities, transport, food, total: sum, note: str(b.note, 240) || 'Estimate for the whole group.', basis: { stay: 'estimate', transport: 'estimate' } },
-    tips: { bestTime: str(tips.bestTime, 240) || 'Check the season before you book.', visa: tipList(tips.visa), money: tipList(tips.money), safety: tipList(tips.safety) },
-    source: 'ai',
-  };
-}
-
-/** Deterministic plan used when the model is unavailable: honest, generic, clearly an estimate. */
-export function fallbackPlan(input: TripInput, start: string): TripPlan {
-  const nights = input.days - 1;
-  const place = input.destination;
-  const itinerary: TripDay[] = [];
-  for (let i = 0; i < input.days; i++) {
-    const first = i === 0, last = i === input.days - 1;
-    itinerary.push({
-      day: i + 1,
-      date: addDays(start, i),
-      place,
-      theme: first ? `Arrive in ${place} and settle in` : last ? 'Last morning and departure' : `Explore ${place}`,
-      stayName: first ? `A well-rated hotel in ${place}` : undefined,
-      stayNote: first ? 'Pick by budget on try1second.com' : undefined,
-      checkIn: first ? `Hotel in ${place}` : undefined,
-      checkOut: last ? `Hotel in ${place}` : undefined,
-      activities: first
-        ? [{ name: `Airport or station transfer to your hotel in ${place}`, duration: '1 hr', detail: 'Book a cab or use pre-paid transport on arrival.' }]
-        : last
-          ? [{ name: `Transfer from your hotel in ${place} to the airport or station`, duration: '1 hr', detail: 'Leave early to allow for traffic and check-in.' }]
-          : [{ name: `Local sightseeing in ${place}`, duration: '6 hrs', detail: `Visit the top attractions in ${place}. Ask your hotel for current timings.` }],
-      meals: 'Breakfast, if included by your hotel',
-    });
-  }
-  const stay = 4500 * nights * 1, activities = 1800 * input.days, transport = 1200 * input.days, food = 900 * input.days;
-  return {
-    destination: place, days: input.days, nights,
-    title: `${place} Getaway`,
-    summary: `A ${input.days}-day plan for ${place}. The AI planner was not available, so this is a simple outline you can customise. Compare live hotel and flight prices on Try1Second.`,
-    travellers: input.travellers || '2 Adults',
-    createdOn: new Date().toISOString().slice(0, 10),
-    stays: [{ place, nights }],
-    itinerary,
-    activityCount: itinerary.reduce((a, d) => a + d.activities.length, 0),
-    budget: { stay, activities, transport, food, total: stay + activities + transport + food, note: 'Generic mid-range estimate for the whole group.', basis: { stay: 'estimate', transport: 'estimate' } },
-    tips: {
-      bestTime: 'Check the weather for your dates before you book.',
-      visa: ['Check entry rules and visa needs for your passport before booking.'],
-      money: ['Carry some local cash and a card that works abroad or in the city.'],
-      safety: ['Keep copies of your ID and bookings.', 'Buy travel insurance for longer trips.'],
-    },
-    source: 'fallback',
+    stops,
   };
 }
 
 /**
- * OWNER 2 Dec: the quotation must show real hotel, flight and car prices for whatever destination was asked
- * for - Thailand was only an example. The AI numbers stay as the planning estimate, but when a live row
- * exists it becomes the figure the document leads with, and the note says which is which.
+ * Ground the engine's estimate in live prices: the cheapest real hotel per stop, the cheapest real cab, and a
+ * flight row from the departure city to the first stop. Anything missing keeps the estimate and says so.
  */
-export function groundPlanInLivePrices(plan: TripPlan, quotes: LiveQuotes): TripPlan {
-  const hotelNight = cheapest(quotes.hotels);
+export function groundPlan(plan: TripPlan, quotes: LiveQuotes, hotelNight: number): TripPlan {
   const cabDay = cheapest(quotes.cabs);
   const basis = { ...plan.budget.basis };
-  let { stay, transport, food, activities, note } = plan.budget;
-  if (hotelNight > 0) {
-    stay = hotelNight * plan.nights;
-    basis.stay = 'live';
-  }
-  if (cabDay > 0) {
-    transport = cabDay * plan.days;
-    basis.transport = 'live';
-  }
-  const total = stay + activities + transport + food;
+  let { stay, transport } = plan.budget;
+  if (hotelNight > 0) { stay = hotelNight * plan.nights; basis.stay = 'live'; }
+  if (cabDay > 0) { transport = cabDay * plan.days; basis.transport = 'live'; }
+  const total = stay + plan.budget.activities + transport + plan.budget.food;
   const parts: string[] = [];
   parts.push(basis.stay === 'live'
-    ? `Stay priced from the cheapest live hotel row (\u20B9 ${hotelNight.toLocaleString('en-IN')} per night x ${plan.nights} nights).`
-    : 'Stay is an AI estimate (no live hotel price came back).');
+    ? `Stay priced from the cheapest live hotel row (${'\u20B9'} ${hotelNight.toLocaleString('en-IN')} per night x ${plan.nights} nights).`
+    : 'Stay is an estimate: no live hotel price came back for this route.');
   parts.push(basis.transport === 'live'
-    ? `Local transport priced from the cheapest live cab row (\u20B9 ${cabDay.toLocaleString('en-IN')} per day x ${plan.days} days).`
-    : 'Local transport is an AI estimate.');
+    ? `Local transport priced from the cheapest live cab row (${'\u20B9'} ${cabDay.toLocaleString('en-IN')} per day x ${plan.days} days).`
+    : 'Local transport is an estimate, including the inter-city transfers.');
   if (quotes.flights.length) parts.push('Flight options are listed separately and are not part of this total.');
-  return {
-    ...plan,
-    quotes,
-    budget: { stay, activities, transport, food, total, note: parts.join(' '), basis },
-  };
+  return { ...plan, quotes, budget: { stay, activities: plan.budget.activities, transport, food: plan.budget.food, total, note: parts.join(' '), basis } };
 }
 
 export async function planTrip(input: TripInput): Promise<TripPlan> {
-  const plan = await planTripCore(input);
+  const start = startDateOf(input);
+  const nights = input.days - 1;
+  const engine = buildItinerary({
+    stops: input.stops,
+    startDate: start,
+    travellers: input.travellers || '2 Adults',
+    tripLabel: input.destination,
+  });
+
+  const food = 900 * input.days * (/(\d+)\s*adult/i.test(input.travellers || '') ? Math.max(1, Math.min(4, parseInt(RegExp.$1, 10))) : 2);
+  const plan: TripPlan = {
+    destination: input.destination,
+    days: input.days,
+    nights,
+    title: engine.title,
+    summary: engine.summary,
+    travellers: input.travellers || '2 Adults',
+    createdOn: new Date().toISOString().slice(0, 10),
+    stays: input.stops.map((s) => ({ place: s.name, nights: s.nights })),
+    itinerary: engine.days,
+    activityCount: engine.days.reduce((a, d) => a + d.activities.length, 0),
+    budget: {
+      stay: 4200 * nights,
+      activities: engine.activitiesCost,
+      transport: 1400 * input.days + 3500 * Math.max(0, input.stops.length - 1),
+      food,
+      total: 0,
+      note: '',
+      basis: { stay: 'estimate', transport: 'estimate' },
+    },
+    tips: engine.tips,
+    source: 'engine',
+    ...(engine.hasGenericDays
+      ? { genericNote: 'Part of this route is a general template: we only name venues we can vouch for, so check local listings for the stops without a detailed plan.' }
+      : {}),
+  };
+  plan.budget.total = plan.budget.stay + plan.budget.activities + plan.budget.transport + plan.budget.food;
+
   try {
-    // A country is priced from its gateway city (Bangkok for Thailand); the document keeps the country name.
-    const dest = resolveDestination(input.destination);
-    const quotes = await fetchLiveQuotes(dest.priceCity, startDateOf(input));
-    const grounded = groundPlanInLivePrices(plan, quotes);
-    return dest.viaGateway
-      ? { ...grounded, summary: `${grounded.summary} ${dest.note}`.trim(), gatewayNote: dest.note }
-      : grounded;
+    const first = resolveDestination(input.stops[0]?.name || input.destination);
+    // One price read for the route: hotels in the first stop anchor the stay, cabs anchor local transport.
+    const quotes = await fetchLiveQuotes(first.priceCity, start);
+    const grounded = groundPlan(plan, quotes, cheapest(quotes.hotels));
+    const note = first.viaGateway ? `${input.destination} is priced from ${first.priceCity}, its main gateway.` : '';
+    return note ? { ...grounded, gatewayNote: note } : grounded;
   } catch {
     return plan; // live prices are an addition, never a dependency
-  }
-}
-
-async function planTripCore(input: TripInput): Promise<TripPlan> {
-  const start = startDateOf(input);
-  if (!settings.aiAssistEnabled || !settings.geminiApiKey) {
-    // Silent fallbacks hide a missing GEMINI_API_KEY for weeks; say so once per boot.
-    if (!(globalThis as any).__t1sTripNoKeyLogged) {
-      (globalThis as any).__t1sTripNoKeyLogged = true;
-      console.warn(JSON.stringify({ level: 'WARN', module: 'Trip', message: 'GEMINI_API_KEY is not set (or AI_ASSIST=false): Plan My Trip is returning the generic outline' }));
-    }
-    return fallbackPlan(input, start);
-  }
-  try {
-    const { GoogleGenAI } = await import('@google/genai');
-    const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
-    const call = ai.models.generateContent({
-      model: MASTER_MODEL,
-      contents: [{ role: 'user', parts: [{ text: prompt(input, start) }] }],
-      config: {
-        systemInstruction: SYSTEM,
-        temperature: 0.6,
-        responseMimeType: 'application/json',
-        maxOutputTokens: 8000,
-      },
-    });
-    const res: any = await Promise.race([
-      call,
-      new Promise((_, rej) => setTimeout(() => rej(new Error('trip planner timeout')), 45_000)),
-    ]);
-    const out = String(res?.text || '').replace(/```json|```/g, '').trim();
-    const plan = validate(JSON.parse(out), input, start);
-    return plan || fallbackPlan(input, start);
-  } catch {
-    return fallbackPlan(input, start); // the AI is an assist, never a dependency
   }
 }

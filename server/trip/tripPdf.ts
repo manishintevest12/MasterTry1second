@@ -101,7 +101,11 @@ export function renderTripPdf(plan: TripPlan): Promise<Buffer> {
     doc.moveTo(M, doc.y).lineTo(M + W, doc.y).strokeColor(LINE).lineWidth(1).stroke();
     doc.moveDown(0.8);
     doc.font('R').fontSize(11).fillColor('#374151').text(plan.summary, M, doc.y, { width: W, lineGap: 3 });
-    doc.moveDown(1.4);
+    if (plan.genericNote) {
+      doc.moveDown(0.6);
+      doc.font('R').fontSize(9).fillColor(GREY).text(plan.genericNote, M, doc.y, { width: W, lineGap: 2 });
+    }
+    doc.moveDown(1.2);
 
     // contents + trip card
     const boxY = doc.y;

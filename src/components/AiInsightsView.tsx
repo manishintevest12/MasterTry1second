@@ -117,7 +117,9 @@ export const AiInsightsView: React.FC = () => {
   const [inputUrl, setInputUrl] = useState<string>('');
 
   // PLAN MY TRIP (owner 2 Dec): replaces the Audit Deal Truth form.
-  const [tripDestination, setTripDestination] = useState<string>('');
+  // OWNER 3 Dec: "multiple place add krne ka option v do, kyunki jaroori thori hai hai ki ek hi city explore kre".
+  // The trip is a route: an ordered list of places, each with its own nights.
+  const [tripPlaces, setTripPlaces] = useState<Array<{ name: string; nights: string }>>([{ name: '', nights: '' }]);
   const [tripDays, setTripDays] = useState<string>('');
   const [isPlanningTrip, setIsPlanningTrip] = useState<boolean>(false);
   const [tripError, setTripError] = useState<string>('');
@@ -189,13 +191,15 @@ export const AiInsightsView: React.FC = () => {
   const handlePlanTrip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isPlanningTrip) return;
-    const destination = tripDestination.trim();
-    const days = Math.round(Number(tripDays));
+    const places = tripPlaces.map((p) => ({ name: p.name.trim(), nights: Math.round(Number(p.nights)) || 0 })).filter((p) => p.name.length >= 2);
+    const destination = places[0]?.name || '';
+    // Days is still the trip length; the per-place nights refine it, and the server spreads them when blank.
+    const days = Math.round(Number(tripDays)) || places.reduce((a, p) => a + p.nights, 0) + 1;
     setTripError('');
     setTripNotice('');
     setTripResult(null);
     setTripJob(null);
-    if (destination.length < 2) { setTripError('Where do you want to go?'); return; }
+    if (!places.length) { setTripError('Where do you want to go? Add at least one place.'); return; }
     if (!Number.isFinite(days) || days < 2 || days > 14) { setTripError('Enter the number of days, between 2 and 14.'); return; }
     setIsPlanningTrip(true);
     try {
@@ -204,7 +208,7 @@ export const AiInsightsView: React.FC = () => {
       const res = await fetch('/api/trip/plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ destination, days }),
+        body: JSON.stringify({ destination, days, places }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not start your trip plan. Please try again.');
@@ -657,17 +661,48 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
           {/* OWNER 2 Dec: "Audit Deal Truth" is replaced by Plan My Trip. Two questions (where, how many days) in,
               a Try1Second-branded itinerary PDF out (POST /api/trip/plan). */}
           <form onSubmit={handlePlanTrip} className="bg-white/10 backdrop-blur-md p-2 rounded-2xl border border-white/20 flex flex-col sm:flex-row gap-2 shadow-2xl max-w-3xl">
-            <div className="flex-1 flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60">
-              <MapPin className="w-4 h-4 text-cyan-400 shrink-0" />
-              <input
-                type="text"
-                value={tripDestination}
-                onChange={(e) => setTripDestination(e.target.value)}
-                placeholder="Where do you want to visit? (e.g. Thailand, Goa, Dubai)"
-                aria-label="Destination"
-                maxLength={60}
-                className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
-              />
+            <div className="flex-1 space-y-1.5">
+              {tripPlaces.map((p, i) => (
+                <div key={i} className="flex items-center gap-2 px-2.5 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60">
+                  <MapPin className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <input
+                    type="text"
+                    value={p.name}
+                    onChange={(e) => setTripPlaces((prev) => prev.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                    placeholder={i === 0 ? 'Where to? (Thailand, Goa, Jaipur...)' : `Place ${i + 1}`}
+                    aria-label={`Place ${i + 1}`}
+                    maxLength={40}
+                    className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-hidden"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={14}
+                    value={p.nights}
+                    onChange={(e) => setTripPlaces((prev) => prev.map((x, j) => (j === i ? { ...x, nights: e.target.value } : x)))}
+                    placeholder="Nights"
+                    aria-label={`Nights in place ${i + 1}`}
+                    className="w-16 bg-transparent text-xs text-white placeholder-slate-500 focus:outline-hidden text-right"
+                  />
+                  {tripPlaces.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setTripPlaces((prev) => prev.filter((_, j) => j !== i))}
+                      aria-label={`Remove place ${i + 1}`}
+                      className="text-slate-400 hover:text-rose-300 cursor-pointer text-sm leading-none"
+                    >
+                      &times;
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => setTripPlaces((prev) => [...prev, { name: '', nights: '' }])}
+                className="text-[11px] font-bold text-cyan-300 hover:text-cyan-200 cursor-pointer"
+              >
+                + Add another place
+              </button>
             </div>
             <div className="flex items-center gap-2.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-700/60 sm:w-44">
               <Calendar className="w-4 h-4 text-cyan-400 shrink-0" />
@@ -745,7 +780,7 @@ const handleSelectPartnerPlatform = (partner: CrossPlatformItem) => {
               <button
                 key={place}
                 type="button"
-                onClick={() => { setTripDestination(place); setTripDays(d); }}
+                onClick={() => { setTripPlaces([{ name: place, nights: '' }]); setTripDays(d); }}
                 className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/10 cursor-pointer"
               >
                 {place} · {d} days
