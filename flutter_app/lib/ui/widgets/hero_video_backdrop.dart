@@ -90,7 +90,9 @@ class _HeroVideoBackdropState extends State<HeroVideoBackdrop> with WidgetsBindi
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xD90D0714), Color(0xB30D0714), Color(0xE60D0714)],
+              // OWNER 3 Dec: 'blue gradient hai abhi video pr usko red gradient kro' - deep red scrim, darkest
+              // behind the headline so the white text and stat tiles stay readable over any frame.
+              colors: [Color(0xF22B0505), Color(0xCC4A0808), Color(0xF21A0303)],
             ),
           ),
         ),

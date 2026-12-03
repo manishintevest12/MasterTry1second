@@ -55,9 +55,11 @@ export default function HeroVideoBackdrop() {
           onPlaying={() => setReady(true)}
         />
       )}
-      {/* readability scrim: dark at the left where the headline sits, lighter at the right */}
-      <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-[#0d0714]/90 via-[#0d0714]/70 to-[#0d0714]/45" />
-      <div aria-hidden className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0d0714] to-transparent" />
+      {/* readability scrim (owner 3 Dec: 'blue gradient hai abhi video pr usko red gradient kro') - deep red, darkest on
+          the left where the headline and stat tiles sit, so white text stays legible over any frame */}
+      <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-[#2b0505]/95 via-[#4a0808]/80 to-[#7a1010]/55" />
+      <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-[#3d0707]/60 via-transparent to-[#1a0303]/90" />
+      <div aria-hidden className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#1a0303] to-transparent" />
     </>
   );
 }
