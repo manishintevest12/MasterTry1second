@@ -84,15 +84,27 @@ class _HeroVideoBackdropState extends State<HeroVideoBackdrop> with WidgetsBindi
           ),
         ),
       // 3. readability scrim so white text stays legible over any frame
+      // OWNER 3 Dec: 'blue gradient hai abhi video pr usko red gradient kro', then 'gradient thik kro' - the
+      // first pass was a 95/80/95 wash that buried the footage. Light wash now, with the weight moved to the
+      // left edge and the top, which is where the headline and the stat tiles actually sit.
       const Positioned.fill(
         child: DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              // OWNER 3 Dec: 'blue gradient hai abhi video pr usko red gradient kro' - deep red scrim, darkest
-              // behind the headline so the white text and stat tiles stay readable over any frame.
-              colors: [Color(0xF22B0505), Color(0xCC4A0808), Color(0xF21A0303)],
+              colors: [Color(0xAD2B0505), Color(0x3D4A0808), Color(0x941A0303)],
+            ),
+          ),
+        ),
+      ),
+      const Positioned.fill(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [Color(0x802B0505), Color(0x0F2B0505)],
             ),
           ),
         ),
