@@ -1924,8 +1924,8 @@ function detectCategoryVertical(text) {
 }
 function cleanCategoryQuery(raw) {
   const cleaned = String(raw || "").replace(QUESTION_NOISE, " ").replace(PLATFORM, " ").replace(/[?!.,;:"']+/g, " ").replace(/\s+/g, " ").trim();
-  const words3 = cleaned.split(" ").filter(Boolean).map((w) => SPELLING[w.toLowerCase()] || w);
-  return words3.join(" ").trim();
+  const words4 = cleaned.split(" ").filter(Boolean).map((w) => SPELLING[w.toLowerCase()] || w);
+  return words4.join(" ").trim();
 }
 var GROCERY_TERMS, FOOD_TERMS, PRODUCT_WORDS, DUAL_TERMS, RAW_INTENT, RICE_VARIETY, BATTER_INTENT, COOKED_INTENT, QUESTION_NOISE, PLATFORM, SPELLING, GROCERY_RE, FOOD_RE, QUANTITY_RE;
 var init_verticalLexicon = __esm({
@@ -3170,13 +3170,13 @@ function istToday(now = /* @__PURE__ */ new Date()) {
   return new Date(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
 }
 function interpretAssistantQuestion(raw, now = istToday()) {
-  const norm11 = normalizeAssistantQuestion(raw);
-  const text = norm11.text;
+  const norm13 = normalizeAssistantQuestion(raw);
+  const text = norm13.text;
   if (text.replace(/\s/g, "").length < 2) return { understood: false, vertical: null, query: "", reply: 'Type or say what you want to compare, e.g. "Delhi to Mumbai flight".' };
   const parsed = understandQuery(text);
   let vertical = parsed.vertical || null;
   const lower = text.toLowerCase();
-  const route2 = extractRoute(text) || norm11.routeHint || null;
+  const route2 = extractRoute(text) || norm13.routeHint || null;
   if (!vertical && route2) vertical = "flights";
   if (vertical === "movies" || vertical === "movie") vertical = "movies";
   if (vertical === "banking") vertical = "account";
@@ -3184,16 +3184,16 @@ function interpretAssistantQuestion(raw, now = istToday()) {
   const category = detectCategoryVertical(text);
   if (category && (!vertical || vertical === "ecommerce")) vertical = category;
   if (category && (vertical === "grocery" || vertical === "food") && vertical !== category) vertical = category;
-  const keyword = norm11.keywordVertical;
+  const keyword = norm13.keywordVertical;
   if (keyword && keyword in LABEL && (!vertical || vertical === "ecommerce" && !category)) vertical = keyword;
   const STRONG_SUPPORTED = /\b(flight|flights|hotel|hotels|bus|buses|cab|cabs|taxi|movie|movies|loan|loans|insurance|policy|grocery|groceries|food|biryani|pizza|account|savings)\b/i;
-  const unsupportedWins = norm11.unsupported && !STRONG_SUPPORTED.test(text);
+  const unsupportedWins = norm13.unsupported && !STRONG_SUPPORTED.test(text);
   if (unsupportedWins) {
     return {
       understood: false,
       vertical: null,
-      query: norm11.text,
-      reply: `We do not compare ${norm11.unsupported} yet. Try flights, hotels, bus, cabs, movie tickets, shopping, grocery, food delivery, loans, insurance, credit cards or bank accounts.`
+      query: norm13.text,
+      reply: `We do not compare ${norm13.unsupported} yet. Try flights, hotels, bus, cabs, movie tickets, shopping, grocery, food delivery, loans, insurance, credit cards or bank accounts.`
     };
   }
   if (!vertical || !(vertical in LABEL)) {
@@ -3224,7 +3224,7 @@ function interpretAssistantQuestion(raw, now = istToday()) {
     }
   }
   if (!query) query = text;
-  const assumed = vertical === "ecommerce" && !norm11.keywordVertical;
+  const assumed = vertical === "ecommerce" && !norm13.keywordVertical;
   const when = date ? ` for ${date}` : "";
   const categoryReply = vertical === "grocery" ? `"${query}" is a grocery staple, so I am checking the 10-minute delivery apps (Blinkit, Zepto, Instamart, BigBasket, Flipkart Minutes) for the lowest price.` : vertical === "food" ? `"${query}" is a food order, so I am checking the restaurant delivery apps (Zomato, Swiggy, Domino's, EatSure\u2026) for the lowest price.` : `Opening ${LABEL[vertical]} and searching "${query}"${when}. Live prices from every site are loading.`;
   return {
@@ -3232,9 +3232,9 @@ function interpretAssistantQuestion(raw, now = istToday()) {
     vertical,
     query,
     ...date ? { date } : {},
-    ...norm11.budget ? { budget: norm11.budget } : {},
+    ...norm13.budget ? { budget: norm13.budget } : {},
     ...assumed ? { assumed: true } : {},
-    ...norm11.transliterated || norm11.repaired.length ? { normalized: { transliterated: norm11.transliterated, repaired: norm11.repaired } } : {},
+    ...norm13.transliterated || norm13.repaired.length ? { normalized: { transliterated: norm13.transliterated, repaired: norm13.repaired } } : {},
     reply: categoryReply
   };
 }
@@ -3309,6 +3309,8 @@ function readRoute(text) {
   const to = tidy(m[2]);
   const isPlace = (v) => v.length >= 2 && v.length <= 30 && !/\d/.test(v) && !/^(k|kg|g|l|ml|pcs|pack)$/i.test(v);
   if (!isPlace(from) || !isPlace(to)) return void 0;
+  const knownPlace = (v) => findPlaces(v).length > 0 || SHORT_CITIES.has(v.toLowerCase());
+  if (!knownPlace(from) && !knownPlace(to)) return void 0;
   const title = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   return { from: title(from), to: title(to) };
 }
@@ -3352,15 +3354,15 @@ function readQuestion(raw, now = /* @__PURE__ */ new Date()) {
   if (original.replace(/\s/g, "").length < 2) {
     return { vertical: null, query: "", evidence: ["too-short"] };
   }
-  const norm11 = normalizeAssistantQuestion(original);
-  const text = norm11.text || original;
+  const norm13 = normalizeAssistantQuestion(original);
+  const text = norm13.text || original;
   const evidence = [];
-  if (norm11.transliterated) evidence.push("transliterated");
-  const repaired = (norm11.repaired || []).slice(0, 6);
+  if (norm13.transliterated) evidence.push("transliterated");
+  const repaired = (norm13.repaired || []).slice(0, 6);
   if (repaired.length) evidence.push(`repaired:${repaired.length}`);
   const route2 = readRoute(text);
   const quantity = parseRequestedQuantity(text) || void 0;
-  const budget2 = norm11.budget ?? readBudget(text) ?? readBudget(original);
+  const budget2 = norm13.budget ?? readBudget(text) ?? readBudget(original);
   const pincode = readPincode(text);
   const passengers = readPassengers(text);
   const nearMe = isNearMe(text);
@@ -3370,20 +3372,19 @@ function readQuestion(raw, now = /* @__PURE__ */ new Date()) {
   if (budget2) evidence.push(`budget:${budget2}`);
   if (nearMe) evidence.push("near-me");
   if (passengers) evidence.push(`passengers:${passengers}`);
-  const decided = readVertical(text, norm11.keywordVertical);
+  const decided = readVertical(text, norm13.keywordVertical);
   let vertical = decided.vertical;
   evidence.push(...decided.evidence);
   if (!vertical && route2) {
     vertical = "flights";
     evidence.push("route-default:flights");
   }
-  let city = String(norm11.city || "").trim() || void 0;
+  let city = String(norm13.city || "").trim() || void 0;
   if (!city) {
     const places2 = findPlaces(text);
     if (places2.length) city = places2[0];
   }
   if (!city) {
-    const SHORT_CITIES = /* @__PURE__ */ new Set(["goa", "leh", "ram", "taw"]);
     for (const token of text.split(/\s+/)) {
       const raw2 = token.replace(/[^A-Za-z]/g, "").toLowerCase();
       if (raw2.length !== 3 || !SHORT_CITIES.has(raw2)) continue;
@@ -3432,7 +3433,7 @@ function refineParsedQuery(query) {
   }
   return refined;
 }
-var SHOP_VERTICAL, VERTICAL_WORDS2, BUDGET_BEFORE, BUDGET_AFTER;
+var SHOP_VERTICAL, VERTICAL_WORDS2, BUDGET_BEFORE, BUDGET_AFTER, SHORT_CITIES;
 var init_ownBrain = __esm({
   "server/lens/ownBrain.ts"() {
     init_types();
@@ -3467,6 +3468,7 @@ var init_ownBrain = __esm({
     ];
     BUDGET_BEFORE = /\b(?:under|below|less\s*than|upto|up\s*to|max|maximum|within|budget(?:\s*is)?|kam\s*se\s*kam)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k|hazaar|hazar|thousand|lakh|lac|lakhs|cr|crore)?\b/i;
     BUDGET_AFTER = /\b(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k|hazaar|hazar|thousand|lakh|lac|lakhs|cr|crore)?\s*(?:se\s*kam|se\s*neeche|ke\s*andar|tak|max|budget|under)\b/i;
+    SHORT_CITIES = /* @__PURE__ */ new Set(["goa", "leh", "ram", "taw"]);
   }
 });
 
@@ -23624,12 +23626,12 @@ function parseDominosMenu(htmlEscaped) {
 function dominosItems(products, source, query) {
   const q3 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
   if (!q3) return [];
-  const words3 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "pizza", "order", "buy", "price"].includes(w));
+  const words4 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "pizza", "order", "buy", "price"].includes(w));
   const pizzaish = /pizza|margherita|farmhouse|paneer|corn|cheese|garlic|bread|taco|burger|chicken|veg|cake|dessert|sides|wings|lava|parcel|meltz|taco/i.test(q3);
   const scored = products.map((p) => {
     const hay = `${p.displayName} ${p.family} ${p.description}`.toLowerCase();
     let score = 0;
-    for (const w of words3) if (hay.includes(w)) score += 1;
+    for (const w of words4) if (hay.includes(w)) score += 1;
     if (hay.includes(q3)) score += 3;
     return { p, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.currentPrice - b.p.currentPrice);
@@ -23701,11 +23703,11 @@ function pizzaHutItems(rawBody, source, query, pageUrl) {
     }
   }
   const q3 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-  const words3 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "order", "buy", "price"].includes(w));
+  const words4 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "order", "buy", "price"].includes(w));
   const scored = products.map((p) => {
     const hay = `${p.title} ${p.desc || ""} ${p.type || ""} ${sizeLabel(p)}`.toLowerCase();
     let score = 0;
-    for (const w of words3) if (hay.includes(w)) score += 1;
+    for (const w of words4) if (hay.includes(w)) score += 1;
     if (q3 && hay.includes(q3)) score += 3;
     if (p.popular) score += 0.5;
     return { p, score };
@@ -24479,26 +24481,26 @@ var init_bharatTaxi = __esm({
 function parseQuickRideCabs(html2, source, pageUrl, from, to) {
   const items = [];
   const rows = html2.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
-  const norm11 = (s) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const norm13 = (s) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
   const fare = (s) => {
-    const m = /([\d,]{3,7})/.exec(norm11(s).replace(/[₹]/g, ""));
+    const m = /([\d,]{3,7})/.exec(norm13(s).replace(/[₹]/g, ""));
     return m ? Number(m[1].replace(/,/g, "")) : null;
   };
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   for (const row of rows) {
     const cells = row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/g) || [];
     if (cells.length < 4) continue;
-    const rf = norm11(cells[0] || "").toLowerCase();
-    const rt = norm11(cells[1] || "").toLowerCase();
-    const f = norm11(from || "").toLowerCase();
-    const t = norm11(to || "").toLowerCase();
+    const rf = norm13(cells[0] || "").toLowerCase();
+    const rt = norm13(cells[1] || "").toLowerCase();
+    const f = norm13(from || "").toLowerCase();
+    const t = norm13(to || "").toLowerCase();
     const routeMatch = f && t && (rf.includes(f) || f.includes(rf)) && (rt.includes(t) || t.includes(rt));
     if (!routeMatch) continue;
     const oneWay = fare(cells[2] || "");
     const roundTrip = fare(cells[3] || "");
     if (oneWay && oneWay > 0) {
       items.push(newRawItem(source, {
-        title: `${norm11(cells[0] || "")} to ${norm11(cells[1] || "")} cab (one-way)`,
+        title: `${norm13(cells[0] || "")} to ${norm13(cells[1] || "")} cab (one-way)`,
         brand: "Quick Ride",
         price: Math.round(oneWay),
         currency: "INR",
@@ -24508,7 +24510,7 @@ function parseQuickRideCabs(html2, source, pageUrl, from, to) {
         attributes: {
           pickup: from,
           drop: to,
-          route: `${norm11(cells[0] || "")} to ${norm11(cells[1] || "")}`,
+          route: `${norm13(cells[0] || "")} to ${norm13(cells[1] || "")}`,
           vehicle_type: "cab (outstation)",
           trip_type: "one-way",
           round_trip_fare: roundTrip ? String(roundTrip) : "",
@@ -24549,10 +24551,10 @@ async function indriveCityLookup(term) {
 function indrivePickCity(cities, q3) {
   const t = q3.trim().replace(/\s+/g, " ").toLowerCase();
   if (!t) return null;
-  const norm11 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
+  const norm13 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
   const esc12 = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rx = new RegExp(`^${esc12}\\b`);
-  return cities.find((c) => norm11(c.name) === t) || cities.find((c) => rx.test(norm11(c.name))) || cities.find((c) => norm11(c.name).includes(t)) || null;
+  return cities.find((c) => norm13(c.name) === t) || cities.find((c) => rx.test(norm13(c.name))) || cities.find((c) => norm13(c.name).includes(t)) || null;
 }
 async function indrivePrices(fromId, toId) {
   const url = `${HOST_API}/web/v1/prices?city_from_id=${fromId}&city_to_id=${toId}`;
@@ -27889,7 +27891,7 @@ function parseUberProductSelectionResponse(body) {
   const products = j?.data?.products ?? j?.products;
   if (products && !Array.isArray(products) && Array.isArray(products.tiers)) return parseUberProductsResponse(body);
   if (!Array.isArray(products)) return [];
-  const money4 = (v) => {
+  const money5 = (v) => {
     const nums = (String(v ?? "").match(/[\d,.]+/g) || []).map((x) => Number(x.replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
     if (!nums.length) return null;
     return Math.round(nums.length >= 2 ? (nums[0] + nums[1]) / 2 : nums[0]);
@@ -27908,7 +27910,7 @@ function parseUberProductSelectionResponse(body) {
       capacity: p?.capacity != null ? Number(p.capacity) : null,
       isAvailable: p?.isAvailable !== false,
       productUuid: String(p?.productUuid || p?.id || ""),
-      fare: money4(p?.fareString ?? p?.fare ?? p?.priceString ?? p?.price),
+      fare: money5(p?.fareString ?? p?.fare ?? p?.priceString ?? p?.price),
       etaMinutes: Number.isFinite(eta) && eta > 0 ? eta : null
     });
   }
@@ -30461,13 +30463,13 @@ function parsePvrCities(json) {
 function pvrCityFor(cities, city) {
   if (!cities.length || !String(city || "").trim()) return null;
   const variants = cityVariants(city);
-  const norm11 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  const norm13 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
   for (const v of variants) {
-    const exact = cities.find((c) => norm11(c.cityName) === v);
+    const exact = cities.find((c) => norm13(c.cityName) === v);
     if (exact) return exact;
   }
   for (const v of variants) {
-    const prefix = cities.find((c) => norm11(c.cityName).startsWith(`${v} `) || norm11(c.cityName).startsWith(`${v}-`));
+    const prefix = cities.find((c) => norm13(c.cityName).startsWith(`${v} `) || norm13(c.cityName).startsWith(`${v}-`));
     if (prefix) return prefix;
   }
   return null;
@@ -30783,9 +30785,9 @@ function cinepolisCityIdFor(map, city) {
   for (const variant of cityVariants(String(city || ""))) {
     if (variant && map.has(variant)) return map.get(variant);
   }
-  const words3 = c.split(" ").filter(Boolean);
-  for (let i = 0; i < words3.length; i += 1) {
-    const tail = words3.slice(i).join(" ");
+  const words4 = c.split(" ").filter(Boolean);
+  for (let i = 0; i < words4.length; i += 1) {
+    const tail = words4.slice(i).join(" ");
     if (map.has(tail)) return map.get(tail);
   }
   return null;
@@ -31361,7 +31363,7 @@ function movieTitleMatches(movies, query) {
   return out.sort((a, b) => b.sessionCount - a.sessionCount);
 }
 async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3, query) {
-  const norm11 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const norm13 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const byTitle = /* @__PURE__ */ new Map();
   const movies = await gwCityMovies(host, citySlug2, timeoutMs).catch(() => []);
   if (movies.length) {
@@ -31381,7 +31383,7 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
     for (const { movie, feed } of feeds) {
       const agg = gwAggFromFeed(citySlug2, movie, feed);
       if (!agg) continue;
-      const key = norm11(agg.title);
+      const key = norm13(agg.title);
       if (key) byTitle.set(key, agg);
     }
     if (byTitle.size) return byTitle;
@@ -31390,7 +31392,7 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
 }
 async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
   const byTitle = /* @__PURE__ */ new Map();
-  const norm11 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const norm13 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const cinemas = await gwCityCinemas(host, citySlug2, timeoutMs);
   const walkOne = async (cinema) => ({
     cinema,
@@ -31414,7 +31416,7 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
     for (const mv of moviesMeta) titleByMid.set(String(mv?.id || ""), String(mv?.name || "").trim());
     const contentByTitle = /* @__PURE__ */ new Map();
     for (const g of grouped) {
-      const lbl = norm11(String(g?.label || ""));
+      const lbl = norm13(String(g?.label || ""));
       if (lbl && Number(g?.contentId)) contentByTitle.set(lbl, Number(g.contentId));
     }
     const posterByMid = /* @__PURE__ */ new Map();
@@ -31424,7 +31426,7 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
       const mid = String(ss?.mid || "");
       const title = titleByMid.get(mid) || "";
       if (!title) continue;
-      const key = norm11(title);
+      const key = norm13(title);
       if (!key) continue;
       const areas = [];
       for (const a of ss?.areas || []) {
@@ -36655,9 +36657,9 @@ __export(gromo_exports, {
 function keyVariants(key) {
   const raw = String(key || "").toLowerCase();
   const compact = raw.replace(/[^a-z0-9]/g, "");
-  const words3 = raw.replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const words4 = raw.replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
   const out = /* @__PURE__ */ new Set([compact]);
-  if (words3[0]) out.add(words3[0].replace(/[^a-z0-9]/g, ""));
+  if (words4[0]) out.add(words4[0].replace(/[^a-z0-9]/g, ""));
   for (const suffix of ["creditcard", "creditcards", "card", "cards", "bank", "loan", "insurance"]) {
     if (compact.endsWith(suffix) && compact.length > suffix.length + 2) {
       out.add(compact.slice(0, -suffix.length));
@@ -39984,8 +39986,8 @@ function accessoryScope(title) {
 function declaredTypes(title) {
   const t = ` ${primarySegment(title).toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim()} `;
   const out = /* @__PURE__ */ new Set();
-  for (const [type, words3] of TYPE_WORDS) {
-    if (words3.some((w) => t.includes(` ${w} `) || t.includes(` ${w}s `))) out.add(type);
+  for (const [type, words4] of TYPE_WORDS) {
+    if (words4.some((w) => t.includes(` ${w} `) || t.includes(` ${w}s `))) out.add(type);
   }
   return out;
 }
@@ -45663,8 +45665,8 @@ function bestUnitPricesPerStore(name, offers) {
   let bestScore = -1;
   const scored = [];
   for (const [key, rows] of groups) {
-    const words3 = new Set(key.split(" "));
-    const match = want.filter((t) => words3.has(t)).length;
+    const words4 = new Set(key.split(" "));
+    const match = want.filter((t) => words4.has(t)).length;
     if (match === 0 && want.length > 0) continue;
     const sellers = new Set(rows.map((r) => r.seller)).size;
     const min = Math.min(...rows.filter((r) => r.price > 0).map((r) => r.price), Infinity);
@@ -45994,15 +45996,15 @@ function sizeTokens(text) {
   return Array.from(new Set(out)).sort();
 }
 function ccCardKey(title) {
-  const words3 = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !CC_GENERIC.has(w));
-  return words3.length ? [...new Set(words3)].sort().join(" ") : null;
+  const words4 = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !CC_GENERIC.has(w));
+  return words4.length ? [...new Set(words4)].sort().join(" ") : null;
 }
 function productSig(title, brand) {
   const t = String(title || "").toLowerCase();
   const sizes = sizeTokens(t).join(",");
-  const words3 = t.replace(UNIT_RE, " ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !NOISE2.has(w)).map((w) => w.replace(/(ies|es|s)$/, ""));
+  const words4 = t.replace(UNIT_RE, " ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !NOISE2.has(w)).map((w) => w.replace(/(ies|es|s)$/, ""));
   const b = String(brand || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const uniq = Array.from(new Set(words3));
+  const uniq = Array.from(new Set(words4));
   if (uniq.length < 2) return null;
   return { brand: b, words: uniq, sizes };
 }
@@ -46018,9 +46020,9 @@ function sameProduct(a, b) {
 }
 function stripFormatGroups(lowered) {
   return lowered.replace(/\(([^)]*)\)/g, (whole, inner) => {
-    const words3 = String(inner || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    if (!words3.length) return whole;
-    return words3.every((w) => FORMAT_WORDS.has(w)) ? " " : whole;
+    const words4 = String(inner || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (!words4.length) return whole;
+    return words4.every((w) => FORMAT_WORDS.has(w)) ? " " : whole;
   });
 }
 function movieKey(title, city) {
@@ -49041,8 +49043,8 @@ function titleFromSlug(u) {
   const segs = decodeURIComponent(u.pathname).split("/").filter(Boolean);
   let best = "";
   for (const seg of segs) {
-    const words3 = seg.replace(/\.(html?|php|aspx?)$/i, "").split(/[-_+]+/).filter(Boolean);
-    const good = words3.filter((w) => !JUNK_SLUG.test(w) && !/^\d{8,}$/.test(w));
+    const words4 = seg.replace(/\.(html?|php|aspx?)$/i, "").split(/[-_+]+/).filter(Boolean);
+    const good = words4.filter((w) => !JUNK_SLUG.test(w) && !/^\d{8,}$/.test(w));
     if (good.length >= 2 && good.join(" ").length > best.length) best = good.join(" ");
   }
   best = best.replace(/\s+/g, " ").trim();
@@ -49079,8 +49081,8 @@ function searchableTitle(t) {
   const paren = t.match(/\(([^)]{2,40})\)/);
   const noParen = t.replace(/\([^)]*\)/g, " ");
   let head3 = noParen.split(/\s*[,|]\s*|\s+-\s+|\s+with\s+/i)[0].replace(/\/(\d+)\b/g, "").replace(/\s+/g, " ").trim();
-  const words3 = head3.split(" ");
-  if (words3.length > 8) head3 = words3.slice(0, 8).join(" ");
+  const words4 = head3.split(" ");
+  if (words4.length > 8) head3 = words4.slice(0, 8).join(" ");
   const cap2 = paren && /\d+\s?(gb|tb|ml|l|kg|g)\b/i.test(paren[1]) ? ` ${paren[1].match(/\d+\s?(gb|tb|ml|l|kg|g)\b/i)[0].replace(/\s+/, "")}` : "";
   return (head3 + cap2).trim() || t.slice(0, 80);
 }
@@ -50663,9 +50665,316 @@ var init_assistantThread = __esm({
   }
 });
 
+// server/lens/conversationBrain.ts
+function readMath(text) {
+  const t = norm9(text);
+  const pctOf2 = t.match(/^(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)\s*(?:of|ka)\s*(\d+(?:\.\d+)?)$/) || t.match(/^(\d+(?:\.\d+)?)\s*(?:ka|of)\s*(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)$/);
+  if (pctOf2) {
+    const p = Number(pctOf2[1]);
+    const base = Number(pctOf2[2]);
+    return Math.round(p / 100 * base * 100) / 100;
+  }
+  const plain2 = t.replace(/\s+/g, "");
+  if (!/^[-+*/().\d]+$/.test(plain2) || !/[-+*/]/.test(plain2)) return null;
+  try {
+    const tokens3 = plain2.match(/\d+(?:\.\d+)?|[-+*/()]/g) || [];
+    const out = [];
+    const ops = [];
+    const prec = { "+": 1, "-": 1, "*": 2, "/": 2 };
+    const apply = () => {
+      const op = ops.pop();
+      const b = out.pop();
+      const a = out.pop();
+      out.push(op === "+" ? a + b : op === "-" ? a - b : op === "*" ? a * b : b === 0 ? NaN : a / b);
+    };
+    for (const tk of tokens3) {
+      if (/^\d/.test(tk)) out.push(Number(tk));
+      else if (tk === "(") ops.push(tk);
+      else if (tk === ")") {
+        while (ops.length && ops[ops.length - 1] !== "(") apply();
+        ops.pop();
+      } else {
+        while (ops.length && prec[ops[ops.length - 1]] >= prec[tk]) apply();
+        ops.push(tk);
+      }
+    }
+    while (ops.length) apply();
+    const v = out.pop();
+    return typeof v === "number" && Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : null;
+  } catch {
+    return null;
+  }
+}
+function money3(n) {
+  return `\u20B9${n.toLocaleString("en-IN")}`;
+}
+function looksLikeSearch(text, brain = readQuestion(text)) {
+  if (brain.vertical) return true;
+  if (brain.route || brain.budget || brain.quantity || brain.pincode || brain.passengers) return true;
+  return /\b(?:price|rate|fare|ticket|deal|offer|coupon|discount|sasta|sasti|sabse|cheap|buy|kharid|order|book|booking|hotel|flight|bus|train|movie|show|grocery|atta|rice|chawal|loan|insurance|credit card|near me|ke paas)\b/.test(norm9(text));
+}
+function readConversation(raw, opts = {}) {
+  const text = String(raw || "").slice(0, 400);
+  const t = norm9(text);
+  const n = words2(text).length;
+  if (!t) return { kind: "unknown", unknown: true };
+  const now = opts.now || /* @__PURE__ */ new Date();
+  const brain = readQuestion(text);
+  const asksForFacts = !brain.vertical && !brain.route && !brain.quantity && !brain.budget;
+  if (asksForFacts) {
+    for (const d of DOMAIN) {
+      if (d.re.test(t)) return { kind: "domain", reply: d.reply };
+    }
+  }
+  if (looksLikeSearch(text, brain)) return { kind: "search" };
+  const math = readMath(text);
+  if (math !== null) {
+    const hasPct = /%|percent|pratishat/.test(t);
+    return {
+      kind: "math",
+      value: math,
+      reply: hasPct ? `${money3(math)}.` : `${math.toLocaleString("en-IN")}.`
+    };
+  }
+  if (TIME_Q.test(t)) {
+    const time = now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+    const date = now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+    return { kind: "time", reply: `It is ${time} IST, ${date}.` };
+  }
+  for (const l of opts.learned || []) {
+    const lq = norm9(l.question);
+    if (!lq) continue;
+    if (t === lq || lq.length >= 6 && t.includes(lq) || t.length >= 6 && lq.includes(t)) {
+      return { kind: "learned", reply: l.answer };
+    }
+  }
+  if (HOW_ARE_YOU.test(t)) {
+    return {
+      kind: "howareyou",
+      reply: "Main badhiya hoon, poochhne ke liye shukriya. Aap batao, kya dhoondh rahe ho aaj: koi fare, hotel, grocery ka rate, ya picture?"
+    };
+  }
+  if (GREETING.test(t) && n <= 4) {
+    return {
+      kind: "greeting",
+      reply: "Namaste. Batao kya chahiye: flight ya bus ka fare, hotel, 10-minute grocery, khaana, movie show, ya koi shopping product. Main live price nikaal deta hoon."
+    };
+  }
+  if (THANKS.test(t) && n <= 6) return { kind: "thanks", reply: "Koi baat nahi. Kuch aur chahiye to bata dena." };
+  if (BYE.test(t) && n <= 6) return { kind: "bye", reply: "Theek hai, phir milte hain. Price check karna ho to yaad rakhna, Try1Second ek sawaal me nikaal deta hai." };
+  if (IDENTITY.test(t)) {
+    return {
+      kind: "identity",
+      reply: "Main Try1Second ka apna assistant hoon, koi bahar ka model nahi. Main aapke sawaal ko padh kar sahi vertical chunta hoon aur usi waqt sellers se live price laata hoon, taaki aapko sabse sasta rate ek jagah mile."
+    };
+  }
+  if (CAPABILITY.test(t)) {
+    return {
+      kind: "capability",
+      reply: "Main ye kar sakta hoon: (1) kisi bhi product ka sabse sasta live price, (2) flight, bus aur hotel ka fare date ke saath, (3) 10-minute grocery aur food delivery ka comparison, (4) movie shows aur nearby places, (5) loan, insurance, credit card aur account options, (6) aapke pichhle sawaal ka context yaad rakh kar aage ka jawab. Bas sawaal normal Hindi, English ya Hinglish me likho."
+    };
+  }
+  if (LANGUAGE.test(t)) {
+    return {
+      kind: "language",
+      reply: "Hindi, English aur Hinglish, teeno samajhta hoon, aur Devanagari me likha sawaal bhi padh leta hoon. Jawab usi bhasha me deta hoon jisme aapne poocha."
+    };
+  }
+  return { kind: "unknown", unknown: true };
+}
+function unknownReply(raw) {
+  const q3 = String(raw || "").trim().slice(0, 80);
+  return `Ye sawaal mere paas verify karke rakhne ke liye nahi hai, is liye main andaaza nahi lagaunga${q3 ? ` ("${q3}")` : ""}. Jo main pakka kar sakta hoon: kisi product ka sabse sasta live price, flight/bus/hotel ka fare, grocery aur food comparison, movie shows, nearby places, loan/insurance/credit card options. Wahi poochho, ya Try1Second ke baare me kuch bhi poochho (free hai ya nahi, kaunse sites se compare karta hai, price kaise verify hota hai).`;
+}
+var norm9, words2, DOMAIN, GREETING, HOW_ARE_YOU, THANKS, BYE, IDENTITY, CAPABILITY, LANGUAGE, TIME_Q;
+var init_conversationBrain = __esm({
+  "server/lens/conversationBrain.ts"() {
+    init_ownBrain();
+    norm9 = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}\s%+*/().-]/gu, " ").replace(/\s+/g, " ").trim();
+    words2 = (s) => norm9(s).split(" ").filter(Boolean);
+    DOMAIN = [
+      {
+        re: /\b(what is try1second|try1second kya (?:hai|h)|kya hai try1second|about try1second)\b/,
+        reply: "Try1Second is India's multi-vertical metasearch: one question and it checks flights, hotels, buses, 10-minute grocery, food delivery, movies, cabs, shopping and more, then shows the lowest live price with the seller named. It does not sell anything itself, so it has no reason to push one shop."
+      },
+      {
+        re: /\b(is it free|free hai|kitna paisa|paise lagte|charge|fees|subscription)\b/,
+        reply: "It is free for you. Try1Second earns a small affiliate commission from the seller when you buy through a link, and the price you pay stays the seller's own price. No markup, no subscription, no card details taken here."
+      },
+      {
+        re: /\b(how do you (?:get|verify) (?:the )?price|price verified|bharosa|trust|accurate|sahi price)\b/,
+        reply: "Every price is read live from the seller's own page or feed, then labelled: live-verified when it was just fetched, last-verified with the time when it came from our catalogue. If a price cannot be verified you will see the card say so instead of a guessed number."
+      },
+      {
+        re: /\b(which (?:sites|sellers|apps)|kaunse (?:sites|apps)|partners)\b/,
+        reply: "It compares the big marketplaces and specialists per vertical, for example Amazon, Flipkart, JioMart, Blinkit, Zepto, Swiggy Instamart, BigBasket, Swiggy, Zomato, MakeMyTrip, Goibibo, Booking.com, Agoda, OYO, Cleartrip, EaseMyTrip, Ixigo, Yatra, RedBus, AbhiBus, IRCTC partners, PVR and INOX for shows, plus Ola, Uber and Rapido for rides. The exact set for your question is named under every answer."
+      },
+      {
+        re: /\b(app|download|android|ios|play store)\b.*\b(try1second|app)\b|\b(try1second app|app kaha se)\b/,
+        reply: "The Android app is on the Play Store as Try1Second, and the same engine runs at try1second.com. Both show the same prices from the same pipeline."
+      },
+      {
+        re: /\b(how do you (?:make|earn) money|business model|commission)\b/,
+        reply: "Only affiliate commission from the seller when you buy through a Try1Second link, plus display ads that never sit on top of a price. Nothing is sponsored into the cheapest line: the order is decided by the effective price after fees."
+      },
+      {
+        re: /\b(contact|support|help chahiye|complaint|email)\b/,
+        reply: "You can reach the team from the Contact link in the footer of try1second.com, or reply here with the question and the seller you were looking at."
+      },
+      {
+        re: /\b(data|privacy|safe|safe hai)\b/,
+        reply: "No card details are ever taken here, and the click tracking stores no email, phone, IP or user agent. Your location is used only to pick the nearest dark store or cinema for the search you just ran."
+      }
+    ];
+    GREETING = /^(?:hi+|hello+|hey+|helo|hii|namaste|namaskar|salaam|ram ram|good (?:morning|afternoon|evening|night)|gm|gn)\b/;
+    HOW_ARE_YOU = /\b(?:how are you|how r u|how do you do|kaise ho|kaisi ho|kaise hain|kya haal|haal chaal|sab badhiya|sab theek)\b/;
+    THANKS = /\b(?:thank you|thanks|thnx|thx|shukriya|dhanyavad|dhanyawad|bohot dhanyavad)\b/;
+    BYE = /\b(?:bye|goodbye|good bye|alvida|see you|chalo bye|ok bye|milte hai)\b/;
+    IDENTITY = /\b(?:who are you|what are you|your name|tum kaun|tum kon|aap kaun|tumhara naam|aapka naam|tumhe kisne banaya)\b/;
+    CAPABILITY = /\b(?:what can you do|what do you do|kya kar sakte|kya kya kar sakte|kya kar skte|tumse kya|features|madad kar sakte|help me)\b/;
+    LANGUAGE = /\b(?:hindi|english|hinglish)\b.*\b(?:bol|speak|samajh|samajhte|aata)\b|\b(?:kaunsi language|which language)\b/;
+    TIME_Q = /\b(?:what(?:'s| is)? the time|time kya|kitne baje|abhi kitna time|aaj ki (?:date|tareekh)|today'?s date|date kya hai|kya din hai)\b/;
+  }
+});
+
+// server/lens/brainLearning.ts
+async function ensureBrainTables() {
+  if (tablesReady) return;
+  const store7 = getStore();
+  await store7.execute(
+    `CREATE TABLE IF NOT EXISTS ${UNKNOWN_TABLE} (
+       q_key VARCHAR(191) PRIMARY KEY,
+       sample VARCHAR(255) NOT NULL,
+       times_seen INT NOT NULL DEFAULT 1,
+       first_seen DATETIME NOT NULL,
+       last_seen DATETIME NOT NULL,
+       resolved TINYINT NOT NULL DEFAULT 0
+     )`
+  );
+  await store7.execute(
+    `CREATE TABLE IF NOT EXISTS ${LEARNED_TABLE} (
+       q_key VARCHAR(191) PRIMARY KEY,
+       question VARCHAR(255) NOT NULL,
+       answer TEXT NOT NULL,
+       source VARCHAR(32) NOT NULL DEFAULT 'admin',
+       times_used INT NOT NULL DEFAULT 0,
+       created_at DATETIME NOT NULL
+     )`
+  );
+  tablesReady = true;
+}
+async function recordUnknown(raw) {
+  const qKey = norm10(raw);
+  if (!qKey || qKey.length < 2) return;
+  try {
+    await ensureBrainTables();
+    const store7 = getStore();
+    await store7.execute(
+      `INSERT INTO ${UNKNOWN_TABLE} (q_key, sample, times_seen, first_seen, last_seen, resolved)
+       VALUES (?, ?, 1, NOW(), NOW(), 0)
+       ON DUPLICATE KEY UPDATE times_seen = times_seen + 1, last_seen = NOW(), sample = VALUES(sample)`,
+      [qKey, String(raw).slice(0, 250)]
+    );
+  } catch (e2) {
+    log.debug("Brain", "could not record an unknown question", { error: String(e2).slice(0, 120) });
+  }
+}
+async function resolveUnknown(raw) {
+  const qKey = norm10(raw);
+  if (!qKey) return;
+  try {
+    await ensureBrainTables();
+    await getStore().execute(`UPDATE ${UNKNOWN_TABLE} SET resolved = 1 WHERE q_key = ?`, [qKey]);
+  } catch {
+  }
+}
+async function learnedAnswers(force = false) {
+  if (!force && Date.now() - cache11.at < CACHE_MS3) return cache11.rows;
+  try {
+    await ensureBrainTables();
+    const rows = await getStore().query(
+      `SELECT question, answer FROM ${LEARNED_TABLE} ORDER BY times_used DESC LIMIT 400`
+    );
+    const mapped = (rows || []).map((r) => ({ question: String(r.question), answer: String(r.answer) }));
+    cache11 = { at: Date.now(), rows: mapped };
+    return mapped;
+  } catch {
+    return cache11.rows;
+  }
+}
+async function teach(question, answer, source = "admin") {
+  const qKey = norm10(question);
+  const a = String(answer || "").trim();
+  if (!qKey || qKey.length < 2 || !a) return false;
+  await ensureBrainTables();
+  await getStore().execute(
+    `INSERT INTO ${LEARNED_TABLE} (q_key, question, answer, source, times_used, created_at)
+     VALUES (?, ?, ?, ?, 0, NOW())
+     ON DUPLICATE KEY UPDATE answer = VALUES(answer), source = VALUES(source)`,
+    [qKey, String(question).slice(0, 250), a.slice(0, 4e3), source]
+  );
+  cache11 = { at: 0, rows: [] };
+  await getStore().execute(`UPDATE ${UNKNOWN_TABLE} SET resolved = 1 WHERE q_key = ?`, [qKey]).catch(() => void 0);
+  return true;
+}
+async function countLearnedUse(raw) {
+  const qKey = norm10(raw);
+  if (!qKey) return;
+  await getStore().execute(`UPDATE ${LEARNED_TABLE} SET times_used = times_used + 1 WHERE q_key = ?`, [qKey]).catch(() => void 0);
+}
+async function brainDigest(limit = 40) {
+  await ensureBrainTables();
+  const store7 = getStore();
+  const learnedRows = await store7.query(
+    `SELECT question, answer, source, times_used FROM ${LEARNED_TABLE} ORDER BY times_used DESC, created_at DESC LIMIT ?`,
+    [limit]
+  ).catch(() => []);
+  const gapRows = await store7.query(
+    `SELECT sample, times_seen, last_seen FROM ${UNKNOWN_TABLE} WHERE resolved = 0 ORDER BY times_seen DESC, last_seen DESC LIMIT ?`,
+    [limit]
+  ).catch(() => []);
+  const totals = await store7.query(
+    `SELECT
+       (SELECT COUNT(*) FROM ${LEARNED_TABLE}) AS learned,
+       (SELECT COUNT(*) FROM ${UNKNOWN_TABLE} WHERE resolved = 0) AS openGaps,
+       (SELECT COUNT(*) FROM ${UNKNOWN_TABLE} WHERE resolved = 1) AS resolvedGaps`
+  ).catch(() => []);
+  return {
+    learned: (learnedRows || []).map((r) => ({
+      question: String(r.question),
+      answer: String(r.answer),
+      source: String(r.source || "admin"),
+      timesUsed: Number(r.times_used || 0)
+    })),
+    gaps: (gapRows || []).map((r) => ({
+      question: String(r.sample),
+      timesSeen: Number(r.times_seen || 0),
+      lastSeen: String(r.last_seen || "")
+    })),
+    totals: {
+      learned: Number(totals?.[0]?.learned || 0),
+      openGaps: Number(totals?.[0]?.openGaps || 0),
+      resolvedGaps: Number(totals?.[0]?.resolvedGaps || 0)
+    }
+  };
+}
+var UNKNOWN_TABLE, LEARNED_TABLE, norm10, tablesReady, cache11, CACHE_MS3;
+var init_brainLearning = __esm({
+  "server/lens/brainLearning.ts"() {
+    init_db();
+    init_logger();
+    UNKNOWN_TABLE = "assistant_brain_unknown";
+    LEARNED_TABLE = "assistant_brain_learned";
+    norm10 = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 190);
+    tablesReady = false;
+    cache11 = { at: 0, rows: [] };
+    CACHE_MS3 = 5 * 60 * 1e3;
+  }
+});
+
 // server/lens/searchMemory.ts
 function memoryKey(k) {
-  return [norm9(k.vertical), norm9(k.query), norm9(k.city), norm9(k.depart || "")].join("|");
+  return [norm11(k.vertical), norm11(k.query), norm11(k.city), norm11(k.depart || "")].join("|");
 }
 async function ensureSearchMemoryTable() {
   const store7 = getStore();
@@ -50854,12 +51163,12 @@ async function rememberQuestionRoute(sig, learned) {
     log.debug("memory", "question route remember skipped", { error: String(e2) });
   }
 }
-var norm9, TABLE, parseJson, reliabilityMemo, RELIABILITY_TTL_MS, ROUTE_TABLE, routeTableReady, ROUTE_TTL_MS;
+var norm11, TABLE, parseJson, reliabilityMemo, RELIABILITY_TTL_MS, ROUTE_TABLE, routeTableReady, ROUTE_TTL_MS;
 var init_searchMemory = __esm({
   "server/lens/searchMemory.ts"() {
     init_db();
     init_logger();
-    norm9 = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+    norm11 = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
     TABLE = "assistant_search_memory";
     parseJson = (raw, fallback) => {
       try {
@@ -53867,7 +54176,7 @@ function pointer(url, category) {
     direct: true
   });
 }
-function norm10(name) {
+function norm12(name) {
   return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 async function resolveNearbyLocation(lat, lng, city) {
@@ -54137,8 +54446,8 @@ async function wikidataNearby(lat, lng, category) {
     const plng = Number(m[1]);
     const plat = Number(m[2]);
     if (!Number.isFinite(plat) || !Number.isFinite(plng)) continue;
-    if (isJunkName(name) || seen.has(norm10(name))) continue;
-    seen.add(norm10(name));
+    if (isJunkName(name) || seen.has(norm12(name))) continue;
+    seen.add(norm12(name));
     rows.push(baseOsmRow({
       name,
       cat: category,
@@ -54485,7 +54794,7 @@ async function catalogueNearby(city, category) {
       [city]
     ).catch(() => []);
     return rows.map((r) => ({
-      id: `c-${norm10(r.title).replace(/ /g, "-").slice(0, 40)}`,
+      id: `c-${norm12(r.title).replace(/ /g, "-").slice(0, 40)}`,
       name: String(r.title || r.seller),
       category: "hotels",
       subcategory: "live catalogue price",
@@ -54518,8 +54827,8 @@ function dedupe(rows) {
   const contains = (a, b) => a.length >= 8 && b.length >= 8 && (a.includes(b) || b.includes(a));
   const weight = (r) => (r.rating !== null ? 4 : 0) + (r.price !== null ? 3 : 0) + (r.imageUrl && !isTileUrl(r.imageUrl) ? 2 : 0) + (r.website ? 1 : 0);
   for (const row of rows) {
-    const name = norm10(row.name);
-    const clash = kept.find((k) => (norm10(k.name) === name || contains(norm10(k.name), name)) && sameSpot(k, row));
+    const name = norm12(row.name);
+    const clash = kept.find((k) => (norm12(k.name) === name || contains(norm12(k.name), name)) && sameSpot(k, row));
     if (clash) {
       const [win, lose] = weight(row) > weight(clash) ? [row, clash] : [clash, row];
       const merged = {
@@ -54673,7 +54982,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
   if (oyo.note) notes.push(`OYO: ${oyo.note}`);
   const coordBy = /* @__PURE__ */ new Map();
   for (const row of [...google.rows, ...osm.rows]) {
-    if (row.lat !== null && row.lng !== null) coordBy.set(norm10(row.name), { lat: row.lat, lng: row.lng, distance: row.distanceKm });
+    if (row.lat !== null && row.lng !== null) coordBy.set(norm12(row.name), { lat: row.lat, lng: row.lng, distance: row.distanceKm });
   }
   const wanted = [...swiggy.rows, ...oyo.rows].filter((p) => category === "all" || p.category === category);
   const head3 = wanted.slice(0, 8);
@@ -54691,7 +55000,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
     return out;
   };
   const lookedStage = politePool(head3, 3, async (p) => {
-    const hit = coordBy.get(norm10(p.name));
+    const hit = coordBy.get(norm12(p.name));
     if (hit) return { p, coords: { lat: hit.lat, lng: hit.lng }, distance: hit.distance };
     let geo = await photonCoords(p.name, { lat: location.lat, lng: location.lng });
     if (!geo && p.address) {
@@ -54701,10 +55010,10 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
   });
   const looked = await stage("photon", lookedStage, Math.max(150, Math.min(400, budgetMs / 2)), []);
   const lookedByRow = /* @__PURE__ */ new Map();
-  for (const l of looked || []) if (l && l.p) lookedByRow.set(norm10(l.p.name), l);
+  for (const l of looked || []) if (l && l.p) lookedByRow.set(norm12(l.p.name), l);
   const enriched = [
     ...wanted.slice(0, 8).map((p) => {
-      const hit = lookedByRow.get(norm10(p.name));
+      const hit = lookedByRow.get(norm12(p.name));
       return enrichedToRow(p, hit ? hit.coords : null, hit ? hit.distance : null);
     }),
     ...wanted.slice(8).map((p) => enrichedToRow(p, null, null))
@@ -55098,7 +55407,7 @@ async function nearbyEmergencyAnswer(input) {
   }
   if (!rows.length) {
     rows = serviceNetworks(category).map((n) => ({
-      id: `net-${category}-${norm10(n.name).replace(/ /g, "-").slice(0, 30)}`,
+      id: `net-${category}-${norm12(n.name).replace(/ /g, "-").slice(0, 30)}`,
       name: n.name,
       category,
       subcategory: n.sub || null,
@@ -55563,7 +55872,7 @@ function pickRows(results, limit = MAX_PER_KIND, allowUnpriced = false) {
   const seen = /* @__PURE__ */ new Set();
   const rows = [];
   for (const r of results || []) {
-    const price2 = money3(r?.prices?.effectivePrice ?? r?.prices?.mandatoryTotal ?? r?.primaryPrice);
+    const price2 = money4(r?.prices?.effectivePrice ?? r?.prices?.mandatoryTotal ?? r?.primaryPrice);
     if (!price2 && !allowUnpriced) continue;
     const seller = String(r?.seller || r?.provider || r?.source || "").trim();
     const title = String(r?.title || "").trim();
@@ -55668,7 +55977,7 @@ async function fetchLiveQuotes(city, startDate, originCity) {
 function cheapest2(q3) {
   return q3.length ? q3[0].price : 0;
 }
-var MAX_PER_KIND, PER_SEARCH_MS, FLIGHT_SEARCH_MS, TOTAL_BUDGET_MS, budgetDeadline, money3;
+var MAX_PER_KIND, PER_SEARCH_MS, FLIGHT_SEARCH_MS, TOTAL_BUDGET_MS, budgetDeadline, money4;
 var init_tripQuotes = __esm({
   "server/trip/tripQuotes.ts"() {
     init_searchOrchestrator();
@@ -55677,7 +55986,7 @@ var init_tripQuotes = __esm({
     FLIGHT_SEARCH_MS = 16e3;
     TOTAL_BUDGET_MS = 32e3;
     budgetDeadline = Number.POSITIVE_INFINITY;
-    money3 = (x) => {
+    money4 = (x) => {
       const v = Math.round(Number(x));
       return Number.isFinite(v) && v > 0 ? v : 0;
     };
@@ -57819,8 +58128,8 @@ function findPlace(raw) {
   const key = String(raw || "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
   if (!key) return null;
   if (PLACES[key]) return PLACES[key];
-  const words3 = key.split(" ");
-  for (const w of words3) {
+  const words4 = key.split(" ");
+  for (const w of words4) {
     if (PLACES[w]) return PLACES[w];
     const combo = Object.keys(PLACES).find((k) => k.endsWith(`_${w}`));
     if (combo) return PLACES[combo];
@@ -59585,9 +59894,9 @@ function sameSubject(title, asked) {
     "viewpoint",
     "sunset"
   ]);
-  const words3 = (t2) => String(t2 || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
-  const titleWords = new Set(words3(title));
-  const askedWords = words3(asked);
+  const words4 = (t2) => String(t2 || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
+  const titleWords = new Set(words4(title));
+  const askedWords = words4(asked);
   if (!titleWords.size || !askedWords.length) return false;
   const distinctive = askedWords.filter((w) => !STOP5.has(w));
   const pool2 = distinctive.length ? distinctive : askedWords;
@@ -59829,12 +60138,12 @@ __export(productSeries_exports, {
   queryIdentity: () => queryIdentity,
   variantOf: () => variantOf
 });
-function words2(s) {
+function words3(s) {
   return String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 }
 function queryIdentity(query) {
   const out = [];
-  for (const w of words2(query)) {
+  for (const w of words3(query)) {
     if (w.length < 2 || NOISE4.has(w)) continue;
     if (/^\d+\s*(gb|tb)$/.test(w) || /^(gb|tb)$/.test(w)) continue;
     out.push(w);
@@ -59850,7 +60159,7 @@ function capacities(title) {
 function modelName(title) {
   const head3 = String(title || "").split(/[,(|–-]/)[0].replace(/\b\d{2,4}\s?(gb|tb)\b/gi, " ");
   const keep = [];
-  for (const w of words2(head3)) {
+  for (const w of words3(head3)) {
     if (NOISE4.has(w) || /^\d{2,4}(gb|tb)$/.test(w)) continue;
     if (COLOUR.test(w)) continue;
     keep.push(w);
@@ -62011,6 +62320,8 @@ var init_routes = __esm({
     init_assistantAi();
     init_funnel();
     init_assistantThread();
+    init_conversationBrain();
+    init_brainLearning();
     init_questionNormalizer();
     init_searchMemory();
     init_sameProduct();
@@ -62049,6 +62360,27 @@ var init_routes = __esm({
       const cutoff = Date.now() - 24 * 36e5;
       while (clientDiag.length > 200 || clientDiag[0] && clientDiag[0].at < cutoff) clientDiag.shift();
       res.json({ ok: true });
+    });
+    apiRouter.get("/admin/brain", authMiddleware, requireAdmin, async (_req, res) => {
+      try {
+        const digest = await brainDigest(40);
+        res.json({ ok: true, ...digest });
+      } catch (e2) {
+        res.status(500).json({ ok: false, error: String(e2?.message || e2).slice(0, 200) });
+      }
+    });
+    apiRouter.post("/admin/brain/teach", authMiddleware, requireAdmin, async (req, res) => {
+      const question = String(req.body?.question || "").slice(0, 250);
+      const answer = String(req.body?.answer || "").slice(0, 4e3);
+      if (question.trim().length < 2 || answer.trim().length < 2) {
+        return res.status(400).json({ ok: false, error: "question and answer are both required" });
+      }
+      try {
+        const stored2 = await teach(question, answer, "admin");
+        res.json({ ok: stored2, question, live: stored2 });
+      } catch (e2) {
+        res.status(500).json({ ok: false, error: String(e2?.message || e2).slice(0, 200) });
+      }
     });
     apiRouter.get("/admin/client-diag", authMiddleware, requireAdmin, (_req, res) => {
       const cutoff = Date.now() - 24 * 36e5;
@@ -63130,7 +63462,7 @@ var init_routes = __esm({
         console.error(JSON.stringify({ dbg: "scrape/live runSearch", q: input.query, v: String(input.vertical), n: response.results.length, servedFrom: response.state.servedFrom }));
       }
       const STOP5 = /* @__PURE__ */ new Set(["in", "near", "the", "a", "an", "of", "for", "to", "from", "with", "and", "best", "cheap", "cheapest", "online", "buy", "price", "under", "below"]);
-      const words3 = input.query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP5.has(w));
+      const words4 = input.query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP5.has(w));
       const stem = (w) => w.replace(/(ies|es|s)$/, "");
       const SYNONYM = {
         television: ["tv", "telly"],
@@ -63152,7 +63484,7 @@ var init_routes = __esm({
         smartphone: ["mobile", "phone"],
         powerbank: ["power"]
       };
-      const stems = words3.map(stem);
+      const stems = words4.map(stem);
       const stemMatches = (t, w) => {
         if (new RegExp(`\\b${w}`).test(t)) return true;
         for (const syn of SYNONYM[w] || []) {
@@ -64132,6 +64464,44 @@ var init_routes = __esm({
         req.headers["x-t1s-session"] || req.body?.sessionId || ""
       ).slice(0, 80);
       const subject = readSubject(sessionId);
+      if (text.trim()) {
+        const learned = await learnedAnswers().catch(() => []);
+        const turn = readConversation(text, { learned });
+        if (turn.kind !== "search" && turn.kind !== "unknown") {
+          if (turn.kind === "learned") void countLearnedUse(text).catch(() => void 0);
+          return res.json({
+            success: true,
+            understood: true,
+            assumedVertical: false,
+            vertical: null,
+            query: text,
+            reply: turn.reply || "",
+            results: [],
+            count: 0,
+            pendingRefresh: false,
+            sourcesSucceeded: [],
+            conversation: turn.kind,
+            latencyMs: Date.now() - started4
+          });
+        }
+        if (turn.kind === "unknown") {
+          void recordUnknown(text).catch(() => void 0);
+          return res.json({
+            success: true,
+            understood: false,
+            assumedVertical: false,
+            vertical: null,
+            query: text,
+            reply: unknownReply(text),
+            results: [],
+            count: 0,
+            pendingRefresh: false,
+            sourcesSucceeded: [],
+            conversation: "unknown",
+            latencyMs: Date.now() - started4
+          });
+        }
+      }
       const verdict = classifyFollowUp(text, subject);
       if (verdict.follow && subject) {
         return answerFollowUp(res, { subject, verdict, sessionId, text, started: started4 });
@@ -64356,6 +64726,7 @@ var init_routes = __esm({
         const shaped = altSearchInput ? mergeDualRows(primaryShaped, altShaped, { primary: String(searchInput.vertical), secondary: altVertical }, 10) : primaryShaped;
         void ensureSearchMemoryTable().then(() => rememberAnswer(memKey, { rows, sellers: sourcesSucceeded.map((id) => id.replace(/^w_[a-z]+_/, "")) })).catch(() => void 0);
         if (rows.length) {
+          void resolveUnknown(text).catch(() => void 0);
           void rememberQuestionRoute(qSig, {
             vertical: String(searchInput.vertical || meta.vertical || ""),
             query: String(searchInput.query || meta.query || ""),
@@ -65214,7 +65585,7 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
 
 // server/admin/referralReport.ts
 async function timeColumn(store7, table) {
-  const hit = cache11.get(table);
+  const hit = cache12.get(table);
   if (hit) return hit;
   let col = "created_at";
   try {
@@ -65229,7 +65600,7 @@ async function timeColumn(store7, table) {
     else if (names.has("created_date")) col = "created_date";
   } catch {
   }
-  cache11.set(table, col);
+  cache12.set(table, col);
   return col;
 }
 async function referralsReport(store7, daysInput) {
@@ -65318,10 +65689,10 @@ async function referralsReport(store7, daysInput) {
     recent
   };
 }
-var cache11;
+var cache12;
 var init_referralReport = __esm({
   "server/admin/referralReport.ts"() {
-    cache11 = /* @__PURE__ */ new Map();
+    cache12 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -66338,7 +66709,7 @@ function splitCsv(line) {
   return out.map((s) => s.trim());
 }
 async function loadOpenFlights(fetchFn) {
-  if (cache12 && Date.now() - cache12.at < 24 * 36e5) return cache12;
+  if (cache13 && Date.now() - cache13.at < 24 * 36e5) return cache13;
   const [apRaw, alRaw, rtRaw] = await Promise.all([
     fetchFn(`${BASE}/airports.dat`),
     fetchFn(`${BASE}/airlines.dat`),
@@ -66356,7 +66727,7 @@ async function loadOpenFlights(fetchFn) {
     const f = l.split(",");
     return { airlineIata: f[0], srcIata: f[2], dstIata: f[4], stops: Number(f[7]) };
   }).filter((r) => r.srcIata && r.dstIata && r.srcIata !== "\\N" && r.dstIata !== "\\N");
-  cache12 = { at: Date.now(), airports, airlines, routes };
+  cache13 = { at: Date.now(), airports, airlines, routes };
   return { airports, airlines, routes };
 }
 function matchAirports(airports, input) {
@@ -66429,12 +66800,12 @@ function parseRoute(airports, airlines, routes, source, fromCity, toCity, date, 
   }
   return out.slice(0, 20);
 }
-var BASE, cache12, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
+var BASE, cache13, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
 var init_openflights = __esm({
   "server/workers/parsers/openflights.ts"() {
     init_contract();
     BASE = "https://raw.githubusercontent.com/jpatokal/openflights/master/data";
-    cache12 = null;
+    cache13 = null;
     CITY_ALIASES2 = {
       "new delhi": "delhi",
       "bengaluru": "bangalore",
@@ -67052,9 +67423,9 @@ function splitCsvLine(line) {
 }
 function headerIndex(headers, key) {
   const wanted = HEADER_ALIASES[key] || [];
-  const norm11 = headers.map((h) => h.toLowerCase().replace(/[()]/g, " ").replace(/\s+/g, " ").trim());
+  const norm13 = headers.map((h) => h.toLowerCase().replace(/[()]/g, " ").replace(/\s+/g, " ").trim());
   for (const w of wanted) {
-    const i = norm11.findIndex((h) => h === w || h.startsWith(`${w} `));
+    const i = norm13.findIndex((h) => h === w || h.startsWith(`${w} `));
     if (i >= 0) return i;
   }
   return -1;
@@ -71225,14 +71596,14 @@ async function fetchOffers() {
 }
 async function loadPriceIndex() {
   const now = Date.now();
-  if (cache13.entries.length && now - cache13.at < CACHE_TTL_MS6) return cache13.entries;
-  if (cache13.building) return cache13.entries;
-  cache13.building = true;
+  if (cache14.entries.length && now - cache14.at < CACHE_TTL_MS6) return cache14.entries;
+  if (cache14.building) return cache14.entries;
+  cache14.building = true;
   try {
     const offers = await fetchOffers();
     const entries3 = groupOffers(offers, now).slice(0, MAX_PAGES);
-    const grew = entries3.length !== cache13.entries.length;
-    cache13 = { at: now, entries: entries3, building: false };
+    const grew = entries3.length !== cache14.entries.length;
+    cache14 = { at: now, entries: entries3, building: false };
     log.info("Seo", `price pages built: ${entries3.length} product x city comparisons from ${offers.length} offers`);
     if (grew) {
       void (async () => {
@@ -71246,14 +71617,14 @@ async function loadPriceIndex() {
     }
     return entries3;
   } catch (e2) {
-    cache13.building = false;
+    cache14.building = false;
     log.warn("Seo", "price page index failed (kept the previous one)", { error: String(e2?.message || e2).slice(0, 120) });
-    return cache13.entries;
+    return cache14.entries;
   }
 }
 function pricePathsNow() {
   const now = Date.now();
-  return cache13.entries.filter((e2) => isPriceFresh(e2, now));
+  return cache14.entries.filter((e2) => isPriceFresh(e2, now));
 }
 function findPriceEntry(path22) {
   const p = path22.replace(/\/+$/, "").toLowerCase();
@@ -71410,7 +71781,7 @@ ${sections || '<p class="lede">Our catalogue is still filling. Comparisons appea
 <p class="muted">Prices are checked through the day and stamped per page. No markup, no invented discounts.</p>
 </main></body></html>`;
 }
-var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS6, cache13;
+var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS6, cache14;
 var init_pricePages = __esm({
   "server/seo/pricePages.ts"() {
     init_logger();
@@ -71420,7 +71791,7 @@ var init_pricePages = __esm({
     MIN_VENDORS = 2;
     MAX_PAGES = 4e3;
     CACHE_TTL_MS6 = 6 * 60 * 60 * 1e3;
-    cache13 = { at: 0, entries: [], building: false };
+    cache14 = { at: 0, entries: [], building: false };
   }
 });
 
@@ -72119,8 +72490,8 @@ function resolveSeoPage(path22) {
   if (aliasSeg.length && ALIAS[aliasSeg[0]]) clean5 = "/" + [ALIAS[aliasSeg[0]], ...aliasSeg.slice(1)].join("/");
   const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(clean5);
   if (prod) {
-    const words3 = prod[1].split("-").filter((w) => w.length > 1);
-    const label = words3.map((w) => /^[0-9]+$/.test(w) ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
+    const words4 = prod[1].split("-").filter((w) => w.length > 1);
+    const label = words4.map((w) => /^[0-9]+$/.test(w) ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
     return {
       path: clean5,
       title: `${label} \u2014 Live Prices From Every Store | Try1Second`,
@@ -74797,11 +75168,11 @@ function isStateAnswerPath(path22) {
   return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path22 || "").replace(/\/+$/, ""));
 }
 function rememberSnapshot(key, entry) {
-  cache14.set(key, entry);
-  while (cache14.size > SNAPSHOT_CACHE_MAX) {
-    const oldest = cache14.keys().next().value;
+  cache15.set(key, entry);
+  while (cache15.size > SNAPSHOT_CACHE_MAX) {
+    const oldest = cache15.keys().next().value;
     if (oldest === void 0) break;
-    cache14.delete(oldest);
+    cache15.delete(oldest);
   }
 }
 function within(p, ms) {
@@ -74826,7 +75197,7 @@ async function buildSnapshotForPath(path22) {
   const page = stateAnswer ? null : resolveSeoPage(path22);
   if (!page && !stateAnswer) return null;
   const key = (path22 || "/").replace(/\/+$/, "") || "/";
-  const hit = cache14.get(key);
+  const hit = cache15.get(key);
   if (hit && Date.now() - hit.at < (hit.ttl ?? SNAPSHOT_TTL_MS)) return hit.snap;
   let snap = null;
   const stateMatch = /^\/best\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(key);
@@ -74911,15 +75282,15 @@ async function buildSnapshotForPath(path22) {
   return snap;
 }
 function clearSnapshotCache() {
-  cache14.clear();
+  cache15.clear();
 }
-var SNAPSHOT_TTL_MS, MAX_ROWS, cache14, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
+var SNAPSHOT_TTL_MS, MAX_ROWS, cache15, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
 var init_liveSnapshot = __esm({
   "server/seo/liveSnapshot.ts"() {
     init_data();
     SNAPSHOT_TTL_MS = 10 * 6e4;
     MAX_ROWS = 6;
-    cache14 = /* @__PURE__ */ new Map();
+    cache15 = /* @__PURE__ */ new Map();
     SNAPSHOT_CACHE_MAX = Number(process.env.T1S_SNAPSHOT_CACHE_MAX || 400);
     esc8 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
@@ -75319,11 +75690,11 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   if (!citySlug2 || !filmSlug) return null;
   if (!/^[a-z][a-z-]{2,}$/.test(citySlug2)) return null;
   const key = `${citySlug2}|${filmSlug}`;
-  const hit = cache15.get(key);
+  const hit = cache16.get(key);
   if (hit && Date.now() - hit.at < TTL_MS4) return hit.html;
   const data = await fetchFilm(citySlug2, filmSlug);
   const out = data ? html(data) : null;
-  cache15.set(key, { at: Date.now(), data, html: out });
+  cache16.set(key, { at: Date.now(), data, html: out });
   if (data && out && data.cheapest) {
     rememberFilm({
       path: `/movies/${data.citySlug}/${data.filmSlug}`,
@@ -75337,7 +75708,7 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   }
   return out;
 }
-var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache15, esc10, rupees5;
+var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache16, esc10, rupees5;
 var init_filmPages = __esm({
   "server/seo/filmPages.ts"() {
     init_searchOrchestrator();
@@ -75347,7 +75718,7 @@ var init_filmPages = __esm({
     TTL_MS4 = 10 * 6e4;
     FILM_CITY_SLUGS = Object.keys(MOVIE_CITY_CONTENT);
     titleCase3 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-    cache15 = /* @__PURE__ */ new Map();
+    cache16 = /* @__PURE__ */ new Map();
     esc10 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     rupees5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
   }

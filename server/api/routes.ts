@@ -83,6 +83,8 @@ import { recordEvents, withinBudget } from '../growth/funnel';
 import {
   classifyFollowUp, readSubject, refineSubjectQuery, shapeFollowUpAnswer, subjectFromAnswer, writeSubject,
 } from '../lens/assistantThread';
+import { readConversation, unknownReply } from '../lens/conversationBrain';
+import { learnedAnswers, recordUnknown, resolveUnknown, countLearnedUse, brainDigest, teach } from '../lens/brainLearning';
 import { findPlaces } from '../lens/questionNormalizer';
 import { boostByReliability, ensureSearchMemoryTable, memoryNotice, questionSignature, recallAnswer, recallQuestionRoute, rememberAnswer, rememberQuestionRoute, sellerReliability } from '../lens/searchMemory';
 import { isSameProduct, sharesIdentity } from '../lens/sameProduct';
@@ -141,6 +143,40 @@ apiRouter.post('/client-diag', (req, res) => {
   while (clientDiag.length > 200 || (clientDiag[0] && clientDiag[0].at < cutoff)) clientDiag.shift();
   res.json({ ok: true });
 });
+/**
+ * THE BRAIN'S OWN LEARNING SYSTEM (owner 3 Dec: "iska khud ka ek aisa system batao jiss se ye learn kr ke khud ko
+ * devlop krta rahe").
+ *
+ * GET  /api/admin/brain        what it has learned, what it could not answer, and the ranked gaps worth teaching next
+ * POST /api/admin/brain/teach  {question, answer} -> live immediately (5-minute cache), no rebuild, no restart
+ *
+ * The loop: an unknown question is logged once with a counter -> the team reads the ranked list -> teaches an answer
+ * -> the next identical (or closely worded) question is answered from it. A question the pipeline itself later
+ * answers closes its own gap automatically, so the assistant also learns from its own successes.
+ */
+apiRouter.get('/admin/brain', authMiddleware, requireAdmin, async (_req, res) => {
+  try {
+    const digest = await brainDigest(40);
+    res.json({ ok: true, ...digest });
+  } catch (e: any) {
+    res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
+  }
+});
+
+apiRouter.post('/admin/brain/teach', authMiddleware, requireAdmin, async (req, res) => {
+  const question = String(req.body?.question || '').slice(0, 250);
+  const answer = String(req.body?.answer || '').slice(0, 4000);
+  if (question.trim().length < 2 || answer.trim().length < 2) {
+    return res.status(400).json({ ok: false, error: 'question and answer are both required' });
+  }
+  try {
+    const stored = await teach(question, answer, 'admin');
+    res.json({ ok: stored, question, live: stored });
+  } catch (e: any) {
+    res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
+  }
+});
+
 apiRouter.get('/admin/client-diag', authMiddleware, requireAdmin, (_req, res) => {
   const cutoff = Date.now() - 24 * 3600_000;
   // OWNER 31 Oct: `badRequests` proves WHERE an HTTP 400 came from. Anything listed here was
@@ -3955,6 +3991,52 @@ apiRouter.post('/assist/answer', async (req, res) => {
     req.headers['x-t1s-session'] || (req.body as any)?.sessionId || '',
   ).slice(0, 80);
   const subject = readSubject(sessionId);
+
+  // OWNER 3 Dec ("iss ai ko gemini jaisa bna do ... hi how are you ... with iska khud ka ek aisa system jiss se ye
+  // learn kr ke khud ko devlop krta rahe"): a conversation turn is answered by our own dialogue layer before any
+  // search runs - greeting, "kaise ho", identity, capabilities, language, time, arithmetic, and every Try1Second
+  // fact. `readConversation` returns 'search' the moment the sentence carries a product, route, price, quantity or
+  // date, so small talk can never shadow a real metasearch.
+  if (text.trim()) {
+    const learned = await learnedAnswers().catch(() => []);
+    const turn = readConversation(text, { learned });
+    if (turn.kind !== 'search' && turn.kind !== 'unknown') {
+      if (turn.kind === 'learned') void countLearnedUse(text).catch(() => undefined);
+      return res.json({
+        success: true,
+        understood: true,
+        assumedVertical: false,
+        vertical: null,
+        query: text,
+        reply: turn.reply || '',
+        results: [],
+        count: 0,
+        pendingRefresh: false,
+        sourcesSucceeded: [],
+        conversation: turn.kind,
+        latencyMs: Date.now() - started,
+      });
+    }
+    if (turn.kind === 'unknown') {
+      // Logged as a gap for the learning loop; the honest fallback never invents an answer.
+      void recordUnknown(text).catch(() => undefined);
+      return res.json({
+        success: true,
+        understood: false,
+        assumedVertical: false,
+        vertical: null,
+        query: text,
+        reply: unknownReply(text),
+        results: [],
+        count: 0,
+        pendingRefresh: false,
+        sourcesSucceeded: [],
+        conversation: 'unknown',
+        latencyMs: Date.now() - started,
+      });
+    }
+  }
+
   const verdict = classifyFollowUp(text, subject);
 
   if (verdict.follow && subject) {
@@ -4255,6 +4337,8 @@ apiRouter.post('/assist/answer', async (req, res) => {
     // Learn the question -> (vertical, clean query, city, date) route only when the pass actually answered,
     // so an empty result never teaches a wrong route.
     if (rows.length) {
+      // The gap closed itself: the pipeline answered a question the dialogue layer could not.
+      void resolveUnknown(text).catch(() => undefined);
       void rememberQuestionRoute(qSig, {
         vertical: String(searchInput.vertical || meta.vertical || ''),
         query: String(searchInput.query || meta.query || ''),

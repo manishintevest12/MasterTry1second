@@ -109,6 +109,9 @@ export function readBudget(text: string): number | undefined {
 }
 
 /** "delhi se mumbai", "indore to bhopal", "pune -> nashik" → a real place pair (never a guess). */
+/** Three-letter Indian cities that the place list skips (it ignores tokens under four letters). */
+const SHORT_CITIES = new Set(['goa', 'leh', 'ram', 'taw']);
+
 export function readRoute(text: string): { from: string; to: string } | undefined {
   const t = text.toLowerCase().replace(/[?.!,]/g, ' ');
   const m = t.match(/\b([a-z][a-z .]{1,24}?)\s+(?:to|se|→|->|from)\s+([a-z][a-z .]{1,24}?)(?=\s+(?:flight|flights|bus|buses|cab|taxi|train|ka|ki|ke|rate|price|fare|kal|aaj|tomorrow|today|on|for|chahiye|tak)\b|\s*$)/i);
@@ -126,6 +129,11 @@ export function readRoute(text: string): { from: string; to: string } | undefine
   // A place is a word, not a number, a currency unit or a leftover budget word.
   const isPlace = (v: string) => v.length >= 2 && v.length <= 30 && !/\d/.test(v) && !/^(k|kg|g|l|ml|pcs|pack)$/i.test(v);
   if (!isPlace(from) || !isPlace(to)) return undefined;
+  // OWNER 3 Dec: "kaunse sites se compare karte ho" was read as the route "Kaunse Sites -> Compare Karte Ho",
+  // because Hindi "se" is both "from" and "by means of". A route needs at least ONE side to be a place we actually
+  // know, so ordinary sentences can never invent a journey.
+  const knownPlace = (v: string) => findPlaces(v).length > 0 || SHORT_CITIES.has(v.toLowerCase());
+  if (!knownPlace(from) && !knownPlace(to)) return undefined;
   const title = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   return { from: title(from), to: title(to) };
 }
@@ -223,7 +231,6 @@ export function readQuestion(raw: string, now: Date = new Date()): BrainRoute {
   if (!city) {
     // findPlaces()/repairPlace() skip tokens under four letters, which silently dropped real short city names:
     // "goa me sasta hotel" read as no city at all. These three-letter names are unambiguous in a travel question.
-    const SHORT_CITIES = new Set(['goa', 'leh', 'ram', 'taw']);
     for (const token of text.split(/\s+/)) {
       const raw = token.replace(/[^A-Za-z]/g, '').toLowerCase();
       if (raw.length !== 3 || !SHORT_CITIES.has(raw)) continue;
