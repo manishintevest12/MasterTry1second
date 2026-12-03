@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import path from 'node:path';
-import { renderTripPdf } from '../server/trip/tripPdf';
+import { renderTripPdf, quoteCardsTop } from '../server/trip/tripPdf';
 import { photoQueries, photoLabel } from '../server/trip/tripImages';
 
 // OWNER 3 Dec: "pdf mai bahut empty space hai". The Goa PDF was 11 pages with pages 2-4 and 7-8 nearly blank:
@@ -106,4 +106,14 @@ test('trip pdf: the cover leaves a gap between the brand pill and the title', as
   assert.ok(titleAt, 'the cover title position is readable');
   assert.ok(Number(titleAt![1]) >= 36, `the title needs air under the pill, found M+${titleAt![1]}`);
   assert.ok(pdf.length > 2000);
+});
+
+// OWNER 3 Dec: "abhi pdf mai dekho overlap kr raha hai". The print note was clamped to the page bottom and landed
+// on top of the middle and right live-price cards. The cards are now placed above the note, never under it.
+test('trip pdf: the cover price cards always finish above the print note', () => {
+  const NOTE_Y = 841.89 - 58;
+  for (const contentBottom of [600, 660, 691, 720, 760, 800]) {
+    const top = quoteCardsTop(contentBottom, NOTE_Y);
+    assert.ok(top + 62 <= NOTE_Y - 8, `cards at ${top} would reach ${top + 62}, note at ${NOTE_Y}`);
+  }
 });

@@ -77,6 +77,14 @@ function fmtDateLong(iso: string): string {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+/**
+ * Where the three live-price cards on the cover start. They must finish above the print note: the note used to be
+ * clamped onto them, which printed it across the middle and right cards (owner 3 Dec: 'overlap kr raha hai').
+ */
+export function quoteCardsTop(contentBottom: number, noteY: number, cardH = 62, gap = 10): number {
+  return Math.min(contentBottom + 12, noteY - gap - cardH);
+}
+
 export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: M, bufferPages: true, info: {
@@ -179,7 +187,7 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
       try {
         doc.moveDown(0.4);
         const heroY = doc.y;
-        const heroH = 96;
+        const heroH = 86;
         // A white frame around the picture: on the tinted canvas the photo now sits on the page instead of in it.
         doc.roundedRect(M - 6, heroY - 6, W + 12, heroH + 12, 12).fillAndStroke(CARD, HAIRLINE);
         doc.save();
@@ -228,28 +236,30 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
     hl.forEach(([n, label], i) => {
       const cw = (W - 24) / 3;
       const x = M + i * (cw + 12);
-      doc.roundedRect(x, hy, cw, 52, 8).fillAndStroke(CARD, HAIRLINE);
-      doc.font('B').fontSize(20).fillColor(BLUE).text(n, x, hy + 6, { width: cw, align: 'center', lineBreak: false });
-      doc.font('B').fontSize(9.5).fillColor(INK).text(label, x, hy + 32, { width: cw, align: 'center', lineBreak: false });
+      doc.roundedRect(x, hy, cw, 48, 8).fillAndStroke(CARD, HAIRLINE);
+      doc.font('B').fontSize(20).fillColor(BLUE).text(n, x, hy + 4, { width: cw, align: 'center', lineBreak: false });
+      doc.font('B').fontSize(9.5).fillColor(INK).text(label, x, hy + 28, { width: cw, align: 'center', lineBreak: false });
     });
-    doc.y = hy + 62;
+    doc.y = hy + 56;
 
     // total
     const ty = doc.y;
-    doc.roundedRect(M, ty, W, 100, 12).fillAndStroke(CARD, '#f0c9cf');
-    doc.rect(M, ty, 4, 100).fill(BLUE);
+    doc.roundedRect(M, ty, W, 94, 12).fillAndStroke(CARD, '#f0c9cf');
+    doc.rect(M, ty, 4, 94).fill(BLUE);
     doc.font('B').fontSize(14).fillColor(INK).text('Estimated Cost', M + 16, ty + 10);
     doc.font('R').fontSize(8.5).fillColor(GREY).text(
       'An AI estimate for the whole trip, built from typical prices for this destination. Real prices change with dates and availability, so treat this as a planning budget, not a quotation.',
       M + 16, ty + 28, { width: W - 190, lineGap: 1.5 },
     );
     doc.font('B').fontSize(24).fillColor(BLUE).text(inr(plan.budget.total), M + W - 176, ty + 26, { width: 160, align: 'right', lineBreak: false });
-    doc.font('B').fontSize(9.5).fillColor(GREY).text(`for ${plan.travellers}`, M + W - 176, ty + 58, { width: 160, align: 'right', lineBreak: false });
-    doc.y = ty + 108;
+    doc.font('B').fontSize(9.5).fillColor(GREY).text(`for ${plan.travellers}`, M + W - 176, ty + 56, { width: 160, align: 'right', lineBreak: false });
+    doc.y = ty + 102;
     // The three numbers the owner asked to see on the quotation itself (owner 2 Dec): cheapest live hotel
     // night, cheapest live flight, cheapest live cab - or an honest dash when nothing came back.
+    const NOTE_Y = PAGE_H - 58;
     if (plan.quotes) {
-      const qy = doc.y + 14;
+      // The three cards must finish above the print note, so their top is clamped to leave a real gap.
+      const qy = quoteCardsTop(doc.y, NOTE_Y);
       const cards: Array<[string, string, string]> = [
         ['Hotel', plan.quotes.hotels.length ? `${inr(plan.quotes.hotels[0].price)}` : 'Not live', plan.quotes.hotels.length ? `per night, ${plan.quotes.hotels[0].seller}` : 'no live price now'],
         ['Flight', plan.quotes.flights.length ? `${inr(plan.quotes.flights[0].price)}` : 'Not live', plan.quotes.flights.length ? `per person, ${plan.quotes.flights[0].seller}` : 'no live price now'],
@@ -269,7 +279,7 @@ export function renderTripPdf(plan: TripPlan, photos: SightImage[] = []): Promis
       });
       doc.y = qy + 70;
     }
-    doc.font('R').fontSize(8).fillColor(GREY).text('Please think twice before printing. Save paper, it is good for the environment.', M, Math.min(doc.y, PAGE_H - 58), { lineBreak: false });
+    doc.font('R').fontSize(8).fillColor(GREY).text('Please think twice before printing. Save paper, it is good for the environment.', M, NOTE_Y, { lineBreak: false });
 
     // ---------------------------------------------------------------- itinerary table
     doc.addPage();
