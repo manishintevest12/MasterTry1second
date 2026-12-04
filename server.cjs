@@ -35550,11 +35550,12 @@ async function acquireParallel(query, opts = {}) {
     })
   ));
   void settled;
-  const retries = pickSlowRetries(
+  const retryBudget = opts.deadlineAt ? opts.deadlineAt - Date.now() : Infinity;
+  const retries = retryBudget > 600 ? pickSlowRetries(
     outcome.failed.map((f) => ({ sourceId: f.sourceId, failureClass: String(f.failureClass) })),
     sources2.map((x) => ({ id: x.id })),
-    { deadlineAt: opts.deadlineAt, maxSources: 6, perRetryMs: 7e3 }
-  );
+    { deadlineAt: opts.deadlineAt, maxSources: 6, perRetryMs: Math.min(7e3, Math.max(600, retryBudget)) }
+  ) : [];
   if (retries.length) {
     const byId = new Map(sources2.map((x) => [x.id, x]));
     await Promise.allSettled(retries.map(async ({ sourceId, budgetMs }) => {
@@ -61676,6 +61677,20 @@ async function finaliseLiveAnswer(response, vertical, dates2, query) {
       for (const f of fields) {
         const v = row[f];
         if (typeof v === "string" && v.startsWith("http")) row[f] = proxiedImage3(v, width);
+      }
+      const attrs = row.attributes;
+      if (attrs && typeof attrs === "object") {
+        for (const f of ["image", "image_url", "imageUrl", "thumbnail", "photo"]) {
+          const v = attrs[f];
+          if (typeof v === "string" && v.startsWith("http")) attrs[f] = proxiedImage3(v, width);
+        }
+        const urls = attrs.image_urls;
+        if (Array.isArray(urls)) attrs.image_urls = urls.map((u) => typeof u === "string" ? proxiedImage3(u, width) : u);
+        else if (typeof urls === "string" && urls.startsWith("http")) attrs.image_urls = proxiedImage3(urls, width);
+      }
+      for (const f of ["images", "photos"]) {
+        const arr = row[f];
+        if (Array.isArray(arr)) row[f] = arr.map((u) => typeof u === "string" ? proxiedImage3(u, width) : u);
       }
     }
   }

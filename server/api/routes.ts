@@ -1077,6 +1077,22 @@ async function finaliseLiveAnswer(response: any, vertical: string, dates: any, q
         const v = (row as any)[f];
         if (typeof v === 'string' && v.startsWith('http')) (row as any)[f] = proxiedImage(v, width);
       }
+      // The real photo usually lives in attributes (image / image_url / image_urls), not on the row itself:
+      // proxying only the top-level fields left every card pointing at the publisher CDN.
+      const attrs = (row as any).attributes;
+      if (attrs && typeof attrs === 'object') {
+        for (const f of ['image', 'image_url', 'imageUrl', 'thumbnail', 'photo']) {
+          const v = attrs[f];
+          if (typeof v === 'string' && v.startsWith('http')) attrs[f] = proxiedImage(v, width);
+        }
+        const urls = attrs.image_urls;
+        if (Array.isArray(urls)) attrs.image_urls = urls.map((u: any) => (typeof u === 'string' ? proxiedImage(u, width) : u));
+        else if (typeof urls === 'string' && urls.startsWith('http')) attrs.image_urls = proxiedImage(urls, width);
+      }
+      for (const f of ['images', 'photos']) {
+        const arr = (row as any)[f];
+        if (Array.isArray(arr)) (row as any)[f] = arr.map((u: any) => (typeof u === 'string' ? proxiedImage(u, width) : u));
+      }
     }
   }
   // OWNER 9 Nov: account TYPE must scope the feed (demat must not answer savings), and a film the site

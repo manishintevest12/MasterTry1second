@@ -202,11 +202,15 @@ export async function acquireParallel(query: ParsedQuery, opts: { maxSources?: n
 
   // Second chance for sources that were merely slow (see pickSlowRetries): one short parallel retry
   // for TIMEOUT / DEADLINE_CUT sources, inside the remaining budget only.
-  const retries = pickSlowRetries(
+  // OWNER 4 Dec ("super fast mtlb 3s ke andar result"): this second-chance pass gave every slow source another
+  // 7s AFTER the deadline had already passed, so flights (37 sources, most cut at the deadline) took 27s even
+  // though the answer had landed at 2s. The retry now only runs with budget left and never exceeds it.
+  const retryBudget = opts.deadlineAt ? opts.deadlineAt - Date.now() : Infinity;
+  const retries = retryBudget > 600 ? pickSlowRetries(
     outcome.failed.map((f) => ({ sourceId: f.sourceId, failureClass: String(f.failureClass) })),
     sources.map((x) => ({ id: x.id })),
-    { deadlineAt: opts.deadlineAt, maxSources: 6, perRetryMs: 7000 },
-  );
+    { deadlineAt: opts.deadlineAt, maxSources: 6, perRetryMs: Math.min(7000, Math.max(600, retryBudget)) },
+  ) : [];
   if (retries.length) {
     const byId = new Map(sources.map((x) => [x.id, x]));
     await Promise.allSettled(retries.map(async ({ sourceId, budgetMs }) => {
