@@ -249,7 +249,25 @@ export async function awaitSettledAnswer(
   input: SearchInput,
   budgetMs = Number(process.env.T1S_FULL_SWEEP_MS || 18_000),
 ): Promise<SearchResponse | null> {
-  const first = await runSearch(input).catch(() => null);
+  // OWNER 4 Dec ("super fast bnao"): a cold flights search measured 45.8s on production and still answered with a
+  // 286-byte "still scanning" marker, because this awaited the ENTIRE sweep before saying anything. Real rows are
+  // usually in hand within a couple of seconds, so the answer is now taken as soon as it carries rows; the sweep
+  // keeps running for the same request and the client's next poll reads the settled, complete seller set. Nothing
+  // is dropped — this only decides WHEN the first byte leaves, not what the finished answer contains.
+  const firstPass = runSearch(input).catch(() => null);
+  const FIRST_PAINT_MS = Math.min(2_500, Math.max(800, budgetMs));
+  const early = (await Promise.race([
+    firstPass,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), FIRST_PAINT_MS)),
+  ])) as SearchResponse | null;
+  if (early && (early as any).results?.length && !(early as any).state?.pendingRefresh) return early;
+  if (!early) {
+    // The sweep is still running: a re-entrant call joins the SAME in-flight pipeline and returns its newest
+    // partial snapshot in ~600ms, which is real priced rows rather than a blank page.
+    const partial = (await runSearch(input).catch(() => null)) as SearchResponse | null;
+    if (partial && (partial as any).results?.length) return partial;
+  }
+  const first = early ?? (await firstPass);
   const pending = !first || Boolean((first as any).state?.pendingRefresh);
   if (!pending) return first;
   const live = pipelineByQuestion.get(questionKeyOf(input));
