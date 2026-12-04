@@ -244,10 +244,14 @@ class _RedirectSheetState extends State<_RedirectSheet> {
       out.add(const SizedBox(height: 8));
     }
     if (offer == null && coupon == null) {
+      // OWNER 4 Dec: this used to claim "no extra offer is running on <seller> right now", which was wrong - the
+      // sellers do run bank offers and promo codes, we just could not read them at that moment. Never deny an offer
+      // we did not see; point at the seller's own offers instead.
+      final who = widget.sellerName.isEmpty ? 'the seller' : widget.sellerName;
       out.add(Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text(
-          'No extra offer is running on ${widget.sellerName.isEmpty ? "this seller" : widget.sellerName} right now.',
+          'Bank offers and promo codes on $who are applied at their own checkout - tap through to see today\'s offers.',
           textAlign: TextAlign.center,
           style: tx(context, 12.5, color: muted(context)),
         ),

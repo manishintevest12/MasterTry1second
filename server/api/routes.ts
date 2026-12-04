@@ -4794,11 +4794,38 @@ apiRouter.get('/partners', async (_req, res) => {
 
 // GET /api/deals/for-seller?seller=Flipkart -> the seller's best offers + coupons for the redirect page
 apiRouter.get('/deals/for-seller', async (req, res) => {
+  const seller = String(req.query.seller || '');
+  const limit = Number(req.query.limit) || 6;
   try {
     const { forSellerWithBest } = await import('../marketing/deals');
-    const result = await forSellerWithBest(String(req.query.seller || ''), Number(req.query.limit) || 6);
-    res.json({ success: true, deals: result.deals, best: result.best });
+    const result = await forSellerWithBest(seller, limit);
+    // OWNER 4 Dec ("sites pr offer aur coupon hai, real time coupon and offer v dikhao"): the stored registry and the
+    // affiliate table are not the whole truth - the seller's OWN offers page is read live, and those rows join the
+    // answer. Only real published rows are added, so a seller with a running bank offer is no longer described as
+    // running nothing. When even that yields nothing, the caller gets the seller's offers URL instead of a denial.
+    let deals = result.deals;
+    let best = result.best;
+    try {
+      const { liveOffersFor } = await import('../marketing/liveSellerOffers');
+      const live = await liveOffersFor(seller);
+      if (live.length) {
+        const rank: Record<string, number> = { coupon: 0, bank_offer: 1, cashback: 2, gift_card: 3, sale: 4 };
+        const merged = [...live, ...deals].sort((a: any, b: any) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9)).slice(0, limit);
+        deals = merged;
+        if (!best.coupon) best = { ...best, coupon: merged.find((d: any) => d.kind === 'coupon') || null };
+        if (!best.offer) best = { ...best, offer: merged[0] || null };
+      }
+    } catch { /* live read is optional: the stored deals still answer */ }
+    res.json({ success: true, deals, best });
   } catch { res.json({ success: true, deals: [], best: { offer: null, coupon: null } }); }
+});
+
+/** Admin: prove which sellers' live offers pages are readable right now. */
+apiRouter.get('/admin/seller-offers', authMiddleware, requireAdmin, async (_req, res) => {
+  try {
+    const { liveOffersAll } = await import('../marketing/liveSellerOffers');
+    res.json({ success: true, sellers: await liveOffersAll() });
+  } catch (e: any) { res.status(500).json({ success: false, error: String(e?.message || e) }); }
 });
 
 // ============ Leads (public write, owner 21 Oct: real server-side persistence) ============
