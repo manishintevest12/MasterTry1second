@@ -40255,15 +40255,27 @@ var init_pricePlausibility = __esm({
 });
 
 // server/search/productMatchGate.ts
+function productQueryText(rawQuery) {
+  const parts = String(rawQuery || "").split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean);
+  return parts.length > 1 ? parts[0] : String(rawQuery || "").trim();
+}
 function numericTokens(text) {
-  return String(text || "").toLowerCase().match(/\d+/g) || [];
+  return String(text || "").replace(ATTRIBUTE_NUMBER, " ").toLowerCase().match(/\d+/g) || [];
+}
+function coversQuery(title, product) {
+  const norm13 = (x) => " " + String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
+  const words4 = norm13(product).trim().split(/\s+/).filter((w) => w.length >= 3 || /\d/.test(w));
+  if (!words4.length) return false;
+  const t = norm13(title);
+  return words4.every((w) => t.includes(` ${w} `) || t.includes(`${w} `) || t.includes(` ${w}`));
 }
 function containsNumber(title, token) {
   return new RegExp(`(^|[^0-9])${token}([^0-9]|$)`).test(String(title || "").toLowerCase());
 }
 function gateFeedProductRows(rows, rawQuery, priceOf4, opts = {}) {
   const query = String(rawQuery || "").trim();
-  if (!rows.length || query.length < 2) return { kept: rows, dropped: [] };
+  const product = productQueryText(query);
+  if (!rows.length || product.length < 2) return { kept: rows, dropped: [] };
   const dropped = [];
   const afterAccessory = [];
   for (const row of rows) {
@@ -40272,19 +40284,20 @@ function gateFeedProductRows(rows, rawQuery, priceOf4, opts = {}) {
       afterAccessory.push(row);
       continue;
     }
-    if (isAccessoryOfQuery(title, query)) {
+    if (isAccessoryOfQuery(title, product)) {
       dropped.push({ row, reason: "accessory" });
       continue;
     }
     afterAccessory.push(row);
   }
-  const wanted = opts.enforceNumbers === false ? [] : numericTokens(query);
+  const wanted = opts.enforceNumbers === false ? [] : numericTokens(product);
   let afterModel = afterAccessory;
   if (wanted.length) {
     afterModel = [];
     for (const row of afterAccessory) {
       const title = String(row.title || "");
-      if (!title || sharesIdentity(query, title) && wanted.every((n) => containsNumber(title, n))) {
+      const same = !title || coversQuery(title, product) || sharesIdentity(product, title);
+      if (same && (!title || wanted.every((n) => containsNumber(title, n)))) {
         afterModel.push(row);
       } else {
         dropped.push({ row, reason: "model" });
@@ -40374,12 +40387,13 @@ function backfillRowImages(rows) {
     return { ...row, imageUrl: img, images };
   });
 }
-var COLOUR_WORDS, LOGO_OR_FAVICON;
+var ATTRIBUTE_NUMBER, COLOUR_WORDS, LOGO_OR_FAVICON;
 var init_productMatchGate = __esm({
   "server/search/productMatchGate.ts"() {
     init_queryRelevance();
     init_sameProduct();
     init_pricePlausibility();
+    ATTRIBUTE_NUMBER = /\b\d+(?:\.\d+)?\s*(?:days?|months?|years?|yrs?|hours?|hrs?|mins?|minutes?|weeks?|warranty)\b/gi;
     COLOUR_WORDS = /* @__PURE__ */ new Set([
       "burgundy",
       "black",
@@ -43042,7 +43056,18 @@ function questionKeyOf(input) {
   ].join("|").toLowerCase();
 }
 async function awaitSettledAnswer(input, budgetMs = Number(process.env.T1S_FULL_SWEEP_MS || 18e3)) {
-  const first = await runSearch(input).catch(() => null);
+  const firstPass = runSearch(input).catch(() => null);
+  const FIRST_PAINT_MS = Math.min(2500, Math.max(800, budgetMs));
+  const early = await Promise.race([
+    firstPass,
+    new Promise((resolve) => setTimeout(() => resolve(null), FIRST_PAINT_MS))
+  ]);
+  if (early && early.results?.length && !early.state?.pendingRefresh) return early;
+  if (!early) {
+    const partial = await runSearch(input).catch(() => null);
+    if (partial) return partial;
+  }
+  const first = early ?? await firstPass;
   const pending = !first || Boolean(first.state?.pendingRefresh);
   if (!pending) return first;
   const live = pipelineByQuestion.get(questionKeyOf(input));
@@ -44647,6 +44672,12 @@ __export(liveSearchGate_exports, {
   repeatCacheStore: () => repeatCacheStore,
   runLiveSearch: () => runLiveSearch
 });
+function ttlFor(key) {
+  const configured2 = Number(process.env.T1S_LIVE_REPEAT_CACHE_MS);
+  if (Number.isFinite(configured2) && configured2 >= 0) return configured2;
+  const vertical = String(key || "").split("|")[0];
+  return VOLATILE_TTL_MS[vertical] ?? REPEAT_TTL_MS();
+}
 function liveInputKey(input) {
   return [
     String(input.vertical || ""),
@@ -44684,7 +44715,7 @@ function repeatCacheStore(key, res) {
 function repeatCacheLookup(key) {
   const hit = repeatCache.get(key);
   if (!hit) return null;
-  const ttl = REPEAT_TTL_MS();
+  const ttl = ttlFor(key);
   if (ttl <= 0 || Date.now() - hit.at > ttl) {
     repeatCache.delete(key);
     return null;
@@ -44716,15 +44747,16 @@ async function runLiveSearch(input, opts = {}) {
   store3(key, outcome.value);
   return outcome.value;
 }
-var repeatCache, REPEAT_TTL_MS, REPEAT_CACHE_MAX, liveGateStats;
+var repeatCache, VOLATILE_TTL_MS, REPEAT_TTL_MS, REPEAT_CACHE_MAX, liveGateStats;
 var init_liveSearchGate = __esm({
   "server/search/liveSearchGate.ts"() {
     init_searchOrchestrator();
     init_loadGovernor();
     repeatCache = /* @__PURE__ */ new Map();
+    VOLATILE_TTL_MS = { grocery: 15e3, food: 2e4 };
     REPEAT_TTL_MS = () => {
       const n = Number(process.env.T1S_LIVE_REPEAT_CACHE_MS);
-      return Number.isFinite(n) && n >= 0 ? n : 15e3;
+      return Number.isFinite(n) && n >= 0 ? n : 12e4;
     };
     REPEAT_CACHE_MAX = 400;
     liveGateStats = () => ({ ...governorStats(), repeatCached: repeatCache.size, repeatTtlMs: REPEAT_TTL_MS() });
@@ -53032,6 +53064,122 @@ var init_heroBanners = __esm({
     heroCache = null;
     upcomingCache = /* @__PURE__ */ new Map();
     sectionCache = null;
+  }
+});
+
+// server/common/imageProxy.ts
+var imageProxy_exports = {};
+__export(imageProxy_exports, {
+  handleImageProxy: () => handleImageProxy,
+  imageProxyStats: () => imageProxyStats,
+  isProxyableImage: () => isProxyableImage,
+  proxiedImage: () => proxiedImage2
+});
+function blockedHost(host) {
+  const h = host.toLowerCase();
+  if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
+    const [a, b] = h.split(".").map(Number);
+    if (a === 10 || a === 127 || a === 0 || a === 169 && b === 254 || a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+  }
+  return false;
+}
+function isProxyableImage(url) {
+  const s = String(url || "").trim();
+  if (!/^https?:\/\//i.test(s) || s.length > 1800) return false;
+  if (s.includes("/api/img?")) return false;
+  try {
+    const u = new URL(s);
+    return !blockedHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+function proxiedImage2(url, width = 480) {
+  const raw = String(url || "").trim();
+  if (!isProxyableImage(raw)) return raw;
+  return `${PUBLIC_BASE()}/api/img?u=${encodeURIComponent(raw)}&w=${Math.max(64, Math.min(1600, Math.round(width)))}`;
+}
+function remember2(key, entry) {
+  const prev = cache12.get(key);
+  if (prev) cacheBytes -= prev.body.length;
+  cache12.set(key, entry);
+  cacheBytes += entry.body.length;
+  while (cache12.size > CACHE_MAX_ENTRIES || cacheBytes > CACHE_MAX_BYTES) {
+    const oldest = cache12.keys().next().value;
+    if (!oldest) break;
+    const gone = cache12.get(oldest);
+    cache12.delete(oldest);
+    if (gone) cacheBytes -= gone.body.length;
+  }
+}
+async function handleImageProxy(req, res) {
+  const target = String(req.query.u || "");
+  if (!isProxyableImage(target)) {
+    res.status(400).end();
+    return;
+  }
+  const hit = cache12.get(target);
+  if (hit) {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Content-Type", hit.type);
+    res.setHeader("X-Img-Cache", "hit");
+    res.end(hit.body);
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS4);
+  try {
+    const upstream = await fetch(target, {
+      signal: controller.signal,
+      redirect: "follow",
+      headers: {
+        // Several CDNs 403 an unknown agent or a missing referer, so send a browser-like pair.
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36",
+        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        Referer: new URL(target).origin + "/"
+      }
+    });
+    const type = String(upstream.headers.get("content-type") || "");
+    if (!upstream.ok || !type.startsWith("image/")) {
+      res.redirect(302, target);
+      return;
+    }
+    const len = Number(upstream.headers.get("content-length") || 0);
+    if (len > MAX_BYTES) {
+      res.redirect(302, target);
+      return;
+    }
+    const body = Buffer.from(await upstream.arrayBuffer());
+    if (!body.length || body.length > MAX_BYTES) {
+      res.redirect(302, target);
+      return;
+    }
+    remember2(target, { body, type, at: Date.now() });
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Content-Type", type);
+    res.setHeader("X-Img-Cache", "miss");
+    res.end(body);
+  } catch {
+    if (!res.headersSent) res.redirect(302, target);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function imageProxyStats() {
+  return { entries: cache12.size, bytes: cacheBytes };
+}
+var MAX_BYTES, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES, FETCH_TIMEOUT_MS4, cache12, cacheBytes, PUBLIC_BASE;
+var init_imageProxy = __esm({
+  "server/common/imageProxy.ts"() {
+    MAX_BYTES = 6 * 1024 * 1024;
+    CACHE_MAX_ENTRIES = 600;
+    CACHE_MAX_BYTES = 60 * 1024 * 1024;
+    FETCH_TIMEOUT_MS4 = 6e3;
+    cache12 = /* @__PURE__ */ new Map();
+    cacheBytes = 0;
+    PUBLIC_BASE = () => String(process.env.T1S_PUBLIC_BASE || "https://www.try1second.com").replace(/\/$/, "");
   }
 });
 
@@ -61519,6 +61667,18 @@ async function withPartnerRow(response, vertical) {
 }
 async function finaliseLiveAnswer(response, vertical, dates2, query) {
   if (!response) return response;
+  {
+    const { proxiedImage: proxiedImage3 } = await Promise.resolve().then(() => (init_imageProxy(), imageProxy_exports));
+    const width = vertical === "movies" || vertical === "movie" ? 480 : 520;
+    const fields = ["image", "imageUrl", "image_url", "photo", "photoUrl", "thumbnail", "poster", "posterUrl"];
+    for (const row of response.results || []) {
+      if (!row || typeof row !== "object") continue;
+      for (const f of fields) {
+        const v = row[f];
+        if (typeof v === "string" && v.startsWith("http")) row[f] = proxiedImage3(v, width);
+      }
+    }
+  }
   if ((vertical === "account" || vertical === "banking") && query) {
     const kind = requestedAccountKind(String(query));
     if (kind) {
@@ -62822,6 +62982,10 @@ var init_routes = __esm({
         res.json({ ok: true, vertical, ready: false, rows: 0 });
       }
     });
+    apiRouter.get("/img", async (req, res) => {
+      const { handleImageProxy: handleImageProxy2 } = await Promise.resolve().then(() => (init_imageProxy(), imageProxy_exports));
+      await handleImageProxy2(req, res);
+    });
     apiRouter.post("/search", async (req, res) => {
       const input = {
         query: String(req.body.query || "").slice(0, 300),
@@ -62862,7 +63026,7 @@ var init_routes = __esm({
       const searched = runLiveSearch(input, { signal: searchAbort.signal });
       searched.catch(() => void 0);
       const sweepVertical = String(input.vertical || "");
-      const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || (sweepVertical === "hotels" ? 34e3 : sweepVertical === "flights" ? 28e3 : sweepVertical === "bus" ? 22e3 : sweepVertical === "movies" || sweepVertical === "movie" ? 2e4 : 16e3))));
+      const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || (Number(process.env.T1S_FAST_SWEEP_MS) || 2200))));
       let response = await awaitSettledAnswer(input, sweepBudget);
       if (response && response.results?.length) {
         const r = response;
@@ -62925,7 +63089,7 @@ var init_routes = __esm({
             latencyMs: Date.now() - searchStart
           });
         }
-        const ceilingMs = Math.max(budgetMs, Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 9e3));
+        const ceilingMs = Math.max(budgetMs, Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 2800));
         const late = await Promise.race([
           searched,
           new Promise((resolve) => setTimeout(() => resolve(null), ceilingMs - budgetMs))
@@ -65585,7 +65749,7 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
 
 // server/admin/referralReport.ts
 async function timeColumn(store7, table) {
-  const hit = cache12.get(table);
+  const hit = cache13.get(table);
   if (hit) return hit;
   let col = "created_at";
   try {
@@ -65600,7 +65764,7 @@ async function timeColumn(store7, table) {
     else if (names.has("created_date")) col = "created_date";
   } catch {
   }
-  cache12.set(table, col);
+  cache13.set(table, col);
   return col;
 }
 async function referralsReport(store7, daysInput) {
@@ -65689,10 +65853,10 @@ async function referralsReport(store7, daysInput) {
     recent
   };
 }
-var cache12;
+var cache13;
 var init_referralReport = __esm({
   "server/admin/referralReport.ts"() {
-    cache12 = /* @__PURE__ */ new Map();
+    cache13 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -66709,7 +66873,7 @@ function splitCsv(line) {
   return out.map((s) => s.trim());
 }
 async function loadOpenFlights(fetchFn) {
-  if (cache13 && Date.now() - cache13.at < 24 * 36e5) return cache13;
+  if (cache14 && Date.now() - cache14.at < 24 * 36e5) return cache14;
   const [apRaw, alRaw, rtRaw] = await Promise.all([
     fetchFn(`${BASE}/airports.dat`),
     fetchFn(`${BASE}/airlines.dat`),
@@ -66727,7 +66891,7 @@ async function loadOpenFlights(fetchFn) {
     const f = l.split(",");
     return { airlineIata: f[0], srcIata: f[2], dstIata: f[4], stops: Number(f[7]) };
   }).filter((r) => r.srcIata && r.dstIata && r.srcIata !== "\\N" && r.dstIata !== "\\N");
-  cache13 = { at: Date.now(), airports, airlines, routes };
+  cache14 = { at: Date.now(), airports, airlines, routes };
   return { airports, airlines, routes };
 }
 function matchAirports(airports, input) {
@@ -66800,12 +66964,12 @@ function parseRoute(airports, airlines, routes, source, fromCity, toCity, date, 
   }
   return out.slice(0, 20);
 }
-var BASE, cache13, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
+var BASE, cache14, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
 var init_openflights = __esm({
   "server/workers/parsers/openflights.ts"() {
     init_contract();
     BASE = "https://raw.githubusercontent.com/jpatokal/openflights/master/data";
-    cache13 = null;
+    cache14 = null;
     CITY_ALIASES2 = {
       "new delhi": "delhi",
       "bengaluru": "bangalore",
@@ -71596,14 +71760,14 @@ async function fetchOffers() {
 }
 async function loadPriceIndex() {
   const now = Date.now();
-  if (cache14.entries.length && now - cache14.at < CACHE_TTL_MS6) return cache14.entries;
-  if (cache14.building) return cache14.entries;
-  cache14.building = true;
+  if (cache15.entries.length && now - cache15.at < CACHE_TTL_MS6) return cache15.entries;
+  if (cache15.building) return cache15.entries;
+  cache15.building = true;
   try {
     const offers = await fetchOffers();
     const entries3 = groupOffers(offers, now).slice(0, MAX_PAGES);
-    const grew = entries3.length !== cache14.entries.length;
-    cache14 = { at: now, entries: entries3, building: false };
+    const grew = entries3.length !== cache15.entries.length;
+    cache15 = { at: now, entries: entries3, building: false };
     log.info("Seo", `price pages built: ${entries3.length} product x city comparisons from ${offers.length} offers`);
     if (grew) {
       void (async () => {
@@ -71617,14 +71781,14 @@ async function loadPriceIndex() {
     }
     return entries3;
   } catch (e2) {
-    cache14.building = false;
+    cache15.building = false;
     log.warn("Seo", "price page index failed (kept the previous one)", { error: String(e2?.message || e2).slice(0, 120) });
-    return cache14.entries;
+    return cache15.entries;
   }
 }
 function pricePathsNow() {
   const now = Date.now();
-  return cache14.entries.filter((e2) => isPriceFresh(e2, now));
+  return cache15.entries.filter((e2) => isPriceFresh(e2, now));
 }
 function findPriceEntry(path22) {
   const p = path22.replace(/\/+$/, "").toLowerCase();
@@ -71781,7 +71945,7 @@ ${sections || '<p class="lede">Our catalogue is still filling. Comparisons appea
 <p class="muted">Prices are checked through the day and stamped per page. No markup, no invented discounts.</p>
 </main></body></html>`;
 }
-var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS6, cache14;
+var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS6, cache15;
 var init_pricePages = __esm({
   "server/seo/pricePages.ts"() {
     init_logger();
@@ -71791,7 +71955,7 @@ var init_pricePages = __esm({
     MIN_VENDORS = 2;
     MAX_PAGES = 4e3;
     CACHE_TTL_MS6 = 6 * 60 * 60 * 1e3;
-    cache14 = { at: 0, entries: [], building: false };
+    cache15 = { at: 0, entries: [], building: false };
   }
 });
 
@@ -75168,11 +75332,11 @@ function isStateAnswerPath(path22) {
   return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path22 || "").replace(/\/+$/, ""));
 }
 function rememberSnapshot(key, entry) {
-  cache15.set(key, entry);
-  while (cache15.size > SNAPSHOT_CACHE_MAX) {
-    const oldest = cache15.keys().next().value;
+  cache16.set(key, entry);
+  while (cache16.size > SNAPSHOT_CACHE_MAX) {
+    const oldest = cache16.keys().next().value;
     if (oldest === void 0) break;
-    cache15.delete(oldest);
+    cache16.delete(oldest);
   }
 }
 function within(p, ms) {
@@ -75197,7 +75361,7 @@ async function buildSnapshotForPath(path22) {
   const page = stateAnswer ? null : resolveSeoPage(path22);
   if (!page && !stateAnswer) return null;
   const key = (path22 || "/").replace(/\/+$/, "") || "/";
-  const hit = cache15.get(key);
+  const hit = cache16.get(key);
   if (hit && Date.now() - hit.at < (hit.ttl ?? SNAPSHOT_TTL_MS)) return hit.snap;
   let snap = null;
   const stateMatch = /^\/best\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(key);
@@ -75282,15 +75446,15 @@ async function buildSnapshotForPath(path22) {
   return snap;
 }
 function clearSnapshotCache() {
-  cache15.clear();
+  cache16.clear();
 }
-var SNAPSHOT_TTL_MS, MAX_ROWS, cache15, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
+var SNAPSHOT_TTL_MS, MAX_ROWS, cache16, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
 var init_liveSnapshot = __esm({
   "server/seo/liveSnapshot.ts"() {
     init_data();
     SNAPSHOT_TTL_MS = 10 * 6e4;
     MAX_ROWS = 6;
-    cache15 = /* @__PURE__ */ new Map();
+    cache16 = /* @__PURE__ */ new Map();
     SNAPSHOT_CACHE_MAX = Number(process.env.T1S_SNAPSHOT_CACHE_MAX || 400);
     esc8 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
@@ -75690,11 +75854,11 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   if (!citySlug2 || !filmSlug) return null;
   if (!/^[a-z][a-z-]{2,}$/.test(citySlug2)) return null;
   const key = `${citySlug2}|${filmSlug}`;
-  const hit = cache16.get(key);
+  const hit = cache17.get(key);
   if (hit && Date.now() - hit.at < TTL_MS4) return hit.html;
   const data = await fetchFilm(citySlug2, filmSlug);
   const out = data ? html(data) : null;
-  cache16.set(key, { at: Date.now(), data, html: out });
+  cache17.set(key, { at: Date.now(), data, html: out });
   if (data && out && data.cheapest) {
     rememberFilm({
       path: `/movies/${data.citySlug}/${data.filmSlug}`,
@@ -75708,7 +75872,7 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   }
   return out;
 }
-var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache16, esc10, rupees5;
+var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache17, esc10, rupees5;
 var init_filmPages = __esm({
   "server/seo/filmPages.ts"() {
     init_searchOrchestrator();
@@ -75718,7 +75882,7 @@ var init_filmPages = __esm({
     TTL_MS4 = 10 * 6e4;
     FILM_CITY_SLUGS = Object.keys(MOVIE_CITY_CONTENT);
     titleCase3 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-    cache16 = /* @__PURE__ */ new Map();
+    cache17 = /* @__PURE__ */ new Map();
     esc10 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     rupees5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
   }

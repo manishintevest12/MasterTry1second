@@ -67,19 +67,18 @@ test('both search routes claim the budget and a hard race, not just the pipeline
   // races its own bounded ceiling; the fast promise is only a fallback, still time-capped.
   assert.ok(routes.includes('awaitSettledAnswer(input, sweepBudget)'), '/api/search must await the settled sweep for this question');
   assert.ok(routes.includes('setTimeout(() => resolve(null), 1200)'), 'the fallback path must stay time-capped');
-  // OWNER 3 Nov, again: "jo slow hai unka wait kr ke results lao, ek search pr miss ni krna kissi ko v".
-  // The measured slow tail (heavy flight OTAs still fetching at 20s, hotel publishers landing 12-30s)
-  // is why the ceilings were raised - still per vertical, still bounded, still inside the ~55s
-  // front-proxy wall, and still overridable.
-  assert.match(routes, /hotels' \? 34_000 : sweepVertical === 'flights' \? 28_000/, 'the sweep ceiling must be per vertical and bounded');
-  assert.match(routes, /flights' \? 28_000 : sweepVertical === 'bus' \? 22_000/, 'bus and the remaining verticals stay bounded too');
-  // OWNER 3 Nov: movies join the slow set - their seller labels and the seat-price band land at
-  // 12-17s, so a 16s default answered the app with provider-null, price-less cards.
-  assert.match(routes, /sweepVertical === 'movies' \|\| sweepVertical === 'movie'\) \? 20_000 : 16_000/, 'movies get the enriched-set budget');
-  assert.match(routes, /hotels' \? 34_000 : sweepVertical === 'flights'/, 'the per-vertical ladder is intact');
-  const ceilings = (routes.match(/hotels' \? 34_000 : sweepVertical === 'flights' \? 28_000 : sweepVertical === 'bus' \? 22_000/) || []).length;
-  assert.equal(ceilings, 1, 'one bounded per-vertical ceiling, not an unbounded wait');
-  assert.ok(34_000 < 55_000, 'the slowest ceiling must stay under the front-proxy 55s wall');
+  // OWNER 4 Dec, superseding the 3 Nov "wait for every slow seller" rule: "super fast mtlb 3s ke andar result
+  // aana chaiye". The first answer leaves at ~2.2s for every vertical; the sweep keeps running for the same
+  // question and the finished seller set is replayed from the repeat cache on the client's next poll.
+  assert.ok(!/34_000 : sweepVertical === 'flights'/.test(routes), 'the 34s/28s per-vertical ceilings must be gone');
+  assert.match(routes, /T1S_FAST_SWEEP_MS\) \|\| 2_200/, 'the first answer must leave at ~2.2s');
+  assert.match(routes, /T1S_COLD_SEARCH_CEILING_MS \|\| 2_800/, 'an empty first answer must not add a 7s wait');
+  assert.ok(!/sweepVertical === 'bus' \? 22_000/.test(routes), 'the bus 22s ceiling must be gone too');
+  // OWNER 4 Dec replaced the per-vertical ladder (hotels 34s / flights 28s / bus 22s / movies 20s) with one fast
+  // default for every vertical: the first answer leaves at ~2.2s and the polls fill in the rest.
+  assert.ok(!/sweepVertical === 'movie'\) \? 20_000/.test(routes), 'the movies 20s ceiling must be gone');
+  assert.ok(!/hotels' \? 34_000/.test(routes), 'no per-vertical ladder may come back');
+  assert.ok(2_200 < 3_000, 'the fast sweep stays inside the 3s promise');
   assert.ok(routes.includes('T1S_FULL_SWEEP_MS'), 'the sweep ceiling must be overridable from the environment');
   // The starvation regression: /api/search must never poll the orchestrator in a loop.
   assert.equal(

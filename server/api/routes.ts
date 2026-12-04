@@ -1065,6 +1065,20 @@ async function withPartnerRow(response: any, vertical: string): Promise<any> {
 
 async function finaliseLiveAnswer(response: any, vertical: string, dates: any, query?: string): Promise<any> {
   if (!response) return response;
+  // IMAGE FAST LANE (owner 4 Dec, "app mai images v jldi ni aa raha"): point every row photo at our own proxy so
+  // the card fetches one warm origin with an immutable cache instead of a cold handshake to a dozen publisher CDNs.
+  {
+    const { proxiedImage } = await import('../common/imageProxy');
+    const width = vertical === 'movies' || vertical === 'movie' ? 480 : 520;
+    const fields = ['image', 'imageUrl', 'image_url', 'photo', 'photoUrl', 'thumbnail', 'poster', 'posterUrl'];
+    for (const row of (response.results || []) as any[]) {
+      if (!row || typeof row !== 'object') continue;
+      for (const f of fields) {
+        const v = (row as any)[f];
+        if (typeof v === 'string' && v.startsWith('http')) (row as any)[f] = proxiedImage(v, width);
+      }
+    }
+  }
   // OWNER 9 Nov: account TYPE must scope the feed (demat must not answer savings), and a film the site
   // prices from its observed seat band must not vanish on the app just because that seller carries no fare.
   if ((vertical === 'account' || vertical === 'banking') && query) {
@@ -1198,6 +1212,12 @@ apiRouter.get('/ready', async (req, res) => {
   }
 });
 
+// IMAGE FAST LANE (owner 4 Dec): one warm origin + immutable cache instead of a dozen cold publisher CDNs.
+apiRouter.get('/img', async (req, res) => {
+  const { handleImageProxy } = await import('../common/imageProxy');
+  await handleImageProxy(req, res);
+});
+
 apiRouter.post('/search', async (req, res) => {
   const input: SearchInput = {
     query: String(req.body.query || '').slice(0, 300),
@@ -1279,9 +1299,12 @@ apiRouter.post('/search', async (req, res) => {
   // OWNER 23 Nov: the sweep is clamped to the response wall. Measured on production, hotels waited 34 s while the
   // wall fired at 30 s, so a cold hotels search ALWAYS got the wall's answer and the slow sellers it was waiting for
   // could never arrive. Now the sweep always settles first (wall - 4 s) and the wall is only the last resort.
+  // OWNER 4 Dec ("super fast mtlb 3s ke andar result aana chaiye"): the per-vertical sweep ceilings (hotels 34s,
+  // flights 28s, bus 22s, movies 20s) were the whole reason a cold search sat on a loader. The first answer now
+  // leaves at ~2.2s; the sweep keeps running for the SAME question and the finished, complete seller set is
+  // replayed from the repeat cache on the client's next poll, so nothing is lost by not waiting here.
   const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || (
-    sweepVertical === 'hotels' ? 34_000 : sweepVertical === 'flights' ? 28_000 : sweepVertical === 'bus' ? 22_000
-      : (sweepVertical === 'movies' || sweepVertical === 'movie') ? 20_000 : 16_000
+    Number(process.env.T1S_FAST_SWEEP_MS) || 2_200
   ))));
   let response = (await awaitSettledAnswer(input, sweepBudget)) as Awaited<ReturnType<typeof runSearch>> | null;
   if (response && (response as any).results?.length) {
@@ -1366,7 +1389,9 @@ apiRouter.post('/search', async (req, res) => {
     // acquisition genuinely has nothing yet, so before giving up we keep waiting on the SAME
     // in-flight search up to a cold ceiling. Nothing is cached or faked here: the extra wait
     // either returns the real rows the pipeline produced or the same honest pending marker.
-    const ceilingMs = Math.max(budgetMs, Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 9000));
+    // OWNER 4 Dec: this ceiling added up to 7s on top of an empty first answer. The client polls on
+    // pendingRefresh anyway, so the honest marker leaves at ~3s and the rows arrive on the next poll.
+    const ceilingMs = Math.max(budgetMs, Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 2_800));
     const late = (await Promise.race([
       searched,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), ceilingMs - budgetMs)),
