@@ -34,7 +34,14 @@ async function rapidoLiveFaresSafe(
 ): Promise<RawSourceItem[]> {
   try {
     const [pa, pb] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
-    if (!pa?.lat || !pb?.lat || pa?.lon == null || pb?.lon == null) return [];
+    if (!pa?.lat || !pb?.lat || pa?.lon == null || pb?.lon == null) {
+      // OWNER 4 Dec: this used to return [] - a silent zero. The search then said "no rows" with no reason, which is
+      // exactly why 'Rapido ka price ni aa raha' could not be diagnosed from outside. Now the reason travels.
+      throw new AcquisitionError(
+        'MISSING_REQUIRED_FIELD',
+        `Rapido needs both ends geocoded: ${rt.from}=${pa ? 'ok' : 'no match'}, ${rt.to}=${pb ? 'ok' : 'no match'}${city ? ` (city ${city})` : ''}`,
+      );
+    }
     const outcome = await rapidoGuestFares(
       { lat: pa.lat, lng: pa.lon, label: rt.from },
       { lat: pb.lat, lng: pb.lon, label: rt.to },
@@ -46,7 +53,7 @@ async function rapidoLiveFaresSafe(
       throw new AcquisitionError('EMPTY_RESPONSE', `Rapido city fare unavailable (${outcome.status}): ${String((outcome as any).detail || 'no quotes')}`);
     }
     const catalog = await rapidoServiceCatalog(pa.lat, pa.lon);
-    return buildRapidoFareRows({
+    const built = buildRapidoFareRows({
       source: ctx.source,
       from: rt.from,
       to: rt.to,
@@ -54,9 +61,19 @@ async function rapidoLiveFaresSafe(
       quotes: outcome.quotes,
       catalog,
     });
+    if (!built.length) {
+      // Quotes came back but none matched a catalog entry, so no card could be built. Say which side was empty
+      // instead of returning a silent zero (owner 4 Dec).
+      throw new AcquisitionError(
+        'EMPTY_RESPONSE',
+        `Rapido quoted ${outcome.quotes.length} service(s) but the catalog named ${catalog.size}; no vehicle class matched`,
+      );
+    }
+    return built;
   } catch (e) {
     if (e instanceof AcquisitionError) throw e; // already a precise, honest reason
-    return []; // geocode/fetch/decode failure — no Rapido row rather than a guessed fare
+    // No guessed fare, but never a silent zero either: the caller reports this in sourcesFailed.
+    throw new AcquisitionError('PARSER_FAILURE', `Rapido live fares failed: ${String((e as any)?.message || e).slice(0, 160)}`);
   }
 }
 

@@ -188,6 +188,56 @@ apiRouter.get('/admin/client-diag', authMiddleware, requireAdmin, (_req, res) =>
   });
 });
 
+/**
+ * OWNER 4 Dec ("har partner ko alag chala kar uska exact failure dekhna hai"): one admin call runs every cab source
+ * on ITS OWN, on this very host, and reports rows, priced rows, timing and the exact error code per source.
+ *
+ * Why this exists: from outside, a cab search only says "0 rows, sourcesSucceeded []". That cannot tell an invalid
+ * key from an IP-blocked host from a deadline cut, and the sandbox is not the production network. This endpoint
+ * answers it with production's own IP, credentials and latency.
+ */
+apiRouter.get('/admin/cab-diag', authMiddleware, requireAdmin, async (req, res) => {
+  try {
+    const from = String(req.query.from || 'Indore').slice(0, 80);
+    const to = String(req.query.to || 'Bhopal').slice(0, 80);
+    const city = String(req.query.city || from).slice(0, 80);
+    const only = String(req.query.source || '').slice(0, 60);
+    const budgetMs = Math.min(30_000, Math.max(2_000, Number(req.query.budgetMs) || 12_000));
+    const { cabWorker } = await import('../workers/verticals/cab');
+    const tasks = (cabWorker.tasks || []).filter((t) => !only || t.sourceId === only);
+    const out: any[] = [];
+    for (const t of tasks) {
+      const started = Date.now();
+      const ctx: any = {
+        source: { id: t.sourceId, name: t.name, vertical: 'cab', priority: t.priority, maxPerMinute: t.maxPerMinute },
+        query: { rawQuery: `${from} to ${to} cab`, vertical: 'cab', location: { city } },
+      };
+      try {
+        const rows = (await Promise.race([
+          Promise.resolve(t.run(ctx)),
+          new Promise((_r, rej) => setTimeout(() => rej(Object.assign(new Error(`deadline ${budgetMs}ms`), { code: 'DEADLINE_CUT' })), budgetMs)),
+        ])) as any[];
+        const list = Array.isArray(rows) ? rows : [];
+        const priced = list.filter((r) => Number(r?.price) > 0);
+        out.push({
+          source: t.sourceId, ms: Date.now() - started, rows: list.length, pricedRows: priced.length,
+          cheapest: priced.length ? Math.min(...priced.map((r) => Number(r.price))) : null,
+          sample: priced[0] ? { brand: priced[0].brand, price: priced[0].price, title: String(priced[0].title || '').slice(0, 80) } : (list[0] ? { brand: list[0].brand, title: String(list[0].title || '').slice(0, 80), note: 'row has no price' } : null),
+        });
+      } catch (e: any) {
+        out.push({
+          source: t.sourceId, ms: Date.now() - started, rows: 0, pricedRows: 0, cheapest: null,
+          error: { code: String(e?.code || e?.name || 'ERROR'), message: String(e?.message || e).slice(0, 220) },
+        });
+      }
+    }
+    const totalPriced = out.reduce((n, r) => n + (r.pricedRows || 0), 0);
+    res.json({ success: true, route: `${from} to ${to}`, city, budgetMs, totalPriced, sources: out });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: String(e?.message || e).slice(0, 200) });
+  }
+});
+
 /** Process start, reported by /api/version so a restart is provable. */
 const startedAtIso = new Date().toISOString();
 
