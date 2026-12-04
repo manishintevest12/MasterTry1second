@@ -34780,7 +34780,14 @@ var init_registry = __esm({
       "w_hotels_booking_demand",
       "w_hotels_booking_apify",
       "w_flights_goibibo",
-      "w_flights_booking"
+      "w_flights_booking",
+      // OWNER 4 Dec ("result aane chaiye rapido, ola, uber compulsory aana chaiye"): a cab search was answering
+      // sourcesAttempted: [] - the three partners were filtered out entirely (disabled row / open circuit / stale
+      // health), so the screen showed "no live data" without ever asking them. A mandated partner is never hidden
+      // from the answer; it is still rate-limited (maxRequestsPerMinute) so this cannot stampede the partner.
+      "w_cab_uber",
+      "w_cab_ola",
+      "w_cab_rapido"
     ]);
     SLOW_SOURCE_IDS = /* @__PURE__ */ new Set(["w_hotels_goibibo", "w_hotels_booking", "w_hotels_mmt"]);
   }
