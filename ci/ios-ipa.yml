@@ -1,0 +1,78 @@
+name: Build unsigned iOS IPA
+
+# iOS needs macOS + Xcode, which this project's Linux host cannot provide. This workflow builds an
+# UNSIGNED .ipa on a GitHub macOS runner and commits it to flutter_app/ so it downloads from the repo like
+# the APK and AAB. Signing (TestFlight / App Store / device install) still needs the owner's Apple
+# Developer certificate: an unsigned IPA can be re-signed by AltStore or Sideloadly with a personal Apple ID.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Read app version
+        id: ver
+        run: |
+          V=$(grep -E '^version:' flutter_app/pubspec.yaml | awk '{print $2}')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Building $V"
+
+      - name: Build iOS (no codesign)
+        working-directory: flutter_app
+        run: |
+          flutter --version
+          flutter pub get
+          flutter precache --ios
+          flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        id: pack
+        working-directory: flutter_app
+        run: |
+          APP="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP" ]; then echo "Runner.app not found"; ls -R build/ios | head -40; exit 1; fi
+          V="${{ steps.ver.outputs.version }}"
+          NAME="try1second-${V}-unsigned.ipa"
+          OUT="build/ipa-payload"
+          mkdir -p "$OUT"
+          cp -R "$APP" "$OUT/Payload"
+          ( cd "$OUT" && zip -qry "../$NAME" Payload )
+          cp "build/$NAME" "./$NAME"
+          ls -lh "./$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-unsigned
+          path: flutter_app/${{ steps.pack.outputs.name }}
+          if-no-files-found: error
+
+      - name: Commit the IPA to the repo
+        run: |
+          git config user.name "Try1Second"
+          git config user.email "dev@try1second.com"
+          git add -f "flutter_app/${{ steps.pack.outputs.name }}"
+          if git diff --cached --quiet; then echo "nothing to commit"; else
+            git commit -m "build(ios): unsigned IPA ${{ steps.ver.outputs.version }}"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          fi
