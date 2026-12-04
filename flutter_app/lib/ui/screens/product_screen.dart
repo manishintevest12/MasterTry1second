@@ -653,6 +653,7 @@ class _SellerMark extends StatelessWidget {
         url,
         width: 34,
         height: 34,
+        cacheWidth: 96,
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => initials(),
         loadingBuilder: (c, child, progress) => progress == null ? child : initials(),

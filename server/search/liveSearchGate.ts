@@ -30,10 +30,24 @@ interface CachedResponse {
 }
 
 const repeatCache = new Map<string, CachedResponse>();
+/**
+ * OWNER 4 Dec ("flutter app and website ko super fast bnao"): a 15s window meant almost every repeat search
+ * re-ran the whole sweep, so flights answered in 30-45s again and again. A FINISHED answer is a complete
+ * seller set already, so it can be replayed for longer — travel prices do not move within a couple of minutes.
+ * Only the truly volatile verticals (grocery/food, minute-level prices and stock) keep the old short window.
+ */
+const VOLATILE_TTL_MS: Record<string, number> = { grocery: 15_000, food: 20_000 };
 const REPEAT_TTL_MS = () => {
   const n = Number(process.env.T1S_LIVE_REPEAT_CACHE_MS);
-  return Number.isFinite(n) && n >= 0 ? n : 15_000;
+  return Number.isFinite(n) && n >= 0 ? n : 120_000;
 };
+/** The cache key starts with the vertical, so the TTL can follow it. */
+function ttlFor(key: string): number {
+  const configured = Number(process.env.T1S_LIVE_REPEAT_CACHE_MS);
+  if (Number.isFinite(configured) && configured >= 0) return configured;
+  const vertical = String(key || '').split('|')[0];
+  return VOLATILE_TTL_MS[vertical] ?? REPEAT_TTL_MS();
+}
 const REPEAT_CACHE_MAX = 400;
 
 export function liveInputKey(input: SearchInput): string {
@@ -93,7 +107,7 @@ export function repeatCacheStore(key: string, res: SearchResponse): void { store
 export function repeatCacheLookup(key: string): SearchResponse | null {
   const hit = repeatCache.get(key);
   if (!hit) return null;
-  const ttl = REPEAT_TTL_MS();
+  const ttl = ttlFor(key);
   if (ttl <= 0 || Date.now() - hit.at > ttl) { repeatCache.delete(key); return null; }
   return hit.body;
 }

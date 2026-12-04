@@ -104,7 +104,7 @@ class _UpcomingCard extends StatelessWidget {
               child: Stack(fit: StackFit.expand, children: [
                 movie.poster == null
                     ? Container(color: Colors.grey.shade200, child: const Center(child: Icon(Icons.movie, color: Colors.grey)))
-                    : Image.network(movie.poster!, fit: BoxFit.cover, width: double.infinity,
+                    : Image.network(movie.poster!, fit: BoxFit.cover, width: double.infinity, cacheWidth: 480,
                         errorBuilder: (_, __, ___) => Container(color: Colors.grey.shade200, child: const Center(child: Icon(Icons.movie, color: Colors.grey)))),
                 if (movie.releaseDate != null)
                   Positioned(

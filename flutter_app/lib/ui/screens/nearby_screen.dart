@@ -588,6 +588,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
                 p.imageUrl!.startsWith('http') ? p.imageUrl! : '${AppState.instance.api.baseUrl}${p.imageUrl}',
                 height: 140,
                 width: double.infinity,
+                // Decode at card size, not the publisher's original: full-size decodes were the biggest
+                // source of jank and memory pressure while the nearby list scrolls (owner 4 Dec, super fast).
+                cacheWidth: 720,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
                   height: 140,

@@ -114,7 +114,7 @@ class GroceryTile extends StatelessWidget {
                     child: Container(
                       color: isDark(context) ? T1SColors.slate800 : T1SColors.slate50,
                       child: (item.imageUrl ?? '').isNotEmpty
-                          ? Image.network(item.imageUrl!, fit: BoxFit.contain,
+                          ? Image.network(item.imageUrl!, fit: BoxFit.contain, cacheWidth: 360,
                               errorBuilder: (_, __, ___) => const SizedBox.shrink())
                           : const SizedBox.shrink(),
                     ),
