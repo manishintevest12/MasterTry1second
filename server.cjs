@@ -28329,11 +28329,26 @@ async function uberSsrFallback(ctx, rt, reason, goRows = []) {
 }
 async function olaCityList() {
   if (_olaCityCache && Date.now() - _olaCityCache.at < 24 * 3600 * 1e3) return _olaCityCache.cities;
+  const shared = await cacheGet(OLA_CITY_KEY).catch(() => ({ value: null }));
+  const sharedCities = Array.isArray(shared?.value) ? shared.value : null;
   const r = await cffiFetch(`${OLA_RC_BASE}/fleet/bpdproxy/bpd/rest/v1/city?country_code=IN`, { impersonate: "chrome", timeoutMs: 2e4, headers: { Accept: "application/json", "X-Client-Key": OLA_RC_KEY, "X-TraceId": `t1s-${Date.now()}`, Referer: `${OLA_RC_BASE}/merchandising/rate-card?api_ver=v1`, Origin: OLA_RC_BASE } });
-  if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `Ola BPD city list HTTP ${r.status}`, r.status);
+  if (r.status !== 200) {
+    if (sharedCities?.length) {
+      _olaCityCache = { at: Date.now(), cities: sharedCities };
+      return sharedCities;
+    }
+    throw new AcquisitionError("SERVER_ERROR", `Ola BPD city list HTTP ${r.status}`, r.status);
+  }
   const j = JSON.parse(r.body || "[]");
-  if (!Array.isArray(j) || !j.length) throw new AcquisitionError("EMPTY_RESPONSE", "Ola BPD city list empty");
+  if (!Array.isArray(j) || !j.length) {
+    if (sharedCities?.length) {
+      _olaCityCache = { at: Date.now(), cities: sharedCities };
+      return sharedCities;
+    }
+    throw new AcquisitionError("EMPTY_RESPONSE", "Ola BPD city list empty");
+  }
   _olaCityCache = { at: Date.now(), cities: j };
+  cachePut(OLA_CITY_KEY, j, 24 * 3600, 7 * 24 * 3600);
   return j;
 }
 function olaCardFare(c, km, mins) {
@@ -28367,6 +28382,21 @@ function olaCardFare(c, km, mins) {
 async function olaRateCards(cityId, timezone) {
   const hit = _olaRcCache.get(cityId);
   if (hit && Date.now() - hit.at < OLA_RC_TTL_MS) return hit.cards;
+  const rcKey = `ola:ratecard:${cityId}`;
+  const sharedRc = await cacheGet(rcKey).catch(() => ({ value: null }));
+  const sharedCards = Array.isArray(sharedRc?.value) ? sharedRc.value : null;
+  try {
+    return await olaRateCardsLive(cityId, timezone, rcKey);
+  } catch (e2) {
+    if (sharedCards?.length) {
+      _olaRcCache.set(cityId, { at: Date.now(), cards: sharedCards });
+      log.warn("Cab worker", `Ola rate card for city ${cityId} served from the shared cache after: ${String(e2?.message || e2).slice(0, 90)}`);
+      return sharedCards;
+    }
+    throw e2;
+  }
+}
+async function olaRateCardsLive(cityId, timezone, rcKey) {
   const p = await cffiFetch(`${OLA_RC_BASE}/merchandising/rate-card?api_ver=v1`, { impersonate: "chrome", timeoutMs: 2e4, returnCookies: true, headers: { Accept: "text/html", "Accept-Language": "en-IN,en;q=0.9" } });
   const jar = Object.entries(p.cookies || {}).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("; ");
   const xsrf = (p.cookies || {})["XSRF-TOKEN"] || "";
@@ -28377,7 +28407,10 @@ async function olaRateCards(cityId, timezone) {
   const now = Date.now();
   const isDate = (s) => s ? (/* @__PURE__ */ new Date(s.replace(" ", "T") + (s.includes("+") ? "" : "+05:30"))).getTime() : NaN;
   const cards = (j.p2p || []).filter((c) => !c.deleted_at && c.status === "approved" && c.rate_card_type === "base" && (!c.valid_to || isDate(c.valid_to) > now) && (!c.valid_from || isDate(c.valid_from) <= now) && (c.threshold_type == null || c.threshold_type === "distance_based") && (Number(c.base_fare) || 0) >= 0 && (Number(c.rate_per_km) || Number(c.rate_per_unit_distance) || 0) > 0);
-  if (cards.length) _olaRcCache.set(cityId, { at: Date.now(), cards });
+  if (cards.length) {
+    _olaRcCache.set(cityId, { at: Date.now(), cards });
+    cachePut(rcKey, cards, Math.round(OLA_RC_TTL_MS / 1e3), 7 * 24 * 3600);
+  }
   return cards;
 }
 function olaPickCards(cards) {
@@ -28456,7 +28489,7 @@ async function olaRateCardFallback(ctx, rt, reason) {
   if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `Ola rate-card DB has no live consumer card for ${city.name}`);
   return items.sort((x, y) => x.price - y.price);
 }
-var _uberTokenCache, UBER_CITY_SLUGS, uberSessionCookies, OLA_RC_BASE, OLA_RC_KEY, _olaCityCache, OLA_CATEGORY_LABELS, _olaRcCache, OLA_RC_TTL_MS, _osrmCache, OSRM_TTL_MS, cabWorker;
+var _uberTokenCache, UBER_CITY_SLUGS, uberSessionCookies, OLA_RC_BASE, OLA_RC_KEY, _olaCityCache, OLA_CITY_KEY, OLA_CATEGORY_LABELS, _olaRcCache, OLA_RC_TTL_MS, _osrmCache, OSRM_TTL_MS, cabWorker;
 var init_cab = __esm({
   "server/workers/verticals/cab.ts"() {
     init_cabLinks();
@@ -28466,6 +28499,8 @@ var init_cab = __esm({
     init_quickRideCabs();
     init_indriveIntercity();
     init_curlCffiFetch();
+    init_cache();
+    init_logger();
     init_contract();
     init_osmTravel();
     init_geoProxy();
@@ -28502,6 +28537,7 @@ var init_cab = __esm({
     OLA_RC_BASE = "https://webapps.olacabs.com";
     OLA_RC_KEY = "a3abb50bpd6p4bcdb519df4f0a140f53jfkhqfad";
     _olaCityCache = null;
+    OLA_CITY_KEY = "ola:bpd:cities";
     OLA_CATEGORY_LABELS = [
       { cat: "auto", label: "Ola Auto" },
       { cat: "bike", label: "Ola Bike" },
@@ -35892,7 +35928,8 @@ function offerDedupKey(o) {
   if (["hotels", "flights", "bus", "cab", "movies"].includes(String(o.vertical))) {
     const svc = String(o.attributes?.["flight_number"] ?? o.attributes?.["flight number"] ?? o.attributes?.["departure"] ?? o.attributes?.["departure_time"] ?? o.attributes?.["departure time"] ?? "");
     const price2 = String(o.prices?.effectivePrice ?? "");
-    return `${o.vertical}|${identity}|${o.seller.toLowerCase()}|${o.travel?.date || ""}|${o.travel?.route || ""}|${svc}|${o.vertical === "hotels" ? "" : price2}`;
+    const dated = String(o.vertical) !== "cab";
+    return `${o.vertical}|${identity}|${o.seller.toLowerCase()}|${dated ? o.travel?.date || "" : ""}|${o.travel?.route || ""}|${svc}|${o.vertical === "hotels" ? "" : price2}`;
   }
   const stableAttrs = o.attributes && Object.keys(o.attributes).length ? JSON.stringify(Object.fromEntries(Object.entries(o.attributes).filter(([k]) => k !== "data_note"))) : "";
   const pin = ["loans", "insurance", "creditcards", "banking"].includes(String(o.vertical)) ? "" : o.location?.pincode || "";
@@ -44192,6 +44229,27 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist5 = 
         query: String(input.query || "").slice(0, 60)
       });
       combined = gated.kept;
+    }
+  }
+  {
+    const seenOffer = /* @__PURE__ */ new Set();
+    const uniqueRows = combined.filter((o) => {
+      const key = [
+        String(o?.seller || o?.vendor || "").toLowerCase().trim(),
+        String(o?.title || "").toLowerCase().replace(/\s+/g, " ").trim(),
+        String(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? o?.prices?.listPrice ?? "")
+      ].join("|");
+      if (seenOffer.has(key)) return false;
+      seenOffer.add(key);
+      return true;
+    });
+    if (uniqueRows.length !== combined.length) {
+      log.info("Search", "merged duplicate cards for the same offer", {
+        vertical,
+        before: combined.length,
+        after: uniqueRows.length
+      });
+      combined = uniqueRows;
     }
   }
   combined = await attachAffiliateDeepLinks(combined);
