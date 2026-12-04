@@ -39409,7 +39409,7 @@ async function databaseSizeMb() {
     return 0;
   }
 }
-async function compactLargestTable() {
+async function compactLargestTable(except = []) {
   const store7 = getStore();
   if (store7.kind !== "mysql") return null;
   try {
@@ -39418,13 +39418,23 @@ async function compactLargestTable() {
          FROM information_schema.tables
         WHERE table_schema = DATABASE()
           AND table_name IN (${COMPACTABLE.map(() => "?").join(",")})
-        ORDER BY (data_length + index_length) DESC
-        LIMIT 1`,
+        ORDER BY (data_length + index_length) DESC`,
       COMPACTABLE
     );
-    const first = Array.isArray(rows) ? rows[0] : rows?.[0];
-    if (!first?.tbl) return null;
+    const list = Array.isArray(rows) ? rows : [];
+    const now = Date.now();
+    const first = list.find((r) => {
+      const tbl = String(r?.tbl || "");
+      if (!tbl || except.includes(tbl)) return false;
+      const last = lastCompactedAt.get(tbl) || 0;
+      return now - last >= COMPACT_COOLDOWN_MS;
+    });
+    if (!first?.tbl) {
+      if (list.length) log.info("Prune", `compaction skipped: every candidate is cooling down (${list.map((r) => r.tbl).join(", ")})`);
+      return null;
+    }
     await store7.query(`OPTIMIZE TABLE \`${first.tbl}\``);
+    lastCompactedAt.set(String(first.tbl), Date.now());
     log.info("Prune", `Compacted ${first.tbl} (${Number(first.mb ?? 0).toFixed(0)} MB)`);
     return String(first.tbl);
   } catch (e2) {
@@ -39447,13 +39457,13 @@ function notifyWriteDenied(err) {
     try {
       if (store7.kind === "mysql") {
         await pruneCatalogue(0.5);
-        for (const table of COMPACTABLE) {
-          try {
-            await store7.query(`OPTIMIZE TABLE \`${table}\``);
-            log.info("Prune", `Emergency compaction done: ${table}`);
-          } catch {
-          }
+        const done = [];
+        for (let i = 0; i < 2; i++) {
+          const tbl = await compactLargestTable(done);
+          if (!tbl) break;
+          done.push(tbl);
         }
+        if (done.length) log.info("Prune", `Emergency compaction done: ${done.join(", ")}`);
       }
       const sizeMb = await databaseSizeMb();
       log.info("Prune", `Emergency shrink pass complete (DB now ${sizeMb.toFixed(0)} MB)`);
@@ -39469,9 +39479,12 @@ async function startCatalogueRetention() {
     const emergency = sizeMb > HARD_CAP_MB;
     const removed = await pruneCatalogue(emergency ? 0.5 : 1);
     if (sizeMb > SOFT_CAP_MB || removed >= 1e5) {
-      const done = await compactLargestTable();
+      const compacted = [];
+      const done = await compactLargestTable(compacted);
+      if (done) compacted.push(done);
       if (done && sizeMb > HARD_CAP_MB) {
-        await compactLargestTable();
+        const second = await compactLargestTable(compacted);
+        if (second) compacted.push(second);
       }
     }
     if (sizeMb > 0) log.info("Prune", `Retention pass done (DB ${sizeMb.toFixed(0)} MB${emergency ? " EMERGENCY" : ""}, ${removed} rows removed)`);
@@ -39484,7 +39497,7 @@ async function startCatalogueRetention() {
   if (timer.unref) timer.unref();
   log.info("Prune", `Size-aware retention armed (SOFT ${SOFT_CAP_MB} MB / HARD ${HARD_CAP_MB} MB, hourly passes, one-table compaction)`);
 }
-var BATCH, MAX_BATCHES, DAY, RETENTION, daysAgo, SOFT_CAP_MB, HARD_CAP_MB, COMPACTABLE, lastEmergencyShrinkAt, emergencyShrinkRunning;
+var BATCH, MAX_BATCHES, DAY, RETENTION, daysAgo, SOFT_CAP_MB, HARD_CAP_MB, COMPACTABLE, lastCompactedAt, COMPACT_COOLDOWN_MS, lastEmergencyShrinkAt, emergencyShrinkRunning;
 var init_prune = __esm({
   "server/catalogue/prune.ts"() {
     init_db();
@@ -39521,6 +39534,8 @@ var init_prune = __esm({
     SOFT_CAP_MB = 1200;
     HARD_CAP_MB = 1800;
     COMPACTABLE = ["offers", "source_evidence", "price_history", "source_health", "affiliate_offers", "deals"];
+    lastCompactedAt = /* @__PURE__ */ new Map();
+    COMPACT_COOLDOWN_MS = Math.max(30 * 6e4, Number(process.env.T1S_COMPACT_COOLDOWN_MS || 6 * 60 * 6e4));
     lastEmergencyShrinkAt = 0;
     emergencyShrinkRunning = false;
   }

@@ -179,8 +179,24 @@ export async function databaseSizeMb(): Promise<number> {
   }
 }
 
-/** OPTIMIZE the single largest compactable table (cheapest CPU shape on shared hosting). */
-async function compactLargestTable(): Promise<string | null> {
+/**
+ * OPTIMIZE the single largest compactable table (cheapest CPU shape on shared hosting).
+ *
+ * OWNER 4 Dec (production 16:03:33 and 16:04:11): the pass compacted `offers` (739 MB) and
+ * then compacted `offers` (742 MB) AGAIN 38 seconds later, because the emergency branch asks
+ * for a "second table" and this function had no way to know which one it had just rebuilt.
+ * OPTIMIZE TABLE on a 739 MB table locks it and hammers disk on a 1-vCPU shared box, so every
+ * query that touches offers (home showcase, search, price pages) waits behind it. That is the
+ * shape of a 40 s answer.
+ *
+ * Two guards now: a table just compacted in this pass is excluded, and no table is rebuilt
+ * twice inside T1S_COMPACT_COOLDOWN_MS (default 6 h). Rebuilding a table that is already
+ * rebuilt buys nothing but downtime.
+ */
+const lastCompactedAt = new Map<string, number>();
+const COMPACT_COOLDOWN_MS = Math.max(30 * 60_000, Number(process.env.T1S_COMPACT_COOLDOWN_MS || 6 * 60 * 60_000));
+
+async function compactLargestTable(except: string[] = []): Promise<string | null> {
   const store = getStore();
   if (store.kind !== 'mysql') return null;
   try {
@@ -189,13 +205,23 @@ async function compactLargestTable(): Promise<string | null> {
          FROM information_schema.tables
         WHERE table_schema = DATABASE()
           AND table_name IN (${COMPACTABLE.map(() => '?').join(',')})
-        ORDER BY (data_length + index_length) DESC
-        LIMIT 1` as any,
+        ORDER BY (data_length + index_length) DESC` as any,
       COMPACTABLE
     );
-    const first = Array.isArray(rows) ? rows[0] : (rows as any)?.[0];
-    if (!first?.tbl) return null;
+    const list: any[] = Array.isArray(rows) ? rows : [];
+    const now = Date.now();
+    const first = list.find((r) => {
+      const tbl = String(r?.tbl || '');
+      if (!tbl || except.includes(tbl)) return false;
+      const last = lastCompactedAt.get(tbl) || 0;
+      return now - last >= COMPACT_COOLDOWN_MS;
+    });
+    if (!first?.tbl) {
+      if (list.length) log.info('Prune', `compaction skipped: every candidate is cooling down (${list.map((r) => r.tbl).join(', ')})`);
+      return null;
+    }
     await store.query(`OPTIMIZE TABLE \`${first.tbl}\``);
+    lastCompactedAt.set(String(first.tbl), Date.now());
     log.info('Prune', `Compacted ${first.tbl} (${Number(first.mb ?? 0).toFixed(0)} MB)`);
     return String(first.tbl);
   } catch (e: any) {
@@ -240,14 +266,15 @@ export function notifyWriteDenied(err: string): void {
     try {
       if (store.kind === 'mysql') {
         await pruneCatalogue(0.5);
-        for (const table of COMPACTABLE) {
-          try {
-            await store.query(`OPTIMIZE TABLE \`${table}\``);
-            log.info('Prune', `Emergency compaction done: ${table}`);
-          } catch {
-            /* host may gate ALTER too — hourly loop retries */
-          }
+        // One table per pass, never the same table twice (owner 4 Dec: the old loop rebuilt
+        // all six back to back and held the offers table locked for minutes on a shared box).
+        const done: string[] = [];
+        for (let i = 0; i < 2; i++) {
+          const tbl = await compactLargestTable(done);
+          if (!tbl) break;
+          done.push(tbl);
         }
+        if (done.length) log.info('Prune', `Emergency compaction done: ${done.join(', ')}`);
       }
       const sizeMb = await databaseSizeMb();
       log.info('Prune', `Emergency shrink pass complete (DB now ${sizeMb.toFixed(0)} MB)`);
@@ -268,11 +295,14 @@ export async function startCatalogueRetention(): Promise<void> {
     if (sizeMb > SOFT_CAP_MB || removed >= 100_000) {
       // Over (or near) the cap: rebuild the biggest table this hour. Hourly cadence
       // walks every bloated table within a few hours without a CPU spike.
-      const done = await compactLargestTable();
+      const compacted: string[] = [];
+      const done = await compactLargestTable(compacted);
+      if (done) compacted.push(done);
       if (done && sizeMb > HARD_CAP_MB) {
-        // Still critical after the emergency prune: compact a second table now —
-        // reclaiming overage is worth a brief extra CPU on shared hosting.
-        await compactLargestTable();
+        // Still critical after the emergency prune: compact a DIFFERENT table now. Passing the
+        // one we just rebuilt is what used to turn this into two 739 MB OPTIMIZEs in a row.
+        const second = await compactLargestTable(compacted);
+        if (second) compacted.push(second);
       }
     }
     if (sizeMb > 0) log.info('Prune', `Retention pass done (DB ${sizeMb.toFixed(0)} MB${emergency ? ' EMERGENCY' : ''}, ${removed} rows removed)`);
