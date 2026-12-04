@@ -265,7 +265,10 @@ export const ecommerceWorker: VerticalWorker = {
         const url =
           `https://searchbff.tatacliq.com/v2/products/mpl/search?searchText=${searchText}&${params}` +
           `&originalSearchText=${encodeURIComponent(term)}`;
-        // AES-192 key lives (obfuscated) in the SPA bundle: client.60bf524baa78.js
+        // AES-192 key lives (obfuscated) in the SPA bundle. OWNER 4 Dec: the BFF now answers 500/403 to this key, and
+        // the bundle the site serves today (client.71ecc216dfb3.js) no longer carries it in plain form, so the key has
+        // rotated. The failure class below says that instead of "timeout", so the next refresh knows what to do:
+        // re-extract the token from the current client bundle (the only supported way to read this BFF).
         const key = 'Vwdu3LWvHSOhAusUG9xfFw==';
         const ts = String(Math.floor(Date.now() / 1000));
         const cipher = createCipheriv('aes-192-cbc', Buffer.from(key, 'utf8'), Buffer.alloc(16, 0));
@@ -281,7 +284,7 @@ export const ecommerceWorker: VerticalWorker = {
           },
         });
         if (r.status === 401) throw new AcquisitionError('ACCESS_CHALLENGE', 'Tata CLiQ search BFF rejected the x-auth token', r.status);
-        if (r.status !== 200) throw new AcquisitionError('FORBIDDEN', `Tata CLiQ search BFF HTTP ${r.status}`, r.status);
+        if (r.status !== 200) throw new AcquisitionError('FORBIDDEN', `Tata CLiQ search BFF HTTP ${r.status} — the client AES token rotated (re-extract from the current SPA bundle)`, r.status);
         const items = parseTataCliq(r.body, ctx.source, url);
         if (!items.length) throw new AcquisitionError('EMPTY_RESPONSE', 'Tata CLiQ search BFF returned no parseable products');
         return items;
@@ -583,7 +586,7 @@ export const ecommerceWorker: VerticalWorker = {
       priority: 18,
       run: async (ctx) => {
         const term = q(ctx) || 'products';
-        const r = await cffiFetch(`https://www.snapdeal.com/search?keyword=${encodeURIComponent(term)}`, { impersonate: 'chrome', timeoutMs: 12_000 });
+        const r = await cffiFetch(`https://www.snapdeal.com/search?keyword=${encodeURIComponent(term)}`, { impersonate: 'chrome', timeoutMs: 6_000 });
         throw new AcquisitionError(
           'ACCESS_CHALLENGE',
           r.status === 403

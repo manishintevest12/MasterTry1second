@@ -8204,7 +8204,7 @@ var init_ecommerce = __esm({
               }
             });
             if (r.status === 401) throw new AcquisitionError("ACCESS_CHALLENGE", "Tata CLiQ search BFF rejected the x-auth token", r.status);
-            if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `Tata CLiQ search BFF HTTP ${r.status}`, r.status);
+            if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `Tata CLiQ search BFF HTTP ${r.status} \u2014 the client AES token rotated (re-extract from the current SPA bundle)`, r.status);
             const items = parseTataCliq(r.body, ctx.source, url);
             if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", "Tata CLiQ search BFF returned no parseable products");
             return items;
@@ -8504,7 +8504,7 @@ var init_ecommerce = __esm({
           priority: 18,
           run: async (ctx) => {
             const term = q(ctx) || "products";
-            const r = await cffiFetch(`https://www.snapdeal.com/search?keyword=${encodeURIComponent(term)}`, { impersonate: "chrome", timeoutMs: 12e3 });
+            const r = await cffiFetch(`https://www.snapdeal.com/search?keyword=${encodeURIComponent(term)}`, { impersonate: "chrome", timeoutMs: 6e3 });
             throw new AcquisitionError(
               "ACCESS_CHALLENGE",
               r.status === 403 ? "Snapdeal WAF denies datacenter/browserless fingerprints on all TLS profiles; mobile web is a client-rendered shell." : `Snapdeal acquisition failed (HTTP ${r.status}); no browserless product API known.`,
