@@ -1319,9 +1319,12 @@ apiRouter.post('/search', async (req, res) => {
   // flights 28s, bus 22s, movies 20s) were the whole reason a cold search sat on a loader. The first answer now
   // leaves at ~2.2s; the sweep keeps running for the SAME question and the finished, complete seller set is
   // replayed from the repeat cache on the client's next poll, so nothing is lost by not waiting here.
-  const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || (
-    Number(process.env.T1S_FAST_SWEEP_MS) || 2_200
-  ))));
+  // Cab keeps its own ceiling (see runLivePipeline): its partners need geocode + OSRM + a fare call, and the
+  // owner requires Uber, Ola and Rapido on every cab answer. Every other vertical answers at ~2.2s.
+  const fastSweepMs = sweepVertical === 'cab'
+    ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
+    : (Number(process.env.T1S_FAST_SWEEP_MS) || 2_200);
+  const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || fastSweepMs)));
   let response = (await awaitSettledAnswer(input, sweepBudget)) as Awaited<ReturnType<typeof runSearch>> | null;
   if (response && (response as any).results?.length) {
     // Everything the feed learns is remembered too, so "Ask Try1Second" starts from real history

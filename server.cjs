@@ -44205,7 +44205,9 @@ async function runLivePipeline(input, parsedIn, hooks) {
   const ctx = await buildLiveCtx(parsed, input);
   let outcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
-    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || Number(process.env.T1S_FAST_SWEEP_MS) || 2e3);
+    const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2e3;
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : fastBudget;
+    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
   return finalizeLive(totalStart, input, parsed, ctx, outcome);
@@ -63048,7 +63050,8 @@ var init_routes = __esm({
       const searched = runLiveSearch(input, { signal: searchAbort.signal });
       searched.catch(() => void 0);
       const sweepVertical = String(input.vertical || "");
-      const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || (Number(process.env.T1S_FAST_SWEEP_MS) || 2200))));
+      const fastSweepMs = sweepVertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : Number(process.env.T1S_FAST_SWEEP_MS) || 2200;
+      const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || fastSweepMs)));
       let response = await awaitSettledAnswer(input, sweepBudget);
       if (response && response.results?.length) {
         const r = response;

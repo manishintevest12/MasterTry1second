@@ -2002,7 +2002,13 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
     // when the route asked for a 2.2s answer the pipeline behind it kept the socket open for the slow tail and the
     // answer arrived at 15-27s anyway. Acquisition now stops at the fast budget and answers with what has landed;
     // the sources keep filling the same question and the next poll replays the finished seller set.
-    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || Number(process.env.T1S_FAST_SWEEP_MS) || 2_000);
+    // Cabs are the one vertical that cannot answer in 2s: every partner needs geocoding for both ends, an OSRM
+    // road distance and then its own fare call (Ola rate card, Rapido guest fares, Uber city products), which
+    // measured 4-6s. Cutting them at 2s returned DEADLINE_CUT for ola/uber/rapido and the screen said "no live
+    // data" (owner 4 Dec: they must always come back). They get their own budget; every other vertical stays fast.
+    const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2_000;
+    const verticalBudget = parsed.vertical === 'cab' ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500) : fastBudget;
+    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     // Owner 24 Oct OTA expansion: flights now carries 37 registered sources
     // (incl. 6 new OTA probes); the old cap of 20 silently cut the newest ones.
     // Other verticals have far fewer sources, so this cap only widens flights.
