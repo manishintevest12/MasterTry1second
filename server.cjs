@@ -28535,58 +28535,68 @@ var init_cab = __esm({
           // still paints instantly, live rows just get a fair chance to arrive.
           timeoutMs: 4e4,
           run: async (ctx) => {
-            const key = String(process.env.OLA_API_KEY || "").trim();
-            const rt = cabRoute(ctx);
-            if (!rt) return [];
-            if (!key) return olaRateCardFallback(ctx, rt, "OLA_API_KEY not configured in hPanel env");
-            const city = ctxCity(ctx);
-            const [a, b] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
-            if (!a || !b) return [];
-            const url = `https://devapi.olacabs.com/v1/products?pickup_lat=${a.lat}&pickup_lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}&category=sedan&response_type=json`;
-            const r = await cffiFetch(url, { timeoutMs: 18e3, headers: { "X-APP-TOKEN": key, Accept: "application/json" } });
-            if (r.status === 401 || r.status === 403) return olaRateCardFallback(ctx, rt, `official Ola API rejected the key (HTTP ${r.status})`);
-            if (r.status !== 200) return olaRateCardFallback(ctx, rt, `official Ola API HTTP ${r.status}`);
-            let j;
             try {
-              j = JSON.parse(r.body);
-            } catch {
-              throw new AcquisitionError("MALFORMED_RESPONSE", "Ola API non-JSON");
+              const key = String(process.env.OLA_API_KEY || "").trim();
+              const rt = cabRoute(ctx);
+              if (!rt) return [];
+              if (!key) return olaRateCardFallback(ctx, rt, "OLA_API_KEY not configured in hPanel env");
+              const city = ctxCity(ctx);
+              const [a, b] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
+              if (!a || !b) {
+                throw new AcquisitionError(
+                  "MISSING_REQUIRED_FIELD",
+                  `Ola needs both ends geocoded: ${rt.from}=${a ? "ok" : "no match"}, ${rt.to}=${b ? "ok" : "no match"}${city ? ` (city ${city})` : ""}`
+                );
+              }
+              const url = `https://devapi.olacabs.com/v1/products?pickup_lat=${a.lat}&pickup_lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}&category=sedan&response_type=json`;
+              const r = await cffiFetch(url, { timeoutMs: 18e3, headers: { "X-APP-TOKEN": key, Accept: "application/json" } });
+              if (r.status === 401 || r.status === 403) return olaRateCardFallback(ctx, rt, `official Ola API rejected the key (HTTP ${r.status})`);
+              if (r.status !== 200) return olaRateCardFallback(ctx, rt, `official Ola API HTTP ${r.status}`);
+              let j;
+              try {
+                j = JSON.parse(r.body);
+              } catch {
+                throw new AcquisitionError("MALFORMED_RESPONSE", "Ola API non-JSON");
+              }
+              const cats = Array.isArray(j?.categories) ? j.categories : [];
+              const items = [];
+              const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+              for (const c of cats.slice(0, 4)) {
+                const fares = c?.ride_estimate?.fare_breakup;
+                const total = Array.isArray(fares) ? fares.find((f) => String(f?.type || "").includes("total")) : null;
+                const price2 = Math.round(Number(total?.amount ?? c?.ride_estimate?.amount_max ?? 0));
+                if (!price2) continue;
+                const vehicle = String(c.display_name || c.category || "Ola cab").slice(0, 60);
+                items.push(newRawItem(ctx.source, {
+                  title: `${rt.from} to ${rt.to} cab (${vehicle}, one-way)`,
+                  brand: "Ola",
+                  price: price2,
+                  currency: "INR",
+                  seller: "Ola",
+                  sellerUrl: cabAppOpenUrl(cabLinks("Ola", {
+                    pickup: { lat: Number(a.lat), lng: Number(a.lon) },
+                    drop: { lat: Number(b.lat), lng: Number(b.lon) }
+                  }, `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`)) || `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`,
+                  travel: { route: `${rt.from} to ${rt.to}`.toLowerCase(), seatType: "unknown" },
+                  attributes: {
+                    pickup: rt.from,
+                    drop: rt.to,
+                    route: `${rt.from} to ${rt.to}`,
+                    vehicle_type: vehicle,
+                    trip_type: "one-way",
+                    price_basis: `Ola API fare estimate on ${today2}`,
+                    data_note: "Fare estimate from the official Ola Cabs API (developers.olacabs.com)"
+                  },
+                  identifiers: { sku: `ola-${rt.from}-${rt.to}-${vehicle}`.toLowerCase().replace(/\s+/g, "-") },
+                  evidence: { sourceUrl: url, extractedFields: ["Ola API fare_breakup total_fare"] }
+                }));
+              }
+              if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", "Ola API returned no fare estimate for this route");
+              return items;
+            } catch (e2) {
+              if (e2 instanceof AcquisitionError) throw e2;
+              throw new AcquisitionError("SERVER_ERROR", `Ola fare lookup failed: ${String(e2?.message || e2).slice(0, 160)}`);
             }
-            const cats = Array.isArray(j?.categories) ? j.categories : [];
-            const items = [];
-            const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-            for (const c of cats.slice(0, 4)) {
-              const fares = c?.ride_estimate?.fare_breakup;
-              const total = Array.isArray(fares) ? fares.find((f) => String(f?.type || "").includes("total")) : null;
-              const price2 = Math.round(Number(total?.amount ?? c?.ride_estimate?.amount_max ?? 0));
-              if (!price2) continue;
-              const vehicle = String(c.display_name || c.category || "Ola cab").slice(0, 60);
-              items.push(newRawItem(ctx.source, {
-                title: `${rt.from} to ${rt.to} cab (${vehicle}, one-way)`,
-                brand: "Ola",
-                price: price2,
-                currency: "INR",
-                seller: "Ola",
-                sellerUrl: cabAppOpenUrl(cabLinks("Ola", {
-                  pickup: { lat: Number(a.lat), lng: Number(a.lon) },
-                  drop: { lat: Number(b.lat), lng: Number(b.lon) }
-                }, `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`)) || `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`,
-                travel: { route: `${rt.from} to ${rt.to}`.toLowerCase(), seatType: "unknown" },
-                attributes: {
-                  pickup: rt.from,
-                  drop: rt.to,
-                  route: `${rt.from} to ${rt.to}`,
-                  vehicle_type: vehicle,
-                  trip_type: "one-way",
-                  price_basis: `Ola API fare estimate on ${today2}`,
-                  data_note: "Fare estimate from the official Ola Cabs API (developers.olacabs.com)"
-                },
-                identifiers: { sku: `ola-${rt.from}-${rt.to}-${vehicle}`.toLowerCase().replace(/\s+/g, "-") },
-                evidence: { sourceUrl: url, extractedFields: ["Ola API fare_breakup total_fare"] }
-              }));
-            }
-            if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", "Ola API returned no fare estimate for this route");
-            return items;
           }
         },
         {
@@ -43847,7 +43857,7 @@ async function buildLiveCtx(parsedIn, input) {
     const ageSec = (now - new Date(r.fetched_at).getTime()) / 1e3;
     return ageSec < 3600 && r.validation_status !== "INVALID";
   });
-  const dateSensitive = ["flights", "hotels", "bus", "cab"].includes(String(vertical));
+  const dateSensitive = ["flights", "hotels", "bus"].includes(String(vertical));
   const dateOf = (r) => {
     const a = parseCatalogueAttributes(r?.attributes);
     const raw = String(a.travel_date || a.date || a.checkin || a.check_in || "").slice(0, 10);
