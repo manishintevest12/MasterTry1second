@@ -134,21 +134,50 @@ export function ownRenderEnvNames(): { account: string | null; token: string | n
  * a few hours after an auth refusal and comes back on its own once the key is fixed.
  */
 let cfDeniedUntil = 0;
-const CF_DENY_MS = 3 * 3600_000;
+let cfDenyStreak = 0;
+let cfLastRefusal: { code: number; detail: string; at: string } | null = null;
+/** First pause is short on purpose (owner 4 Dec: the key is usually fixed within minutes, and a flat 3-hour lockout
+ *  meant a corrected key still left the browser rung dead for the rest of the afternoon). It doubles on each new
+ *  refusal, so a genuinely wrong key settles at the 3-hour ceiling instead of burning a round-trip per rescue. */
+const CF_DENY_BASE_MS = 10 * 60_000;
+const CF_DENY_MAX_MS = 3 * 3600_000;
+
+function cfDenyMs(): number {
+  return Math.min(CF_DENY_MAX_MS, CF_DENY_BASE_MS * 2 ** Math.min(cfDenyStreak, 5));
+}
 
 function cfDenied(): boolean {
   return Date.now() < cfDeniedUntil;
+}
+
+/** Operator-facing state for the health report: is the browser rung paused, why, and until when. */
+export function cfRenderState(): { denied: boolean; until: string | null; retryInMin: number; streak: number; lastRefusal: { code: number; detail: string; at: string } | null } {
+  const denied = cfDenied();
+  return {
+    denied,
+    until: denied ? new Date(cfDeniedUntil).toISOString() : null,
+    retryInMin: denied ? Math.max(1, Math.round((cfDeniedUntil - Date.now()) / 60_000)) : 0,
+    streak: cfDenyStreak,
+    lastRefusal: cfLastRefusal,
+  };
 }
 
 function denyCfRender(code: number, detail: string): void {
   // 10000 = authentication error, 10021 = Browser Rendering not enabled on the account.
   if (code !== 10000 && code !== 10021) return;
   const first = !cfDenied();
-  cfDeniedUntil = Date.now() + CF_DENY_MS;
+  cfDenyStreak += 1;
+  const waitMs = cfDenyMs();
+  cfDeniedUntil = Date.now() + waitMs;
+  cfLastRefusal = { code, detail: detail.slice(0, 160), at: new Date().toISOString() };
   if (first) {
-    log.warn('Rescue', 'Cloudflare Browser Rendering disabled after a credential refusal', {
+    log.warn('Rescue', 'Cloudflare Browser Rendering paused after a credential refusal', {
       detail: detail.slice(0, 160),
-      retryInH: CF_DENY_MS / 3600_000,
+      code,
+      retryInMin: Math.round(waitMs / 60_000),
+      hint: code === 10000
+        ? 'CLOUDFLARE_API_TOKEN was rejected: check the token value in hPanel (Browser Rendering permission) and restart Node'
+        : 'Browser Rendering is not enabled for this Cloudflare account (error 10021): enable it in the dashboard, or set T1S_RENDER_URL',
     });
   }
 }

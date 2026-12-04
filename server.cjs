@@ -9855,6 +9855,7 @@ __export(rescueFetch_exports, {
   CF_EMAIL_ENV: () => CF_EMAIL_ENV,
   CF_GLOBAL_KEY_ENV: () => CF_GLOBAL_KEY_ENV,
   CF_TOKEN_ENV: () => CF_TOKEN_ENV,
+  cfRenderState: () => cfRenderState,
   describeRescue: () => describeRescue,
   learnedRescueOrder: () => learnedRescueOrder,
   ownRenderAvailable: () => ownRenderAvailable,
@@ -9898,17 +9899,35 @@ function ownRenderEnvNames() {
   if (account && gk) return { account, token: CF_GLOBAL_KEY_ENV.find((n) => String(process.env[n] || "").trim()) || null, mode: "cloudflare-global-key" };
   return { account, token, mode: "none" };
 }
+function cfDenyMs() {
+  return Math.min(CF_DENY_MAX_MS, CF_DENY_BASE_MS * 2 ** Math.min(cfDenyStreak, 5));
+}
 function cfDenied() {
   return Date.now() < cfDeniedUntil;
+}
+function cfRenderState() {
+  const denied = cfDenied();
+  return {
+    denied,
+    until: denied ? new Date(cfDeniedUntil).toISOString() : null,
+    retryInMin: denied ? Math.max(1, Math.round((cfDeniedUntil - Date.now()) / 6e4)) : 0,
+    streak: cfDenyStreak,
+    lastRefusal: cfLastRefusal
+  };
 }
 function denyCfRender(code, detail) {
   if (code !== 1e4 && code !== 10021) return;
   const first = !cfDenied();
-  cfDeniedUntil = Date.now() + CF_DENY_MS;
+  cfDenyStreak += 1;
+  const waitMs = cfDenyMs();
+  cfDeniedUntil = Date.now() + waitMs;
+  cfLastRefusal = { code, detail: detail.slice(0, 160), at: (/* @__PURE__ */ new Date()).toISOString() };
   if (first) {
-    log.warn("Rescue", "Cloudflare Browser Rendering disabled after a credential refusal", {
+    log.warn("Rescue", "Cloudflare Browser Rendering paused after a credential refusal", {
       detail: detail.slice(0, 160),
-      retryInH: CF_DENY_MS / 36e5
+      code,
+      retryInMin: Math.round(waitMs / 6e4),
+      hint: code === 1e4 ? "CLOUDFLARE_API_TOKEN was rejected: check the token value in hPanel (Browser Rendering permission) and restart Node" : "Browser Rendering is not enabled for this Cloudflare account (error 10021): enable it in the dashboard, or set T1S_RENDER_URL"
     });
   }
 }
@@ -10110,7 +10129,7 @@ function describeRescue(r) {
 function learnedRescueOrder(host) {
   return rescueOrderFor(host.toLowerCase().replace(/^www\./, ""));
 }
-var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, CF_DENY_MS, schemaReady, CANONICAL_LADDER;
+var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, cfDenyStreak, cfLastRefusal, CF_DENY_BASE_MS, CF_DENY_MAX_MS, schemaReady, CANONICAL_LADDER;
 var init_rescueFetch = __esm({
   "server/sources/rescueFetch.ts"() {
     init_curlCffiFetch();
@@ -10124,7 +10143,10 @@ var init_rescueFetch = __esm({
     CF_GLOBAL_KEY_ENV = ["CLOUDFLARE_API_KEY", "CF_GLOBAL_API_KEY"];
     CF_EMAIL_ENV = ["CLOUDFLARE_EMAIL", "CF_API_EMAIL"];
     cfDeniedUntil = 0;
-    CF_DENY_MS = 3 * 36e5;
+    cfDenyStreak = 0;
+    cfLastRefusal = null;
+    CF_DENY_BASE_MS = 10 * 6e4;
+    CF_DENY_MAX_MS = 3 * 36e5;
     schemaReady = false;
     CANONICAL_LADDER = CANONICAL;
   }
@@ -39313,6 +39335,7 @@ var prune_exports = {};
 __export(prune_exports, {
   compactCatalogue: () => compactCatalogue,
   databaseSizeMb: () => databaseSizeMb,
+  largestTables: () => largestTables,
   notifyWriteDenied: () => notifyWriteDenied,
   pruneCatalogue: () => pruneCatalogue,
   startCatalogueRetention: () => startCatalogueRetention
@@ -39395,6 +39418,20 @@ async function compactCatalogue() {
     }
   }
 }
+async function largestTables(limit = 5) {
+  const store7 = getStore();
+  if (store7.kind !== "mysql") return [];
+  try {
+    const rows = await store7.query(
+      `SELECT table_name AS tbl, ROUND((data_length + index_length) / 1048576, 1) AS mb, table_rows AS n
+         FROM information_schema.tables WHERE table_schema = DATABASE()
+        ORDER BY (data_length + index_length) DESC LIMIT ${Math.max(1, Math.min(10, limit))}`
+    );
+    return (Array.isArray(rows) ? rows : []).map((r) => ({ table: String(r.tbl), mb: Number(r.mb ?? 0), rows: Number(r.n ?? 0) }));
+  } catch {
+    return [];
+  }
+}
 async function databaseSizeMb() {
   const store7 = getStore();
   if (store7.kind !== "mysql") return 0;
@@ -39473,21 +39510,62 @@ function notifyWriteDenied(err) {
     }
   })();
 }
+async function takePruneLock() {
+  const store7 = getStore();
+  if (store7.kind !== "mysql") return true;
+  try {
+    const rows = await store7.query("SELECT COALESCE(GET_LOCK('try1second_prune_pass', 0), 0) AS got");
+    const first = Array.isArray(rows) ? rows[0] : rows?.[0];
+    return Number(first?.got) === 1;
+  } catch {
+    return true;
+  }
+}
+async function releasePruneLock() {
+  const store7 = getStore();
+  if (store7.kind !== "mysql") return;
+  try {
+    await store7.query("SELECT RELEASE_LOCK('try1second_prune_pass')");
+  } catch {
+  }
+}
 async function startCatalogueRetention() {
   const runOnce = async () => {
+    if (!await takePruneLock()) {
+      log.info("Prune", "Retention pass skipped (another instance holds the prune lock)");
+      return;
+    }
+    try {
+      await runPass();
+    } finally {
+      await releasePruneLock();
+    }
+  };
+  const runPass = async () => {
     const sizeMb = await databaseSizeMb();
     const emergency = sizeMb > HARD_CAP_MB;
-    const removed = await pruneCatalogue(emergency ? 0.5 : 1);
+    const removed = await pruneCatalogue(emergency ? 0.25 : 1);
     if (sizeMb > SOFT_CAP_MB || removed >= 1e5) {
       const compacted = [];
       const done = await compactLargestTable(compacted);
       if (done) compacted.push(done);
       if (done && sizeMb > HARD_CAP_MB) {
-        const second = await compactLargestTable(compacted);
-        if (second) compacted.push(second);
+        for (let i = 0; i < 2; i += 1) {
+          const next = await compactLargestTable(compacted);
+          if (!next) break;
+          compacted.push(next);
+        }
       }
     }
-    if (sizeMb > 0) log.info("Prune", `Retention pass done (DB ${sizeMb.toFixed(0)} MB${emergency ? " EMERGENCY" : ""}, ${removed} rows removed)`);
+    if (sizeMb > 0) {
+      const after = emergency ? await databaseSizeMb() : sizeMb;
+      const top = emergency ? await largestTables(3) : [];
+      log.info(
+        "Prune",
+        `Retention pass done (DB ${sizeMb.toFixed(0)} MB${emergency ? " EMERGENCY" : ""}${emergency && after ? ` -> ${after.toFixed(0)} MB` : ""}, ${removed} rows removed)`,
+        top.length ? { largest: top } : void 0
+      );
+    }
   };
   await runOnce().catch((e2) => log.warn("Prune", "Initial retention pass failed", { error: String(e2?.message || e2).slice(0, 140) }));
   const timer = setInterval(() => {
@@ -68538,8 +68616,9 @@ var init_adminRoutes = __esm({
         const verticals = String(req.query.vertical || "flights,hotels").split(",").map((v) => v.trim()).filter(Boolean);
         const { governorStats: governorStats2 } = await Promise.resolve().then(() => (init_loadGovernor(), loadGovernor_exports));
         const { isMandatedSource: isMandatedSource2 } = await Promise.resolve().then(() => (init_registry(), registry_exports));
-        const { ownRenderEnvNames: ownRenderEnvNames2, ownRenderAvailable: ownRenderAvailable2 } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
+        const { ownRenderEnvNames: ownRenderEnvNames2, ownRenderAvailable: ownRenderAvailable2, cfRenderState: cfRenderState2 } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
         const { liveGateStats: liveGateStats2 } = await Promise.resolve().then(() => (init_liveSearchGate(), liveSearchGate_exports));
+        const { databaseSizeMb: databaseSizeMb2, largestTables: largestTables2 } = await Promise.resolve().then(() => (init_prune(), prune_exports));
         const since = new Date(Date.now() - days * 24 * 60 * 6e4);
         const health2 = getAllHealth();
         const hById = new Map(health2.map((h) => [h.sourceId, h]));
@@ -68585,7 +68664,10 @@ var init_adminRoutes = __esm({
         res.json({
           ok: true,
           governor: { ...governorStats2(), liveGate: liveGateStats2() },
-          ownRender: { available: ownRenderAvailable2(), ...ownRenderEnvNames2() },
+          // OWNER 4 Dec (boot log: "Cloudflare Browser Rendering disabled after a credential refusal 10000"): the health
+          // report now says WHY the browser rung is paused and for how long, so a fixed key is visible as soon as the pause ends.
+          ownRender: { available: ownRenderAvailable2(), ...ownRenderEnvNames2(), cloudflare: cfRenderState2() },
+          database: { sizeMb: await databaseSizeMb2(), largest: await largestTables2(4) },
           verticals: out
         });
       } catch (e2) {

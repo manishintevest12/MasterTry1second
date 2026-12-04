@@ -86,8 +86,9 @@ adminRouter.get('/live-health', async (req, res) => {
     const { isMandatedSource } = await import('../sources/registry');
     // Owner 23 Nov ("cloudflare wala diya tho tha"): say WHICH env names the browser rung found, so a key that is set
     // under another spelling is visible instead of looking like "nothing configured".
-    const { ownRenderEnvNames, ownRenderAvailable } = await import('../sources/rescueFetch');
+    const { ownRenderEnvNames, ownRenderAvailable, cfRenderState } = await import('../sources/rescueFetch');
     const { liveGateStats } = await import('../search/liveSearchGate');
+    const { databaseSizeMb, largestTables } = await import('../catalogue/prune');
     const since = new Date(Date.now() - days * 24 * 60 * 60_000);
     const health = getAllHealth();
     const hById = new Map(health.map((h: any) => [h.sourceId, h]));
@@ -130,7 +131,10 @@ adminRouter.get('/live-health', async (req, res) => {
     res.json({
       ok: true,
       governor: { ...governorStats(), liveGate: liveGateStats() },
-      ownRender: { available: ownRenderAvailable(), ...ownRenderEnvNames() },
+      // OWNER 4 Dec (boot log: "Cloudflare Browser Rendering disabled after a credential refusal 10000"): the health
+      // report now says WHY the browser rung is paused and for how long, so a fixed key is visible as soon as the pause ends.
+      ownRender: { available: ownRenderAvailable(), ...ownRenderEnvNames(), cloudflare: cfRenderState() },
+      database: { sizeMb: await databaseSizeMb(), largest: await largestTables(4) },
       verticals: out,
     });
   } catch (e: any) {

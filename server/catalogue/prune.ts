@@ -164,6 +164,22 @@ const HARD_CAP_MB = 1800; // emergency: halve retention too
 const COMPACTABLE = ['offers', 'source_evidence', 'price_history', 'source_health', 'affiliate_offers', 'deals'];
 
 /** Actual on-disk size of the app schema in MB (what the host quota measures). */
+/** The tables actually holding the megabytes, largest first — so "DB 2826 MB" is actionable. */
+export async function largestTables(limit = 5): Promise<Array<{ table: string; mb: number; rows: number }>> {
+  const store = getStore();
+  if (store.kind !== 'mysql') return [];
+  try {
+    const rows: any[] = await store.query(
+      `SELECT table_name AS tbl, ROUND((data_length + index_length) / 1048576, 1) AS mb, table_rows AS n
+         FROM information_schema.tables WHERE table_schema = DATABASE()
+        ORDER BY (data_length + index_length) DESC LIMIT ${Math.max(1, Math.min(10, limit))}` as any,
+    );
+    return (Array.isArray(rows) ? rows : []).map((r: any) => ({ table: String(r.tbl), mb: Number(r.mb ?? 0), rows: Number(r.n ?? 0) }));
+  } catch {
+    return [];
+  }
+}
+
 export async function databaseSizeMb(): Promise<number> {
   const store = getStore();
   if (store.kind !== 'mysql') return 0;
@@ -286,12 +302,50 @@ export function notifyWriteDenied(err: string): void {
   })();
 }
 
+/** Two app instances must never run the deletes/OPTIMIZE at once (production boot logged the whole pass twice,
+ *  including "Compacted offers (739 MB)"). A MySQL advisory lock makes the second one skip. */
+async function takePruneLock(): Promise<boolean> {
+  const store = getStore();
+  if (store.kind !== 'mysql') return true;
+  try {
+    const rows: any[] = await store.query("SELECT COALESCE(GET_LOCK('try1second_prune_pass', 0), 0) AS got" as any);
+    const first = Array.isArray(rows) ? rows[0] : (rows as any)?.[0];
+    return Number(first?.got) === 1;
+  } catch {
+    return true;
+  }
+}
+
+async function releasePruneLock(): Promise<void> {
+  const store = getStore();
+  if (store.kind !== 'mysql') return;
+  try {
+    await store.query("SELECT RELEASE_LOCK('try1second_prune_pass')" as any);
+  } catch {
+    /* released with the connection anyway */
+  }
+}
+
 /** Boot entry: the hourly size-aware retention loop (see watchdog block above). */
 export async function startCatalogueRetention(): Promise<void> {
   const runOnce = async () => {
+    if (!(await takePruneLock())) {
+      log.info('Prune', 'Retention pass skipped (another instance holds the prune lock)');
+      return;
+    }
+    try {
+      await runPass();
+    } finally {
+      await releasePruneLock();
+    }
+  };
+  const runPass = async () => {
     const sizeMb = await databaseSizeMb();
     const emergency = sizeMb > HARD_CAP_MB;
-    const removed = await pruneCatalogue(emergency ? 0.5 : 1);
+    // OWNER 4 Dec (boot log: "DB 2826 MB EMERGENCY, 6074 rows removed" while the host flips this database read-only at
+    // ~2335 MB): halving the windows was not enough. Emergency now cuts every window to a quarter (never below the
+    // 8-day search window) and reclaims up to three DIFFERENT tables in the same pass.
+    const removed = await pruneCatalogue(emergency ? 0.25 : 1);
     if (sizeMb > SOFT_CAP_MB || removed >= 100_000) {
       // Over (or near) the cap: rebuild the biggest table this hour. Hourly cadence
       // walks every bloated table within a few hours without a CPU spike.
@@ -299,13 +353,25 @@ export async function startCatalogueRetention(): Promise<void> {
       const done = await compactLargestTable(compacted);
       if (done) compacted.push(done);
       if (done && sizeMb > HARD_CAP_MB) {
-        // Still critical after the emergency prune: compact a DIFFERENT table now. Passing the
-        // one we just rebuilt is what used to turn this into two 739 MB OPTIMIZEs in a row.
-        const second = await compactLargestTable(compacted);
-        if (second) compacted.push(second);
+        // Still critical after the emergency prune: compact DIFFERENT tables now. Passing the ones already rebuilt is
+        // what used to turn this into two 739 MB OPTIMIZEs in a row; handing disk back to the host quota is worth the
+        // extra CPU because a read-only database stops every price from being stored.
+        for (let i = 0; i < 2; i += 1) {
+          const next = await compactLargestTable(compacted);
+          if (!next) break;
+          compacted.push(next);
+        }
       }
     }
-    if (sizeMb > 0) log.info('Prune', `Retention pass done (DB ${sizeMb.toFixed(0)} MB${emergency ? ' EMERGENCY' : ''}, ${removed} rows removed)`);
+    if (sizeMb > 0) {
+      const after = emergency ? await databaseSizeMb() : sizeMb;
+      const top = emergency ? await largestTables(3) : [];
+      log.info(
+        'Prune',
+        `Retention pass done (DB ${sizeMb.toFixed(0)} MB${emergency ? ' EMERGENCY' : ''}${emergency && after ? ` -> ${after.toFixed(0)} MB` : ''}, ${removed} rows removed)`,
+        top.length ? { largest: top } : undefined,
+      );
+    }
   };
   await runOnce().catch((e: any) => log.warn('Prune', 'Initial retention pass failed', { error: String(e?.message || e).slice(0, 140) }));
   const timer = setInterval(() => {
