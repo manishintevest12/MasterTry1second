@@ -11654,8 +11654,8 @@ var init_agodaHotels = __esm({
 function cityFromQuery(ctx) {
   const q3 = ctx.query;
   const raw = String(q3.rawQuery || "").trim();
-  const strip2 = (x) => x.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?\b/g, " ").replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{0,4}\b/gi, " ").replace(/\b(under|below|above|upto|up to|max|min|budget)\s*\d+/gi, " ").replace(/\b\d{1,2}(st|nd|rd|th)?\b/g, " ").replace(/\b\d{3,6}\b/g, " ").replace(/\b(19|20)\d{2}\b/g, " ").replace(/\b(hotels?|rooms?|stay|stays|resorts?|in|near|at|for|book|booking|cheap|best|budget|luxury|check-?in:?|check-?out:?|tonight|night|nights|today|tomorrow|weekend|this|next|under|price|from|to|till|until|onwards|and|with|a|an|the|some|any|show|find|get|see|need|want|looking|search|compare)\b/gi, " ").replace(/,.*$/, "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
-  const cleaned = strip2(raw);
+  const strip3 = (x) => x.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?\b/g, " ").replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{0,4}\b/gi, " ").replace(/\b(under|below|above|upto|up to|max|min|budget)\s*\d+/gi, " ").replace(/\b\d{1,2}(st|nd|rd|th)?\b/g, " ").replace(/\b\d{3,6}\b/g, " ").replace(/\b(19|20)\d{2}\b/g, " ").replace(/\b(hotels?|rooms?|stay|stays|resorts?|in|near|at|for|book|booking|cheap|best|budget|luxury|check-?in:?|check-?out:?|tonight|night|nights|today|tomorrow|weekend|this|next|under|price|from|to|till|until|onwards|and|with|a|an|the|some|any|show|find|get|see|need|want|looking|search|compare)\b/gi, " ").replace(/,.*$/, "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
+  const cleaned = strip3(raw);
   if (cleaned.length >= 3 && cleaned.length <= 40) return canonicalCity(cleaned) || cleaned;
   const picked = [q3.destination, q3.city, q3.destCity, q3.location?.destination, q3.location?.city].map((x) => String(x ?? "").trim()).find((x) => x.length >= 3 && x.length <= 40);
   if (picked) return canonicalCity(picked) || picked;
@@ -22622,13 +22622,13 @@ var init_flights = __esm({
                 if (off.status === 200) {
                   const flights = parseCathayOfferFlights(off.body || "");
                   if (flights.length) {
-                    let strip2;
+                    let strip3;
                     try {
                       const cal = await cffiFetch(`${CX_TSP_API}air-calendar?${params}`, { impersonate: rung.imp, timeoutMs: 25e3, headers: apiHeaders });
-                      strip2 = cal.status === 200 ? parseCathayAirCalendar(cal.body || "") : void 0;
+                      strip3 = cal.status === 200 ? parseCathayAirCalendar(cal.body || "") : void 0;
                     } catch {
                     }
-                    return cxFlightItems(flights, ctx.source, rt.from, rt.to, fromA.code, toA.code, dep, strip2);
+                    return cxFlightItems(flights, ctx.source, rt.from, rt.to, fromA.code, toA.code, dep, strip3);
                   }
                   return [];
                 }
@@ -32481,7 +32481,7 @@ var init_movies = __esm({
             const gwBundle = gwCity ? await cachedGwAggregates(gwCity, GW_COLD_WAIT_MS, queryTerm) : null;
             const aggs = gwBundle?.aggs || null;
             const host = gwBundle?.host || "district";
-            const keyOf3 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
+            const keyOf4 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
             for (const o of cards.slice(0, 14)) {
               try {
                 const agg = matchAgg(aggs, String(o.title || ""));
@@ -32505,9 +32505,9 @@ var init_movies = __esm({
                   delete o.attributes["seat_url"];
                   delete o.attributes["book_note"];
                   o.evidence.extractedFields = [...o.evidence.extractedFields || [], "price_min", "price_max", "theatres", "shows_today"];
-                  bmsLastPrice.set(keyOf3(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
+                  bmsLastPrice.set(keyOf4(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
                 } else {
-                  const last = bmsLastPrice.get(keyOf3(o));
+                  const last = bmsLastPrice.get(keyOf4(o));
                   if (last && Date.now() - last.at < 24 * 36e5) {
                     o.price = last.price;
                     o.attributes = o.attributes || {};
@@ -48614,11 +48614,11 @@ function techCategoryOf(title) {
   for (const [rx, c] of TECH_CATS) if (rx.test(s)) return c;
   return "gadget";
 }
-function roundRobinSpread(items, keyOf3, maxPerKey, target) {
+function roundRobinSpread(items, keyOf4, maxPerKey, target) {
   const byKey = /* @__PURE__ */ new Map();
   const order = [];
   for (const it of items) {
-    const k = keyOf3(it);
+    const k = keyOf4(it);
     if (!byKey.has(k)) {
       byKey.set(k, []);
       order.push(k);
@@ -60889,6 +60889,110 @@ var init_partners = __esm({
   }
 });
 
+// server/marketing/liveSellerOffers.ts
+var liveSellerOffers_exports = {};
+__export(liveSellerOffers_exports, {
+  codeFrom: () => codeFrom,
+  discountFrom: () => discountFrom,
+  liveOffersAll: () => liveOffersAll,
+  liveOffersFor: () => liveOffersFor,
+  parseOfferPage: () => parseOfferPage
+});
+function discountFrom(title) {
+  const pct2 = title.match(/(\d{1,2})\s*%\s*(?:off|cashback|instant discount)/i);
+  if (pct2) return `${pct2[1]}% off`;
+  const flat = title.match(/(?:rs\.?|\u20b9)\s*(\d{2,5})\s*(?:off|cashback)/i);
+  if (flat) return `\u20B9${flat[1]} off`;
+  if (/buy\s*1\s*get\s*1|bogo/i.test(title)) return "Buy 1 Get 1";
+  if (/free\s+(?:ticket|movie)/i.test(title)) return "Free ticket";
+  return null;
+}
+function codeFrom(text) {
+  const m = String(text || "").match(/\b(?:code|coupon|promo)[:\s]+([A-Z0-9]{4,16})\b/i);
+  if (!m) return null;
+  const code = m[1];
+  if (/^(HTTP|HTML|JSON|OFFER|OFFERS|BOOK|SHOW|MOVIE|TERMS|INDIA)$/i.test(code)) return null;
+  return code;
+}
+function parseOfferPage(html2, page) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (raw) => {
+    const title = strip(raw).slice(0, 160);
+    if (title.length < 12) return;
+    if (/^(offers?|all offers|view all|see all|home|login|sign in)$/i.test(title)) return;
+    if (!/(off|discount|cashback|coupon|code|save|deal|combo|free)/i.test(title)) return;
+    const dedupe2 = title.toLowerCase();
+    if (seen.has(dedupe2)) return;
+    seen.add(dedupe2);
+    const code = codeFrom(title);
+    out.push({
+      merchant_key: page.key,
+      merchant_name: page.name,
+      kind: code ? "coupon" : /cashback/i.test(title) ? "cashback" : /bank|card|hdfc|icici|sbi|axis|kotak/i.test(title) ? "bank_offer" : "sale",
+      vertical: page.vertical,
+      title,
+      description: null,
+      code,
+      discount_text: discountFrom(title),
+      terms: null,
+      dest_url: page.url,
+      valid_till: null,
+      source: "live_page"
+    });
+  };
+  const anchors = html2.match(/<a\b[^>]*>([\s\S]{0,600}?)<\/a>/gi) || [];
+  for (const a of anchors) push(a);
+  const heads = html2.match(/<h[23]\b[^>]*>([\s\S]{0,300}?)<\/h[23]>/gi) || [];
+  for (const h of heads) push(h);
+  return out.slice(0, 12);
+}
+async function fetchPage(page) {
+  const cached3 = await cacheGet(keyOf3(page.key));
+  if (cached3.value && Array.isArray(cached3.value)) return cached3.value;
+  try {
+    const r = await cffiFetch(page.url, { impersonate: "chrome", timeoutMs: 12e3, headers: { Accept: "text/html,application/xhtml+xml" } });
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+    const rows = parseOfferPage(r.body || "", page);
+    cachePut(keyOf3(page.key), rows, TTL_SEC, TTL_SEC);
+    log.info("Offers", "live seller offers read", { seller: page.key, rows: rows.length });
+    return rows;
+  } catch (e2) {
+    log.warn("Offers", "live seller offers unavailable", { seller: page.key, error: String(e2?.message || e2).slice(0, 100) });
+    return [];
+  }
+}
+async function liveOffersFor(seller) {
+  const key = merchantKeyOf(seller);
+  const lower = String(seller || "").toLowerCase();
+  const page = PAGES3.find((p) => p.key === key) || PAGES3.find((p) => lower.includes(p.key));
+  if (!page) return [];
+  return fetchPage(page);
+}
+async function liveOffersAll() {
+  const out = [];
+  for (const p of PAGES3) out.push({ seller: p.key, rows: (await fetchPage(p)).length });
+  return out;
+}
+var PAGES3, TTL_SEC, keyOf3, strip;
+var init_liveSellerOffers = __esm({
+  "server/marketing/liveSellerOffers.ts"() {
+    init_curlCffiFetch();
+    init_cache();
+    init_logger();
+    init_deals();
+    PAGES3 = [
+      { key: "bookmyshow", name: "BookMyShow", url: "https://in.bookmyshow.com/offers", vertical: "movies" },
+      { key: "district", name: "District by Zomato", url: "https://www.district.in/offers", vertical: "movies" },
+      { key: "ticketnew", name: "TicketNew", url: "https://www.ticketnew.com/Offers", vertical: "movies" },
+      { key: "paytm", name: "Paytm", url: "https://paytm.com/offers", vertical: "movies" }
+    ];
+    TTL_SEC = 15 * 60;
+    keyOf3 = (k) => `seller:offers:${k}`;
+    strip = (s) => String(s || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+  }
+});
+
 // server/marketing/leads.ts
 var leads_exports = {};
 __export(leads_exports, {
@@ -65243,12 +65347,36 @@ var init_routes = __esm({
       }
     });
     apiRouter.get("/deals/for-seller", async (req, res) => {
+      const seller = String(req.query.seller || "");
+      const limit = Number(req.query.limit) || 6;
       try {
         const { forSellerWithBest: forSellerWithBest2 } = await Promise.resolve().then(() => (init_deals(), deals_exports));
-        const result = await forSellerWithBest2(String(req.query.seller || ""), Number(req.query.limit) || 6);
-        res.json({ success: true, deals: result.deals, best: result.best });
+        const result = await forSellerWithBest2(seller, limit);
+        let deals = result.deals;
+        let best = result.best;
+        try {
+          const { liveOffersFor: liveOffersFor2 } = await Promise.resolve().then(() => (init_liveSellerOffers(), liveSellerOffers_exports));
+          const live = await liveOffersFor2(seller);
+          if (live.length) {
+            const rank = { coupon: 0, bank_offer: 1, cashback: 2, gift_card: 3, sale: 4 };
+            const merged = [...live, ...deals].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9)).slice(0, limit);
+            deals = merged;
+            if (!best.coupon) best = { ...best, coupon: merged.find((d) => d.kind === "coupon") || null };
+            if (!best.offer) best = { ...best, offer: merged[0] || null };
+          }
+        } catch {
+        }
+        res.json({ success: true, deals, best });
       } catch {
         res.json({ success: true, deals: [], best: { offer: null, coupon: null } });
+      }
+    });
+    apiRouter.get("/admin/seller-offers", authMiddleware, requireAdmin, async (_req, res) => {
+      try {
+        const { liveOffersAll: liveOffersAll2 } = await Promise.resolve().then(() => (init_liveSellerOffers(), liveSellerOffers_exports));
+        res.json({ success: true, sellers: await liveOffersAll2() });
+      } catch (e2) {
+        res.status(500).json({ success: false, error: String(e2?.message || e2) });
       }
     });
     leadHits = /* @__PURE__ */ new Map();
@@ -66155,13 +66283,13 @@ function extractMyxDeals(root, limit = 24) {
   const products = root?.searchData?.results?.products || [];
   const out = [];
   for (const p of products.slice(0, limit)) {
-    const name = strip(p?.productName);
+    const name = strip2(p?.productName);
     const price2 = usd(p?.price);
-    const disc = strip(p?.discountDisplayLabel || "").replace(/[()]/g, "");
+    const disc = strip2(p?.discountDisplayLabel || "").replace(/[()]/g, "");
     if (!name || !price2 || !/\d+\s*%/.test(disc)) continue;
     const landing = String(p?.landingPageUrl || "").replace(/^\/+/, "");
     if (!landing) continue;
-    const brand = strip(p?.brand);
+    const brand = strip2(p?.brand);
     out.push({
       merchant_key: "myntra",
       merchant_name: "Myntra",
@@ -66226,8 +66354,8 @@ function extractTatacliqDeals(body, cap2 = 32) {
       const raw = String(p?.webURL || "");
       const url2 = raw.startsWith("https://www.tatacliq.com") ? raw : raw.startsWith("/") ? `https://www.tatacliq.com${raw}` : null;
       if (disc < 40 || !price2 || !url2) continue;
-      const brand = strip(p?.brandname);
-      const title = strip(p?.productTitle || p?.productname);
+      const brand = strip2(p?.brandname);
+      const title = strip2(p?.productTitle || p?.productname);
       out.push({
         merchant_key: "tatacliq",
         merchant_name: "Tata CLiQ",
@@ -66273,7 +66401,7 @@ function extractAmazonCardDeals(html2) {
     const coupon = COUPON_TXT.exec(chunk2);
     if (!coupon) continue;
     const asin = /data-asin="([A-Z0-9]{10})"/.exec(chunk2)[1];
-    const title = strip((/<span class="a-size-medium[^"]*"[^>]*>(.*?)<\/span>/.exec(chunk2) || [])[1] || (/<h2[^>]*>(.*?)<\/h2>/.exec(chunk2) || [])[1] || "").replace(/<[^>]+>/g, "");
+    const title = strip2((/<span class="a-size-medium[^"]*"[^>]*>(.*?)<\/span>/.exec(chunk2) || [])[1] || (/<h2[^>]*>(.*?)<\/h2>/.exec(chunk2) || [])[1] || "").replace(/<[^>]+>/g, "");
     if (!title) continue;
     const whole = Number((/class="a-price-whole">([\d,]+)/.exec(chunk2) || [])[1]?.replace(/,/g, ""));
     const amount = Number(coupon[1] || coupon[2] || 0) || null;
@@ -66304,10 +66432,10 @@ function extractAmazonBankOffers(dpHtml, asin, title) {
   const re = /(?:Bank Offer|Instant (?:Discount|Cashback)|Get (?:up to )?(?:₹|Rs\.?)\s?\d[\s\S]{0,180}?offer|No Cost EMI[^.]{0,120})[\s\S]{0,260}/gi;
   const seen = /* @__PURE__ */ new Set();
   for (const m of text.matchAll(re)) {
-    const raw = strip(m[0].replace(/\s*•\s*/g, " ")).slice(0, 220);
+    const raw = strip2(m[0].replace(/\s*•\s*/g, " ")).slice(0, 220);
     if (!raw || raw.length < 20) continue;
     if (!/[₹]|Rs\.?|\d\s*%/.test(raw)) continue;
-    const t = clip4(strip(raw.split(/(?<=offer|EMI)\b/)[0] || raw).replace(/<|>/g, " "), 120);
+    const t = clip4(strip2(raw.split(/(?<=offer|EMI)\b/)[0] || raw).replace(/<|>/g, " "), 120);
     if (seen.has(t)) continue;
     seen.add(t);
     out.push({
@@ -66344,7 +66472,7 @@ async function acquireAmazonDeals(queries = ["air fryer", "wireless earbuds", "s
     if (asin && !out.some((d) => d.dedupe_key.startsWith("amazon-bank"))) {
       const dp = await amazonSessionFetch(`https://www.amazon.in/dp/${asin}`);
       if (dp && dp.length > 5e4) {
-        const dpTitle = strip((/<span id="productTitle"[^>]*>([\s\S]*?)<\/span>/.exec(dp) || [])[1] || "");
+        const dpTitle = strip2((/<span id="productTitle"[^>]*>([\s\S]*?)<\/span>/.exec(dp) || [])[1] || "");
         out.push(...extractAmazonBankOffers(dp, asin, dpTitle));
       }
     }
@@ -66416,12 +66544,12 @@ function cleanDeal(d) {
     merchant_name: d.merchant_name,
     kind: d.kind,
     vertical: d.vertical || MERCHANT_VERTICAL[d.merchant_key] || null,
-    title: clip4(strip(d.title), 200),
-    description: clip4(strip(d.description || ""), 600) || null,
-    code: clip4(strip(d.code || ""), 60) || null,
-    discount_text: clip4(strip(d.discount_text || ""), 80) || null,
+    title: clip4(strip2(d.title), 200),
+    description: clip4(strip2(d.description || ""), 600) || null,
+    code: clip4(strip2(d.code || ""), 60) || null,
+    discount_text: clip4(strip2(d.discount_text || ""), 80) || null,
     min_order: null,
-    terms: clip4(strip(d.terms || ""), 600) || null,
+    terms: clip4(strip2(d.terms || ""), 600) || null,
     dest_url: String(d.dest_url).slice(0, 1e3),
     valid_till: d.valid_till || null,
     sort_weight: d.sort_weight ?? 0,
@@ -66486,7 +66614,7 @@ async function syncAutoDeals() {
   log.info("Deals", "Auto sync complete", { outcomes: JSON.stringify(outcomes) });
   return outcomes;
 }
-var import_crypto33, strip, clip4, COUPON_TXT;
+var import_crypto33, strip2, clip4, COUPON_TXT;
 var init_acquisition = __esm({
   "server/deals/acquisition.ts"() {
     import_crypto33 = require("crypto");
@@ -66494,7 +66622,7 @@ var init_acquisition = __esm({
     init_logger();
     init_db();
     init_deals();
-    strip = (s) => String(s || "").replace(/\s+/g, " ").trim();
+    strip2 = (s) => String(s || "").replace(/\s+/g, " ").trim();
     clip4 = (s, n) => s.length > n ? `${s.slice(0, n - 1)}\u2026` : s;
     COUPON_TXT = /(?:₹|Rs\.?\s?)\s?(\d{2,5})\s?coupon|Save (?:up to )?(?:₹|Rs\.?\s?)(\d{2,5}) with (?:coupon| promo)|(\d{1,2})% (?:with )?coupon/i;
   }
