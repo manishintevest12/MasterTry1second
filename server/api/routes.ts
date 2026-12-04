@@ -1314,6 +1314,21 @@ apiRouter.post('/search', async (req, res) => {
   const areaNotice = needsArea
     ? 'Delivery prices depend on your area, so nothing can be priced without one. Add a locality or pincode (or turn on location) and the same search fills with real store prices.'
     : '';
+  // The handler answers from several places (live, last-chance, unavailable), so the notice is attached at the
+  // response edge instead of in each branch: an empty delivery answer must never read as "we found nothing".
+  if (areaNotice) {
+    const sendJson = res.json.bind(res);
+    (res as any).json = (payload: any) => {
+      if (payload && !((payload.results || []).length)) {
+        payload = {
+          ...payload,
+          honestNotice: areaNotice,
+          state: { ...(payload.state || {}), honestNotice: areaNotice, needsArea: true },
+        };
+      }
+      return sendJson(payload);
+    };
+  }
   if (!input.query?.trim()) return res.status(400).json({ success: false, error: 'A search query is required.' });
   // OWNER 18 Nov (master prompt section 1): a typo must never break the search. The lens path already
   // repairs misspelled tokens before asking the sources; the FEED did not, so "amul buter" or "aata"
@@ -1433,11 +1448,6 @@ apiRouter.post('/search', async (req, res) => {
     }
     // The shared finaliser is not on this path, so the advisor row is added here for the four finance verticals.
     response = await withPartnerRow(response, String(input.vertical));
-  }
-  // OWNER 4 Dec: an empty delivery answer must say WHY it is empty (no area), never read as "we found nothing".
-  if (areaNotice && response && !((response as any).results || []).length) {
-    (response as any).honestNotice = areaNotice;
-    (response as any).state = { ...(((response as any).state) || {}), honestNotice: areaNotice, needsArea: true };
   }
   if (!response) {
     const fallback = await lastChanceRows(input, 600);

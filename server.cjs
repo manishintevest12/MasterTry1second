@@ -63559,6 +63559,19 @@ var init_routes = __esm({
       if (String(input.vertical) === "cab") input.query = resolveCabQuery(input.query, input.city);
       const needsArea = ["grocery", "food", "cab", "nearby"].includes(String(input.vertical)) && !String(input.city || "").trim() && !String(input.pincode || "").trim();
       const areaNotice = needsArea ? "Delivery prices depend on your area, so nothing can be priced without one. Add a locality or pincode (or turn on location) and the same search fills with real store prices." : "";
+      if (areaNotice) {
+        const sendJson = res.json.bind(res);
+        res.json = (payload) => {
+          if (payload && !(payload.results || []).length) {
+            payload = {
+              ...payload,
+              honestNotice: areaNotice,
+              state: { ...payload.state || {}, honestNotice: areaNotice, needsArea: true }
+            };
+          }
+          return sendJson(payload);
+        };
+      }
       if (!input.query?.trim()) return res.status(400).json({ success: false, error: "A search query is required." });
       const feedSpelling = ["grocery", "food", "ecommerce"].includes(String(input.vertical)) ? fixSpelling(String(input.query)) : null;
       if (feedSpelling?.corrected) input.query = feedSpelling.query;
@@ -63612,10 +63625,6 @@ var init_routes = __esm({
           response = reconcileResponseSources(response);
         }
         response = await withPartnerRow(response, String(input.vertical));
-      }
-      if (areaNotice && response && !(response.results || []).length) {
-        response.honestNotice = areaNotice;
-        response.state = { ...response.state || {}, honestNotice: areaNotice, needsArea: true };
       }
       if (!response) {
         const fallback = await lastChanceRows(input, 600);
