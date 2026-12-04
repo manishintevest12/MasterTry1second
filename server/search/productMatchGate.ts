@@ -26,9 +26,35 @@ import { isAccessoryOfQuery } from './queryRelevance';
 import { sharesIdentity } from '../lens/sameProduct';
 import { dropImplausiblePrices } from '../lens/pricePlausibility';
 
+/**
+ * OWNER 4 Dec (production log: 'Amul Moti Toned Milk | 90 Days Shelf life' -> kept:0, every real pack withheld):
+ * a typed query can carry a descriptor after a separator, and that descriptor is not part of the product's name.
+ * Only the first segment identifies the product; "| 90 Days Shelf life" is context, not identity.
+ */
+export function productQueryText(rawQuery: string): string {
+  const parts = String(rawQuery || '').split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean);
+  return parts.length > 1 ? parts[0] : String(rawQuery || '').trim();
+}
+
+/** A duration, shelf life or warranty is never a model number: "90 days", "6 months", "12 months warranty". */
+const ATTRIBUTE_NUMBER = /\b\d+(?:\.\d+)?\s*(?:days?|months?|years?|yrs?|hours?|hrs?|mins?|minutes?|weeks?|warranty)\b/gi;
+
 /** Model numbers / sizes that identify one variant: "18", "s24", "1000xm5", "256gb". */
 function numericTokens(text: string): string[] {
-  return String(text || '').toLowerCase().match(/\d+/g) || [];
+  return String(text || '').replace(ATTRIBUTE_NUMBER, ' ').toLowerCase().match(/\d+/g) || [];
+}
+
+/**
+ * Every meaningful word of the product name appears in the title. This is the conservative escape hatch for the
+ * identity heuristic: "Boat Rockerz 450" vs "Boat Rockerz 450 Bluetooth Headphone" is obviously the same product,
+ * and a row that literally carries the whole name must never be withheld.
+ */
+function coversQuery(title: string, product: string): boolean {
+  const norm = (x: string) => ' ' + String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const words = norm(product).trim().split(/\s+/).filter((w) => w.length >= 3 || /\d/.test(w));
+  if (!words.length) return false;
+  const t = norm(title);
+  return words.every((w) => t.includes(` ${w} `) || t.includes(`${w} `) || t.includes(` ${w}`));
 }
 
 function containsNumber(title: string, token: string): boolean {
@@ -58,26 +84,29 @@ export function gateFeedProductRows<T extends { title?: string }>(
   opts: { enforceNumbers?: boolean } = {},
 ): FeedGateResult<T> {
   const query = String(rawQuery || '').trim();
-  if (!rows.length || query.length < 2) return { kept: rows, dropped: [] };
+  // Identity is judged on the product itself, never on the descriptor after a "|".
+  const product = productQueryText(query);
+  if (!rows.length || product.length < 2) return { kept: rows, dropped: [] };
 
   const dropped: Array<{ row: T; reason: 'accessory' | 'model' | 'implausible' }> = [];
   const afterAccessory: T[] = [];
   for (const row of rows) {
     const title = String(row.title || '');
     if (!title) { afterAccessory.push(row); continue; }
-    if (isAccessoryOfQuery(title, query)) { dropped.push({ row, reason: 'accessory' }); continue; }
+    if (isAccessoryOfQuery(title, product)) { dropped.push({ row, reason: 'accessory' }); continue; }
     afterAccessory.push(row);
   }
 
   // Only a query that names a model/size can demand that number in the title: a
   // generic query ("mobile phone", "shoes") must stay a browse search.
-  const wanted = opts.enforceNumbers === false ? [] : numericTokens(query);
+  const wanted = opts.enforceNumbers === false ? [] : numericTokens(product);
   let afterModel = afterAccessory;
   if (wanted.length) {
     afterModel = [];
     for (const row of afterAccessory) {
       const title = String(row.title || '');
-      if (!title || (sharesIdentity(query, title) && wanted.every((n) => containsNumber(title, n)))) {
+      const same = !title || coversQuery(title, product) || sharesIdentity(product, title);
+      if (same && (!title || wanted.every((n) => containsNumber(title, n)))) {
         afterModel.push(row);
       } else {
         dropped.push({ row, reason: 'model' });
