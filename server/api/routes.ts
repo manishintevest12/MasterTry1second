@@ -1306,6 +1306,14 @@ apiRouter.post('/search', async (req, res) => {
     to: String(req.body.to || '').slice(0, 120) || undefined,
   };
   if (String(input.vertical) === 'cab') input.query = resolveCabQuery(input.query, input.city);
+  // OWNER 4 Dec (boot log: "biryani" answered 0 rows while "biryani + Indore/452001" answered 87): the delivery
+  // verticals price per store and per zone, so a search with no area can never be filled honestly. It used to come
+  // back as a bare zero; it now carries the reason, and the answer still shows whatever the catalogue has.
+  const needsArea = ['grocery', 'food', 'cab', 'nearby'].includes(String(input.vertical))
+    && !String(input.city || '').trim() && !String(input.pincode || '').trim();
+  const areaNotice = needsArea
+    ? 'Delivery prices depend on your area, so nothing can be priced without one. Add a locality or pincode (or turn on location) and the same search fills with real store prices.'
+    : '';
   if (!input.query?.trim()) return res.status(400).json({ success: false, error: 'A search query is required.' });
   // OWNER 18 Nov (master prompt section 1): a typo must never break the search. The lens path already
   // repairs misspelled tokens before asking the sources; the FEED did not, so "amul buter" or "aata"
@@ -1425,6 +1433,11 @@ apiRouter.post('/search', async (req, res) => {
     }
     // The shared finaliser is not on this path, so the advisor row is added here for the four finance verticals.
     response = await withPartnerRow(response, String(input.vertical));
+  }
+  // OWNER 4 Dec: an empty delivery answer must say WHY it is empty (no area), never read as "we found nothing".
+  if (areaNotice && response && !((response as any).results || []).length) {
+    (response as any).honestNotice = areaNotice;
+    (response as any).state = { ...(((response as any).state) || {}), honestNotice: areaNotice, needsArea: true };
   }
   if (!response) {
     const fallback = await lastChanceRows(input, 600);
