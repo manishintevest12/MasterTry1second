@@ -3698,10 +3698,10 @@ function sanitizeBindParams(params) {
   return (params || []).map(normalizeSqlValue);
 }
 async function closeStoreConnections() {
-  const current = store2;
-  if (current && typeof current.close === "function") {
+  const current2 = store2;
+  if (current2 && typeof current2.close === "function") {
     try {
-      await current.close();
+      await current2.close();
     } catch {
     }
   }
@@ -6702,9 +6702,9 @@ function parseNykaa(html2, source, pageUrl) {
     if (!Number.isFinite(price2) || price2 <= 0) continue;
     const id = p.id != null ? String(p.id) : "";
     const pdp = id && hrefs.get(id) ? `https://www.nykaa.com${hrefs.get(id)}` : "https://www.nykaa.com";
-    const https = (u) => u.replace(/^http:/, "https:");
-    const img = p.imageUrl ? https(String(p.imageUrl)) : "";
-    const imgs = [...new Set((p.plp_pdp_bridge?.images || []).map((x) => x?.url ? https(String(x.url)) : "").filter((u) => /^https:\/\//.test(u)))].slice(0, 6);
+    const https2 = (u) => u.replace(/^http:/, "https:");
+    const img = p.imageUrl ? https2(String(p.imageUrl)) : "";
+    const imgs = [...new Set((p.plp_pdp_bridge?.images || []).map((x) => x?.url ? https2(String(x.url)) : "").filter((u) => /^https:\/\//.test(u)))].slice(0, 6);
     items.push(newRawItem(source, {
       title: full.slice(0, 200),
       brand: brand || void 0,
@@ -10007,8 +10007,8 @@ async function ensureScoreboard() {
 }
 async function learn(host, via) {
   await ensureScoreboard();
-  const current = rescueOrderFor(host);
-  const next = [via, ...current.filter((v) => v !== via)];
+  const current2 = rescueOrderFor(host);
+  const next = [via, ...current2.filter((v) => v !== via)];
   _order.set(host, next);
   try {
     await getStore().execute(
@@ -23603,8 +23603,8 @@ function parseDominosMenu(htmlEscaped) {
   const matches = [...html2.matchAll(re)];
   for (let i = 0; i < matches.length; i++) {
     const m = matches[i];
-    const [, , displayName, family, description, regular, current] = m;
-    const cur = Number(current);
+    const [, , displayName, family, description, regular, current2] = m;
+    const cur = Number(current2);
     const reg = Number(regular);
     const disp = String(displayName);
     const key = `${disp}|${family}`;
@@ -36542,26 +36542,26 @@ function loadRegistry() {
     const header = rows[0].map((h) => h.trim().toLowerCase());
     const col = (name) => header.indexOf(name);
     for (const r of rows.slice(1)) {
-      const get = (i) => i >= 0 && i < r.length ? r[i].trim() : "";
-      const id = get(col("id"));
-      const status = get(col("status")).toLowerCase();
-      const access = get(col("campaign access")).toLowerCase();
-      const dest = get(col("destination url"));
+      const get2 = (i) => i >= 0 && i < r.length ? r[i].trim() : "";
+      const id = get2(col("id"));
+      const status = get2(col("status")).toLowerCase();
+      const access = get2(col("campaign access")).toLowerCase();
+      const dest = get2(col("destination url"));
       if (!id || status !== "active" || access !== "yes" || !/^https?:\/\//.test(dest)) continue;
-      const tracking = get(col("tracking link"));
+      const tracking = get2(col("tracking link"));
       const inv = /inventory_id=([A-Za-z0-9_-]+)/.exec(tracking)?.[1] || "";
       const domain = domainOf(dest);
       if (!domain) continue;
       const c = {
         id,
-        name: get(col("name")),
-        type: get(col("type")),
-        payout: get(col("payout")),
-        payoutScore: payoutScore(get(col("payout"))),
+        name: get2(col("name")),
+        type: get2(col("type")),
+        payout: get2(col("payout")),
+        payoutScore: payoutScore(get2(col("payout"))),
         inventoryId: inv,
         destination: dest,
         domain,
-        categories: get(col("categories"))
+        categories: get2(col("categories"))
       };
       const prev = map.get(domain);
       if (!prev || c.payoutScore > prev.payoutScore) map.set(domain, c);
@@ -41902,10 +41902,10 @@ function priceOfRow(o) {
 }
 function movieRowHasContent(o) {
   const bag = { ...o?.attributes || {}, ...o?.specs || {} };
-  const get = (k) => String(bag[k] ?? bag[k.replace(/_/g, " ")] ?? bag[k.replace(/ /g, "_")] ?? "");
-  const shows = get("showtimes");
-  const theatres = get("theatres");
-  const booking = get("booking url") || get("booking_url") || String(o?.sellerUrl || o?.seller_url || "");
+  const get2 = (k) => String(bag[k] ?? bag[k.replace(/_/g, " ")] ?? bag[k.replace(/ /g, "_")] ?? "");
+  const shows = get2("showtimes");
+  const theatres = get2("theatres");
+  const booking = get2("booking url") || get2("booking_url") || String(o?.sellerUrl || o?.seller_url || "");
   return shows.length > 2 || theatres.length > 1 || /^(https?:\/\/|\/api\/out)/.test(booking);
 }
 function dropUnpricedRows(offers, vertical) {
@@ -48956,6 +48956,115 @@ var init_showcase = __esm({
   }
 });
 
+// server/common/selfPing.ts
+function get(url, timeoutMs = 1e4) {
+  const startedAt = Date.now();
+  return new Promise((resolve) => {
+    let mod = import_node_http.default;
+    let req;
+    try {
+      const u = new URL(url);
+      mod = u.protocol === "https:" ? import_node_https.default : import_node_http.default;
+      req = mod.request(
+        u,
+        { method: "GET", headers: { "user-agent": "T1S-SelfPing/1.0", accept: "*/*" }, timeout: timeoutMs },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve({ ok: (res.statusCode || 0) < 500, ms: Date.now() - startedAt }));
+          res.on("error", () => resolve({ ok: false, ms: Date.now() - startedAt }));
+        }
+      );
+    } catch {
+      return resolve({ ok: false, ms: Date.now() - startedAt });
+    }
+    req.on("timeout", () => req.destroy(new Error("self-ping timeout")));
+    req.on("error", () => resolve({ ok: false, ms: Date.now() - startedAt }));
+    req.end();
+  });
+}
+function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process.env.T1S_SELF_PING_MS) || DEFAULT_INTERVAL_MS) {
+  if (String(process.env.T1S_SELF_PING || "1") === "0") return null;
+  const every = Math.max(MIN_INTERVAL_MS2, Math.floor(intervalMs));
+  const publicBase = (process.env.T1S_SELF_URL || DEFAULT_PUBLIC_URL).trim().replace(/\/+$/, "");
+  const loopback = Number.isFinite(port) && port > 0 ? `http://127.0.0.1:${port}${path22}` : "";
+  let pings = 0;
+  let failures = 0;
+  let lastMs = null;
+  let via = "none";
+  let stopped = false;
+  let lastWarnAt = 0;
+  const warn = (msg) => {
+    const now = Date.now();
+    if (now - lastWarnAt > 10 * 6e4) {
+      lastWarnAt = now;
+      console.warn(`[SelfPing] ${msg}`);
+    }
+  };
+  const ping = async () => {
+    if (stopped) return;
+    if (publicBase) {
+      const r = await get(`${publicBase}${path22}`);
+      if (r.ok) {
+        pings += 1;
+        lastMs = r.ms;
+        via = "public";
+        return;
+      }
+    }
+    if (loopback) {
+      const r = await get(loopback);
+      if (r.ok) {
+        pings += 1;
+        lastMs = r.ms;
+        via = "loopback";
+        warn(`public ping failed, keeping the process alive over loopback (${r.ms} ms)`);
+        return;
+      }
+    }
+    failures += 1;
+    warn("keep-alive failed on both the public origin and loopback");
+  };
+  const first = setTimeout(() => {
+    void ping();
+  }, Math.min(5e3, Math.floor(every / 4)));
+  const timer = setInterval(() => {
+    void ping();
+  }, every);
+  first.unref?.();
+  timer.unref?.();
+  const handle = {
+    stop() {
+      stopped = true;
+      clearTimeout(first);
+      clearInterval(timer);
+      if (current === handle) current = null;
+    },
+    stats: () => ({ pings, failures, lastMs, via })
+  };
+  current = handle;
+  return handle;
+}
+function selfPingStats() {
+  const base = {
+    running: Boolean(current),
+    everySec: Math.round((Number(process.env.T1S_SELF_PING_MS) || DEFAULT_INTERVAL_MS) / 1e3),
+    target: (process.env.T1S_SELF_URL || DEFAULT_PUBLIC_URL).replace(/\/+$/, "") + "/api/health"
+  };
+  const st = current?.stats() ?? { pings: 0, failures: 0, lastMs: null, via: "none" };
+  return { ...base, ...st };
+}
+var import_node_http, import_node_https, DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS2, DEFAULT_PUBLIC_URL, current;
+var init_selfPing = __esm({
+  "server/common/selfPing.ts"() {
+    import_node_http = __toESM(require("node:http"), 1);
+    import_node_https = __toESM(require("node:https"), 1);
+    DEFAULT_INTERVAL_MS = 12e4;
+    MIN_INTERVAL_MS2 = 15e3;
+    DEFAULT_PUBLIC_URL = "https://www.try1second.com";
+    current = null;
+  }
+});
+
 // server/api/requestGuard.ts
 function sessionKeyOf(req) {
   const header = (name) => String(req.headers[name] || "").trim();
@@ -51638,13 +51747,13 @@ var init_spellFix = __esm({
 });
 
 // server/lens/dealScore.ts
-function analyseDeal(current, history, crossSiteLow) {
+function analyseDeal(current2, history, crossSiteLow) {
   const prices = history.map((h) => Math.round(Number(h.price))).filter((p) => Number.isFinite(p) && p > 0);
-  if (!(current > 0) || prices.length < 2) {
+  if (!(current2 > 0) || prices.length < 2) {
     return {
       hasHistory: false,
       points: prices.length,
-      current,
+      current: current2,
       allTimeLow: prices.length ? Math.min(...prices) : null,
       allTimeHigh: prices.length ? Math.max(...prices) : null,
       average: null,
@@ -51655,22 +51764,22 @@ function analyseDeal(current, history, crossSiteLow) {
       breakup: []
     };
   }
-  const low = Math.min(...prices, current);
-  const high = Math.max(...prices, current);
+  const low = Math.min(...prices, current2);
+  const high = Math.max(...prices, current2);
   const avg = Math.round(prices.reduce((a, b) => a + b, 0) / prices.length);
-  const vsAvg = (current - avg) / avg * 100;
+  const vsAvg = (current2 - avg) / avg * 100;
   const range = Math.max(1, high - low);
-  const lowPts = Math.round(clamp(1 - (current - low) / range, 0, 1) * 40);
+  const lowPts = Math.round(clamp(1 - (current2 - low) / range, 0, 1) * 40);
   const avgPts = Math.round(clamp((-vsAvg + 0) / 15, 0, 1) * 35);
   let sitePts = 12;
-  if (crossSiteLow && crossSiteLow > 0) sitePts = Math.round(clamp(1 - (current - crossSiteLow) / crossSiteLow / 0.1, 0, 1) * 25);
+  if (crossSiteLow && crossSiteLow > 0) sitePts = Math.round(clamp(1 - (current2 - crossSiteLow) / crossSiteLow / 0.1, 0, 1) * 25);
   const score = clamp(lowPts + avgPts + sitePts, 0, 100);
   const verdict = score >= 75 ? "great" : score >= 55 ? "good" : score >= 35 ? "fair" : "wait";
   const headline = verdict === "great" ? "Lower than the average price. Good time to buy!" : verdict === "good" ? "A fair-to-good price compared with its history." : verdict === "fair" ? "Around its usual price. You may find it cheaper later." : "Higher than usual. Consider waiting or setting a price alert.";
   return {
     hasHistory: true,
     points: prices.length,
-    current,
+    current: current2,
     allTimeLow: low,
     allTimeHigh: high,
     average: avg,
@@ -61455,8 +61564,8 @@ async function getBannerSlots() {
   }
 }
 async function saveBannerSlots(patch) {
-  const current = await getBannerSlots();
-  const next = mergeBannerSlots({ ...current, ...patch && typeof patch === "object" ? patch : {} });
+  const current2 = await getBannerSlots();
+  const next = mergeBannerSlots({ ...current2, ...patch && typeof patch === "object" ? patch : {} });
   await getStore().execute(
     "INSERT INTO app_settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)",
     [SETTINGS_KEY, JSON.stringify(next)]
@@ -62691,6 +62800,7 @@ var init_routes = __esm({
     init_appTargets();
     init_cabDeeplink();
     init_showcase();
+    init_selfPing();
     init_cachedSections();
     init_requestGuard();
     init_db();
@@ -63228,7 +63338,10 @@ var init_routes = __esm({
         // the serialisation memo instead of re-running JSON.stringify over the same answer.
         jsonMemo: jsonMemoStats(),
         liveAnswer: liveAnswerMemoStats(),
-        liveReplay: liveReplayStats()
+        liveReplay: liveReplayStats(),
+        // OWNER 4 Dec: proof that the process is being kept warm, and whether the ping is going
+        // through the public edge (what resets lsnode's idle timer) or falling back to loopback.
+        selfPing: selfPingStats()
       });
     });
     apiRouter.get("/history", async (req, res) => {
@@ -68552,11 +68665,11 @@ var init_adminRoutes = __esm({
       const store7 = getStore();
       const rows = await store7.query("SELECT quantity FROM prize_inventory WHERE prize_id = ?", [Number(req.params.id)]);
       if (rows.length === 0) return res.status(404).json({ success: false, error: "Prize inventory not found" });
-      const current = Number(rows[0].quantity);
-      if (current + delta < 0) return res.status(400).json({ success: false, error: "Inventory cannot become negative" });
+      const current2 = Number(rows[0].quantity);
+      if (current2 + delta < 0) return res.status(400).json({ success: false, error: "Inventory cannot become negative" });
       await store7.execute("UPDATE prize_inventory SET quantity = quantity + ? WHERE prize_id = ?", [delta, Number(req.params.id)]);
       audit(req, "prize.inventory", req.params.id, { delta });
-      res.json({ success: true, quantity: current + delta });
+      res.json({ success: true, quantity: current2 + delta });
     });
     adminRouter.get("/feature-flags", async (_req, res) => {
       try {
@@ -76550,8 +76663,8 @@ function gracefulPublicStatus(app, options = {}) {
       };
       const path22 = String(req.path || req.originalUrl || "").split("?")[0];
       if (options.fallbackRows && /^\/api\/(search|scrape\/live|compare)\//.test(path22)) {
-        const current = Array.isArray(masked.results) ? masked.results : [];
-        if (!current.length) {
+        const current2 = Array.isArray(masked.results) ? masked.results : [];
+        if (!current2.length) {
           try {
             const rows = options.fallbackRows(req);
             if (rows && rows.length) {
@@ -77349,64 +77462,8 @@ async function boot(start, label = "Try1Second") {
   await start();
 }
 
-// server/common/selfPing.ts
-var import_node_http = __toESM(require("node:http"), 1);
-var DEFAULT_INTERVAL_MS = 12e4;
-var MIN_INTERVAL_MS2 = 15e3;
-function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process.env.T1S_SELF_PING_MS) || DEFAULT_INTERVAL_MS) {
-  if (String(process.env.T1S_SELF_PING || "1") === "0") return null;
-  if (!Number.isFinite(port) || port <= 0) return null;
-  const every = Math.max(MIN_INTERVAL_MS2, Math.floor(intervalMs));
-  let pings = 0;
-  let failures = 0;
-  let lastMs = null;
-  let stopped = false;
-  let lastWarnAt = 0;
-  const agent = new import_node_http.default.Agent({ keepAlive: true, maxSockets: 1 });
-  const ping = () => {
-    if (stopped) return;
-    const startedAt = Date.now();
-    const req = import_node_http.default.request(
-      { host: "127.0.0.1", port, path: path22, method: "GET", agent, headers: { "user-agent": "T1S-SelfPing/1.0" }, timeout: 8e3 },
-      (res) => {
-        res.resume();
-        res.on("end", () => {
-          pings += 1;
-          lastMs = Date.now() - startedAt;
-          if ((res.statusCode || 0) >= 500) failures += 1;
-        });
-      }
-    );
-    req.on("timeout", () => {
-      req.destroy(new Error("self-ping timeout"));
-    });
-    req.on("error", (e2) => {
-      failures += 1;
-      lastMs = Date.now() - startedAt;
-      const now = Date.now();
-      if (now - lastWarnAt > 10 * 6e4) {
-        lastWarnAt = now;
-        console.warn(`[SelfPing] loopback ${path22} failed: ${String(e2?.message || e2)}`);
-      }
-    });
-    req.end();
-  };
-  const first = setTimeout(ping, Math.min(5e3, Math.floor(every / 4)));
-  const timer = setInterval(ping, every);
-  first.unref?.();
-  timer.unref?.();
-  return {
-    stop() {
-      stopped = true;
-      clearTimeout(first);
-      clearInterval(timer);
-      agent.destroy();
-    },
-    stats: () => ({ pings, failures, lastMs })
-  };
-}
-
 // server.prod.ts
+init_selfPing();
 init_cachedSections();
 init_showcase();
 async function startWorker() {

@@ -59,6 +59,7 @@ import { createInterstitialPointer, isInAppWebView, adBlockHtml } from '../redir
 import { directAppTarget, androidIntentUrl, isAndroid, keepsWebviewExit } from '../affiliate/appTargets';
 import { getCabDeeplinkConfig, saveCabDeeplinkConfig, buildUberBookUrl, buildOlaBookUrl, buildRapidoBookUrl, geocodeCabPlace, numParam, buildUberAppSchemeUrl, buildOlaAppSchemeUrl, cabWebUrlToAppScheme } from '../common/cabDeeplink';
 import { buildShowcase, fetchAffiliateRows, realMerchantDomain, nameDomainOf } from '../home/showcase';
+import { selfPingStats } from '../common/selfPing';
 import { cachedSection } from './cachedSections';
 import { beginScrape, send429, withDeadline, sessionKeyOf } from './requestGuard';
 import { getStore } from '../common/db';
@@ -960,6 +961,9 @@ apiRouter.get('/status', authMiddleware, requireAdmin, (_req, res) => {
     jsonMemo: jsonMemoStats(),
     liveAnswer: liveAnswerMemoStats(),
     liveReplay: liveReplayStats(),
+    // OWNER 4 Dec: proof that the process is being kept warm, and whether the ping is going
+    // through the public edge (what resets lsnode's idle timer) or falling back to loopback.
+    selfPing: selfPingStats(),
   });
 });
 
