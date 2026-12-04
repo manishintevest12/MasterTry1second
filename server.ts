@@ -13,8 +13,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startPrimary() {
+  // Same boot timings as production (see server.prod.ts).
+  const bootAt = Date.now();
   const { createApp } = await import('./server/index.js');
   const app = await createApp();
+  console.log(`[Try1Second] boot: app ready in ${Date.now() - bootAt} ms`);
 
   if (process.env.NODE_ENV !== 'production') {
     // Dev: mount Vite middlewares after the API routes
@@ -51,6 +54,7 @@ async function startPrimary() {
   // Same listener as production (server/httpServer.ts): keep-alive must outlive the
   // edge's proxy window or requests die as 'Connection reset by peer'.
   listenWithKeepAlive(app, PORT);
+  console.log(`[Try1Second] boot: listening after ${Date.now() - bootAt} ms`);
 
   // OWNER 4 Dec (production 503s on /api/home/showcase and /api/scrape/live): the host
   // logs "lsnode: no request in 300 seconds, exit" and scales us to zero, so the next

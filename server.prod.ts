@@ -13,7 +13,11 @@ import { cachedSection } from './server/api/cachedSections';
 import { buildShowcase } from './server/home/showcase';
 
 async function startWorker() {
+  // OWNER 4 Dec: time every boot stage. The 503 post-mortem could not tell a slow boot from a
+  // slow handler, which is exactly the number that settles it next time.
+  const bootAt = Date.now();
   const app = await createApp();
+  console.log(`[try1second] boot: app ready in ${Date.now() - bootAt} ms`);
   const dist = path.resolve(process.cwd(), 'dist');
   if (fs.existsSync(dist)) {
     app.use(express.static(dist, {
@@ -37,6 +41,7 @@ async function startWorker() {
   // See server/httpServer.ts: the edge's pooled keep-alive must never outlive Node's,
   // otherwise a phone's search ends in a bare TCP reset (owner bug, 29 Oct).
   listenWithKeepAlive(app, PORT);
+  console.log(`[try1second] boot: listening after ${Date.now() - bootAt} ms`);
 
   // OWNER 4 Dec (503s on /api/home/showcase and /api/scrape/live): the host logs
   // "lsnode: no request in 300 seconds, exit" and scales the process to zero, so the next

@@ -3,6 +3,7 @@
  * Replaces the old single-file server.ts while preserving its working endpoints.
  * Deploy target: Hostinger KVM4 (modular monolith + MySQL + Redis + background workers).
  */
+import { currentLagMs } from './common/loadShed';
 import { recordBadRequest } from './common/badRequestLog';
 import { lenientJsonBody } from './common/lenientJson';
 import { gracefulPublicStatus } from './common/gracefulPublicStatus';
@@ -41,6 +42,20 @@ export async function createApp(): Promise<express.Express> {
   // See server/security/security.ts for why nothing here can change how the page renders.
   // OWNER 21 Nov: nothing may hang. Mounted first so it also covers static files and any route added later.
   app.use(responseWall);
+  // OWNER 4 Dec (production: page requests answered after 40.8 s and 42.4 s while a 19-byte
+  // /api/health took 2.6 s): the access log can say HOW SLOW but never WHY. Anything that
+  // takes longer than T1S_SLOW_REQ_MS (default 5 s) now writes one line with its path, status,
+  // duration and the event-loop lag at the moment it finished, so the next incident names its
+  // own cause instead of being guessed at. Never blocks, never changes the response.
+  app.use((req: any, res: any, next: any) => {
+    const startedAt = Date.now();
+    res.on('finish', () => {
+      const ms = Date.now() - startedAt;
+      if (ms < Math.max(500, Number(process.env.T1S_SLOW_REQ_MS || 5_000))) return;
+      log.warn('SlowRequest', `${req.method} ${String(req.originalUrl || req.url).slice(0, 160)} -> ${res.statusCode} in ${ms} ms (loop lag ${currentLagMs()} ms)`);
+    });
+    next();
+  });
   app.use(securityHeaders);
   // OWNER 2 Dec ("why visitor is more in united nation, when India is our priority"): the host's dashboard counts
   // crawlers as visitors. These counters separate real people from search/AI/SEO/monitor traffic and record the
@@ -240,26 +255,39 @@ export async function createApp(): Promise<express.Express> {
     // T1S_BACKGROUND=off (or T1S_QUIET=1, or a restart storm) means: serve traffic,
     // run NO optional background work. Searches still work; the box just stops
     // burning CPU so the host's protection can clear itself.
-    const owned = governor.backgroundAllowed()
-      ? await runSingleton('background', startBackgroundDuties)
-      : (log.warn('Bootstrap', 'Background duties DISABLED (T1S_BACKGROUND=off / quiet boot) — serving HTTP only'), false);
-    // SELF-HEAL (owner 23 Oct — "loader ke 3-2-1 hone pr bhi results bahut late"):
-    // production served every vertical COLD because the instance that won the
-    // background lock at boot had died/been reaped and the survivors NEVER retried
-    // (runSingleton ran once, at boot). GET_LOCK auto-releases when its holder
-    // dies, so a periodic re-attempt lets a surviving instance take over within
-    // <=12 min — keep-warm can never silently die forever again.
-    if (!owned) {
-      const takeover = setInterval(() => {
-        if (!governor.backgroundAllowed()) return;  // quiet mode / hot box: stay HTTP-only
-        void runSingleton('background', startBackgroundDuties).then((now) => {
-          if (now) {
-            clearInterval(takeover);
-            log.info('Bootstrap', 'Background lock takeover: this instance now runs the keep-warm workers');
-          }
-        }).catch(() => undefined);
-      }, 12 * 60_000);
-      if (takeover.unref) takeover.unref();
+    // OWNER 4 Dec (production: GET /bus 40.8 s, GET /grocery/<city> 42.4 s, GET /api/health
+    // 2.6 s for 19 bytes, all finishing in the same second): this block used to be AWAITED
+    // here, i.e. before the port was even bound, so a boot that spent tens of seconds taking
+    // the background lock, starting workers and arming retention meant every visitor queued
+    // behind it and then drained at once. Serving comes first now: the duties are armed a few
+    // seconds AFTER createApp returns, which is after the listener is up.
+    const armBackgroundDuties = () => {
+      void runSingleton('background', startBackgroundDuties).then((owned) => {
+        // SELF-HEAL (owner 23 Oct — "loader ke 3-2-1 hone pr bhi results bahut late"):
+        // production served every vertical COLD because the instance that won the
+        // background lock at boot had died/been reaped and the survivors NEVER retried
+        // (runSingleton ran once, at boot). GET_LOCK auto-releases when its holder
+        // dies, so a periodic re-attempt lets a surviving instance take over within
+        // <=12 min — keep-warm can never silently die forever again.
+        if (owned) return;
+        const takeover = setInterval(() => {
+          if (!governor.backgroundAllowed()) return;  // quiet mode / hot box: stay HTTP-only
+          void runSingleton('background', startBackgroundDuties).then((now) => {
+            if (now) {
+              clearInterval(takeover);
+              log.info('Bootstrap', 'Background lock takeover: this instance now runs the keep-warm workers');
+            }
+          }).catch(() => undefined);
+        }, 12 * 60_000);
+        if (takeover.unref) takeover.unref();
+      }).catch(() => undefined);
+    };
+    if (governor.backgroundAllowed()) {
+      const delayMs = Math.max(0, Number(process.env.T1S_BACKGROUND_DELAY_MS ?? 5_000) || 0);
+      const arm = setTimeout(armBackgroundDuties, delayMs);
+      arm.unref?.();
+    } else {
+      log.warn('Bootstrap', 'Background duties DISABLED (T1S_BACKGROUND=off / quiet boot) — serving HTTP only');
     }
   }
 

@@ -34,6 +34,55 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// server/common/loadShed.ts
+var loadShed_exports = {};
+__export(loadShed_exports, {
+  __setLagForTest: () => __setLagForTest,
+  currentLagMs: () => currentLagMs,
+  lagLimitMs: () => lagLimitMs,
+  loadShedSnapshot: () => loadShedSnapshot,
+  shouldShedExpensive: () => shouldShedExpensive,
+  startLoopMonitor: () => startLoopMonitor,
+  stopLoopMonitor: () => stopLoopMonitor
+});
+function startLoopMonitor(intervalMs = 1e3) {
+  if (started) return;
+  started = true;
+  const tick2 = () => {
+    const expected = Date.now() + intervalMs;
+    monitorTimer = setTimeout(() => {
+      const drift = Math.max(0, Date.now() - expected);
+      lagMs = drift;
+      if (drift >= lagLimitMs()) shedSignals += 1;
+      tick2();
+    }, intervalMs);
+    if (typeof monitorTimer.unref === "function") monitorTimer.unref();
+  };
+  tick2();
+}
+function stopLoopMonitor() {
+  if (monitorTimer) clearTimeout(monitorTimer);
+  monitorTimer = void 0;
+  started = false;
+}
+function __setLagForTest(ms) {
+  lagMs = Math.max(0, Number(ms) || 0);
+}
+function loadShedSnapshot() {
+  return { lagMs, lagLimitMs: lagLimitMs(), shedSignals, started };
+}
+var lagMs, monitorTimer, started, shedSignals, lagLimitMs, currentLagMs, shouldShedExpensive;
+var init_loadShed = __esm({
+  "server/common/loadShed.ts"() {
+    lagMs = 0;
+    started = false;
+    shedSignals = 0;
+    lagLimitMs = () => Math.max(250, Number(process.env.T1S_SHED_LAG_MS || 1500));
+    currentLagMs = () => lagMs;
+    shouldShedExpensive = () => lagMs >= lagLimitMs();
+  }
+});
+
 // server/common/badRequestLog.ts
 function recordBadRequest(req, reason, raw) {
   const h = (name) => clip((req && req.headers ? req.headers[name] : "") || "", 160);
@@ -261,55 +310,6 @@ var init_wallBudget = __esm({
   "server/common/wallBudget.ts"() {
     RESPONSE_WALL_MS = Math.max(15e3, Number(process.env.T1S_RESPONSE_WALL_MS || 45e3));
     SWEEP_SAFETY_MS = 4e3;
-  }
-});
-
-// server/common/loadShed.ts
-var loadShed_exports = {};
-__export(loadShed_exports, {
-  __setLagForTest: () => __setLagForTest,
-  currentLagMs: () => currentLagMs,
-  lagLimitMs: () => lagLimitMs,
-  loadShedSnapshot: () => loadShedSnapshot,
-  shouldShedExpensive: () => shouldShedExpensive,
-  startLoopMonitor: () => startLoopMonitor,
-  stopLoopMonitor: () => stopLoopMonitor
-});
-function startLoopMonitor(intervalMs = 1e3) {
-  if (started) return;
-  started = true;
-  const tick2 = () => {
-    const expected = Date.now() + intervalMs;
-    monitorTimer = setTimeout(() => {
-      const drift = Math.max(0, Date.now() - expected);
-      lagMs = drift;
-      if (drift >= lagLimitMs()) shedSignals += 1;
-      tick2();
-    }, intervalMs);
-    if (typeof monitorTimer.unref === "function") monitorTimer.unref();
-  };
-  tick2();
-}
-function stopLoopMonitor() {
-  if (monitorTimer) clearTimeout(monitorTimer);
-  monitorTimer = void 0;
-  started = false;
-}
-function __setLagForTest(ms) {
-  lagMs = Math.max(0, Number(ms) || 0);
-}
-function loadShedSnapshot() {
-  return { lagMs, lagLimitMs: lagLimitMs(), shedSignals, started };
-}
-var lagMs, monitorTimer, started, shedSignals, lagLimitMs, currentLagMs, shouldShedExpensive;
-var init_loadShed = __esm({
-  "server/common/loadShed.ts"() {
-    lagMs = 0;
-    started = false;
-    shedSignals = 0;
-    lagLimitMs = () => Math.max(250, Number(process.env.T1S_SHED_LAG_MS || 1500));
-    currentLagMs = () => lagMs;
-    shouldShedExpensive = () => lagMs >= lagLimitMs();
   }
 });
 
@@ -76518,6 +76518,7 @@ var import_fs12 = __toESM(require("fs"), 1);
 var import_express6 = __toESM(require("express"), 1);
 
 // server/index.ts
+init_loadShed();
 init_badRequestLog();
 
 // server/common/lenientJson.ts
@@ -76876,6 +76877,15 @@ function agentLinkHeaderCached() {
 async function createApp() {
   const app = (0, import_express5.default)();
   app.use(responseWall);
+  app.use((req, res, next) => {
+    const startedAt = Date.now();
+    res.on("finish", () => {
+      const ms = Date.now() - startedAt;
+      if (ms < Math.max(500, Number(process.env.T1S_SLOW_REQ_MS || 5e3))) return;
+      log3.warn("SlowRequest", `${req.method} ${String(req.originalUrl || req.url).slice(0, 160)} -> ${res.statusCode} in ${ms} ms (loop lag ${currentLagMs()} ms)`);
+    });
+    next();
+  });
   app.use(securityHeaders);
   app.use(trafficTruth);
   app.get("/.well-known/security.txt", (_req, res) => {
@@ -76991,18 +77001,27 @@ async function createApp() {
         Promise.resolve().then(() => (init_warm(), warm_exports)).then(({ bootWarm: bootWarm2 }) => bootWarm2()).catch(() => void 0);
       }, 6e4).unref?.();
     };
-    const owned = governor.backgroundAllowed() ? await runSingleton2("background", startBackgroundDuties) : (log3.warn("Bootstrap", "Background duties DISABLED (T1S_BACKGROUND=off / quiet boot) \u2014 serving HTTP only"), false);
-    if (!owned) {
-      const takeover = setInterval(() => {
-        if (!governor.backgroundAllowed()) return;
-        void runSingleton2("background", startBackgroundDuties).then((now) => {
-          if (now) {
-            clearInterval(takeover);
-            log3.info("Bootstrap", "Background lock takeover: this instance now runs the keep-warm workers");
-          }
-        }).catch(() => void 0);
-      }, 12 * 6e4);
-      if (takeover.unref) takeover.unref();
+    const armBackgroundDuties = () => {
+      void runSingleton2("background", startBackgroundDuties).then((owned) => {
+        if (owned) return;
+        const takeover = setInterval(() => {
+          if (!governor.backgroundAllowed()) return;
+          void runSingleton2("background", startBackgroundDuties).then((now) => {
+            if (now) {
+              clearInterval(takeover);
+              log3.info("Bootstrap", "Background lock takeover: this instance now runs the keep-warm workers");
+            }
+          }).catch(() => void 0);
+        }, 12 * 6e4);
+        if (takeover.unref) takeover.unref();
+      }).catch(() => void 0);
+    };
+    if (governor.backgroundAllowed()) {
+      const delayMs = Math.max(0, Number(process.env.T1S_BACKGROUND_DELAY_MS ?? 5e3) || 0);
+      const arm = setTimeout(armBackgroundDuties, delayMs);
+      arm.unref?.();
+    } else {
+      log3.warn("Bootstrap", "Background duties DISABLED (T1S_BACKGROUND=off / quiet boot) \u2014 serving HTTP only");
     }
   }
   const { redirectRouteHandler: redirectRouteHandler2 } = await Promise.resolve().then(() => (init_interstitial(), interstitial_exports));
@@ -77467,7 +77486,9 @@ init_selfPing();
 init_cachedSections();
 init_showcase();
 async function startWorker() {
+  const bootAt = Date.now();
   const app = await createApp();
+  console.log(`[try1second] boot: app ready in ${Date.now() - bootAt} ms`);
   const dist = import_path12.default.resolve(process.cwd(), "dist");
   if (import_fs12.default.existsSync(dist)) {
     app.use(import_express6.default.static(dist, {
@@ -77488,6 +77509,7 @@ async function startWorker() {
   }
   const PORT = Number(process.env.PORT || 3e3);
   listenWithKeepAlive(app, PORT);
+  console.log(`[try1second] boot: listening after ${Date.now() - bootAt} ms`);
   startSelfPing(PORT);
   void cachedSection("home:showcase", () => buildShowcase()).catch(() => {
   });
