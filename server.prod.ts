@@ -8,6 +8,9 @@ import express from 'express';
 import { createApp } from './server/index';
 import { boot } from './server/multiCore';
 import { listenWithKeepAlive } from './server/httpServer';
+import { startSelfPing } from './server/common/selfPing';
+import { cachedSection } from './server/api/cachedSections';
+import { buildShowcase } from './server/home/showcase';
 
 async function startWorker() {
   const app = await createApp();
@@ -34,6 +37,18 @@ async function startWorker() {
   // See server/httpServer.ts: the edge's pooled keep-alive must never outlive Node's,
   // otherwise a phone's search ends in a bare TCP reset (owner bug, 29 Oct).
   listenWithKeepAlive(app, PORT);
+
+  // OWNER 4 Dec (503s on /api/home/showcase and /api/scrape/live): the host logs
+  // "lsnode: no request in 300 seconds, exit" and scales the process to zero, so the next
+  // visitor pays for a whole boot with their request already queued behind it. A loopback
+  // ping every 2 minutes keeps the process resident and warm. Never blocks the listen().
+  startSelfPing(PORT);
+
+  // Build the home sections off the request path, so the first visitor after a cold start
+  // is served from cache instead of waiting on the build.
+  void cachedSection('home:showcase', () => buildShowcase()).catch(() => {
+    /* a warm miss is not an error: the first request builds it */
+  });
 }
 
 // WEB_CONCURRENCY=6 (or 'auto') lets all 6 vCPUs serve requests; unset keeps one worker.

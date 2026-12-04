@@ -51,6 +51,26 @@ async function startPrimary() {
   // Same listener as production (server/httpServer.ts): keep-alive must outlive the
   // edge's proxy window or requests die as 'Connection reset by peer'.
   listenWithKeepAlive(app, PORT);
+
+  // OWNER 4 Dec (production 503s on /api/home/showcase and /api/scrape/live): the host
+  // logs "lsnode: no request in 300 seconds, exit" and scales us to zero, so the next
+  // visitor pays for a whole boot with their request already queued. A loopback ping
+  // every 2 minutes keeps the process resident and warm. Never blocks the listen().
+  void import('./server/common/selfPing.js')
+    .then(({ startSelfPing }) => startSelfPing(PORT))
+    .catch((e) => console.warn('[SelfPing] not started:', String((e as any)?.message || e)));
+
+  // Pre-build the home sections off the request path, so the first visitor after a cold
+  // start is served from cache instead of waiting on the build.
+  void (async () => {
+    try {
+      const [{ cachedSection }, { buildShowcase }] = await Promise.all([
+        import('./server/api/cachedSections.js'),
+        import('./server/home/showcase.js'),
+      ]);
+      await cachedSection('home:showcase', () => buildShowcase());
+    } catch { /* a warm miss is not an error: the first request builds it */ }
+  })();
 }
 
 // Multi-core is opt-in via WEB_CONCURRENCY (see server/multiCore.ts): unset = one worker.

@@ -47443,9 +47443,24 @@ var init_appCampaigns = __esm({
 async function cachedSection(key, build2, ttlMs = DEFAULT_TTL_MS) {
   const hit = CACHE2.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value;
-  const value = await build2();
-  CACHE2.set(key, { expiresAt: Date.now() + ttlMs, value });
-  return value;
+  const running3 = INFLIGHT.get(key);
+  if (running3) return running3;
+  const build$ = (async () => {
+    try {
+      const value = await build2();
+      CACHE2.set(key, { expiresAt: Date.now() + ttlMs, value });
+      return value;
+    } finally {
+      INFLIGHT.delete(key);
+    }
+  })();
+  INFLIGHT.set(key, build$);
+  if (hit) {
+    build$.catch(() => {
+    });
+    return hit.value;
+  }
+  return build$;
 }
 function purgeSectionCache(prefix) {
   if (!prefix) {
@@ -47454,10 +47469,11 @@ function purgeSectionCache(prefix) {
   }
   for (const k of CACHE2.keys()) if (k.startsWith(prefix)) CACHE2.delete(k);
 }
-var CACHE2, DEFAULT_TTL_MS;
+var CACHE2, INFLIGHT, DEFAULT_TTL_MS;
 var init_cachedSections = __esm({
   "server/api/cachedSections.ts"() {
     CACHE2 = /* @__PURE__ */ new Map();
+    INFLIGHT = /* @__PURE__ */ new Map();
     DEFAULT_TTL_MS = 24 * 60 * 60 * 1e3;
   }
 });
@@ -77333,7 +77349,66 @@ async function boot(start, label = "Try1Second") {
   await start();
 }
 
+// server/common/selfPing.ts
+var import_node_http = __toESM(require("node:http"), 1);
+var DEFAULT_INTERVAL_MS = 12e4;
+var MIN_INTERVAL_MS2 = 15e3;
+function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process.env.T1S_SELF_PING_MS) || DEFAULT_INTERVAL_MS) {
+  if (String(process.env.T1S_SELF_PING || "1") === "0") return null;
+  if (!Number.isFinite(port) || port <= 0) return null;
+  const every = Math.max(MIN_INTERVAL_MS2, Math.floor(intervalMs));
+  let pings = 0;
+  let failures = 0;
+  let lastMs = null;
+  let stopped = false;
+  let lastWarnAt = 0;
+  const agent = new import_node_http.default.Agent({ keepAlive: true, maxSockets: 1 });
+  const ping = () => {
+    if (stopped) return;
+    const startedAt = Date.now();
+    const req = import_node_http.default.request(
+      { host: "127.0.0.1", port, path: path22, method: "GET", agent, headers: { "user-agent": "T1S-SelfPing/1.0" }, timeout: 8e3 },
+      (res) => {
+        res.resume();
+        res.on("end", () => {
+          pings += 1;
+          lastMs = Date.now() - startedAt;
+          if ((res.statusCode || 0) >= 500) failures += 1;
+        });
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("self-ping timeout"));
+    });
+    req.on("error", (e2) => {
+      failures += 1;
+      lastMs = Date.now() - startedAt;
+      const now = Date.now();
+      if (now - lastWarnAt > 10 * 6e4) {
+        lastWarnAt = now;
+        console.warn(`[SelfPing] loopback ${path22} failed: ${String(e2?.message || e2)}`);
+      }
+    });
+    req.end();
+  };
+  const first = setTimeout(ping, Math.min(5e3, Math.floor(every / 4)));
+  const timer = setInterval(ping, every);
+  first.unref?.();
+  timer.unref?.();
+  return {
+    stop() {
+      stopped = true;
+      clearTimeout(first);
+      clearInterval(timer);
+      agent.destroy();
+    },
+    stats: () => ({ pings, failures, lastMs })
+  };
+}
+
 // server.prod.ts
+init_cachedSections();
+init_showcase();
 async function startWorker() {
   const app = await createApp();
   const dist = import_path12.default.resolve(process.cwd(), "dist");
@@ -77356,6 +77431,9 @@ async function startWorker() {
   }
   const PORT = Number(process.env.PORT || 3e3);
   listenWithKeepAlive(app, PORT);
+  startSelfPing(PORT);
+  void cachedSection("home:showcase", () => buildShowcase()).catch(() => {
+  });
 }
 boot(startWorker, "try1second").catch((e2) => {
   console.error("[try1second] FATAL: server failed to start:", e2);

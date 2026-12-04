@@ -17,15 +17,54 @@
 type Entry = { expiresAt: number; value: unknown };
 
 const CACHE = new Map<string, Entry>();
+/** key -> the build already running for that key (see the dedupe note below). */
+const INFLIGHT = new Map<string, Promise<unknown>>();
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-/** Serve a section payload from cache; build + cache it on miss. Never throws on its own. */
+/**
+ * Serve a section payload from cache; build + cache it on miss. Never throws on its own.
+ *
+ * OWNER 4 Dec (production 503s): this used to start a fresh build for EVERY caller that
+ * arrived on a cold key. The host scales the app to zero after 5 idle minutes, so the
+ * first visitors after every restart all landed on an empty cache at once and each one
+ * kicked off its own multi-query build on a single event loop - the queue that produced
+ * /api/home/showcase answers of 5,834 s and the 503 spike at the edge. Now:
+ *   - one build per key, however many requests arrive together (INFLIGHT dedupe);
+ *   - if we still hold a stale value, it is served immediately and the rebuild lands in
+ *     the background (stale-while-revalidate), so a slow build never becomes a slow page.
+ */
 export async function cachedSection<T>(key: string, build: () => Promise<T>, ttlMs: number = DEFAULT_TTL_MS): Promise<T> {
   const hit = CACHE.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value as T;
-  const value = await build();
-  CACHE.set(key, { expiresAt: Date.now() + ttlMs, value });
-  return value;
+
+  const running = INFLIGHT.get(key) as Promise<T> | undefined;
+  if (running) return running;
+
+  const build$ = (async () => {
+    try {
+      const value = await build();
+      CACHE.set(key, { expiresAt: Date.now() + ttlMs, value });
+      return value;
+    } finally {
+      INFLIGHT.delete(key);
+    }
+  })();
+  INFLIGHT.set(key, build$);
+
+  if (hit) {
+    // Stale but usable: answer now, let the rebuild finish behind us.
+    build$.catch(() => { /* the stale value already went out; the next request retries */ });
+    return hit.value as T;
+  }
+  return build$;
+}
+
+/**
+ * Build a section ahead of any request (boot, cron). Fire-and-forget by design: a warm
+ * failure must never take the process down, the first real request simply builds it.
+ */
+export function warmSection<T>(key: string, build: () => Promise<T>, ttlMs: number = DEFAULT_TTL_MS): void {
+  void cachedSection(key, build, ttlMs).catch(() => { /* see above */ });
 }
 
 /** Invalidate cached sections. No prefix = purge everything (admin edit safety). */
