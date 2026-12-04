@@ -1,15 +1,17 @@
 name: Build unsigned iOS IPA
 
-# iOS needs macOS + Xcode, which this project's Linux host cannot provide. This workflow builds an
-# UNSIGNED .ipa on a GitHub macOS runner and commits it to flutter_app/ so it downloads from the repo like
-# the APK and AAB. Signing (TestFlight / App Store / device install) still needs the owner's Apple
-# Developer certificate: an unsigned IPA can be re-signed by AltStore or Sideloadly with a personal Apple ID.
+# iOS needs macOS + Xcode, which this project's Linux host cannot provide, so the unsigned .ipa is built on a
+# GitHub macOS runner. The IPA is published as a workflow ARTIFACT only: committing a ~60 MB binary per version
+# would bloat the repo history, and an artifact is enough to hand over a build.
+#
+# Signing is deliberately out of scope: an unsigned IPA can be re-signed with a personal Apple ID (AltStore /
+# Sideloadly) for a device, or with a distribution certificate + provisioning profile for TestFlight.
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   ipa:
@@ -20,7 +22,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -46,33 +47,36 @@ jobs:
       - name: Package unsigned IPA
         id: pack
         working-directory: flutter_app
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          RUN: ${{ github.run_id }}
         run: |
+          set -euo pipefail
           APP="build/ios/iphoneos/Runner.app"
           if [ ! -d "$APP" ]; then echo "Runner.app not found"; ls -R build/ios | head -40; exit 1; fi
-          V="${{ steps.ver.outputs.version }}"
-          NAME="try1second-${V}-unsigned.ipa"
-          OUT="build/ipa-payload"
-          mkdir -p "$OUT"
-          cp -R "$APP" "$OUT/Payload"
-          ( cd "$OUT" && zip -qry "../$NAME" Payload )
+
+          # An .ipa is a zip whose root holds exactly one folder, Payload/, and inside it Runner.app.
+          # `cp -R "$APP" "$STAGE/Payload"` would make Payload ITSELF the bundle (Payload/Info.plist);
+          # the trailing slash on the destination is what produces Payload/Runner.app.
+          STAGE="build/ipa-stage-$RUN"
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP" "$STAGE/Payload/"
+          test -f "$STAGE/Payload/Runner.app/Info.plist" || { echo "FAIL: Payload/Runner.app/Info.plist missing"; exit 1; }
+
+          NAME="try1second-${VERSION}-unsigned.ipa"
+          ( cd "$STAGE" && zip -qry "../../$NAME" Payload )
           cp "build/$NAME" "./$NAME"
+
+          # Prove the archive really has the IPA layout before it is published.
+          unzip -l "./$NAME" | grep -q "Payload/Runner.app/Info.plist" \
+            || { echo "FAIL: IPA structure wrong"; unzip -l "./$NAME" | head -20; exit 1; }
           ls -lh "./$NAME"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Upload artifact
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ios-ipa-unsigned
+          name: ios-ipa-unsigned-${{ steps.ver.outputs.version }}
           path: flutter_app/${{ steps.pack.outputs.name }}
           if-no-files-found: error
-
-      - name: Commit the IPA to the repo
-        run: |
-          git config user.name "Try1Second"
-          git config user.email "dev@try1second.com"
-          git add -f "flutter_app/${{ steps.pack.outputs.name }}"
-          if git diff --cached --quiet; then echo "nothing to commit"; else
-            git commit -m "build(ios): unsigned IPA ${{ steps.ver.outputs.version }}"
-            git pull --rebase --autostash origin main
-            git push origin HEAD:main
-          fi
+          retention-days: 30
