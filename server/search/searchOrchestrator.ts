@@ -262,10 +262,12 @@ export async function awaitSettledAnswer(
   ])) as SearchResponse | null;
   if (early && (early as any).results?.length && !(early as any).state?.pendingRefresh) return early;
   if (!early) {
-    // The sweep is still running: a re-entrant call joins the SAME in-flight pipeline and returns its newest
-    // partial snapshot in ~600ms, which is real priced rows rather than a blank page.
+    // The sweep is still running: a re-entrant call joins the SAME in-flight pipeline and answers in ~600ms with
+    // either its newest partial snapshot (real priced rows) or the honest still-scanning marker. Either is a far
+    // better first byte than blocking the socket for the whole 28-45s sweep; the client polls on pendingRefresh and
+    // receives the settled, complete seller set on the next turn.
     const partial = (await runSearch(input).catch(() => null)) as SearchResponse | null;
-    if (partial && (partial as any).results?.length) return partial;
+    if (partial) return partial;
   }
   const first = early ?? (await firstPass);
   const pending = !first || Boolean((first as any).state?.pendingRefresh);
