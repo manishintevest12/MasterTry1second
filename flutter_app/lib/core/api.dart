@@ -1446,11 +1446,38 @@ class Try1SecondApi {
   /// broken IPv6 path on a mobile network produces exactly "connection reset by peer" while
   /// Chrome hides it by racing families — and (b) never keeps more than 3 sockets open,
   /// because firing the whole home screen at once can trip the edge's per-IP connection cap.
+  /// POOLED CLIENT (owner 4 Dec: "increase the speed of flutter app ... now").
+  ///
+  /// Every request used to build its own HttpClient, use it once and close it — which means a full DNS + TCP + TLS
+  /// handshake per API call. The app makes several calls per screen (search, /api/ready polls every 1.2 s while a
+  /// search settles, autocomplete, counts), so on an Indian mobile network that was 150-400 ms of pure handshake
+  /// per call. One client is now kept warm and reused; a socket the edge killed costs one fast failed attempt and
+  /// then the pool is dropped and redialled, which is the same safety the old "close every time" rule gave.
+  static http.Client? _pooled;
+
+  static http.Client _sharedClient() {
+    final existing = _pooled;
+    if (existing != null) return existing;
+    final created = _hardenedClient();
+    _pooled = created;
+    return created;
+  }
+
+  /// Drop the pool (a dead keep-alive socket, or a hop change). The next request dials fresh.
+  static void _dropPool() {
+    final old = _pooled;
+    _pooled = null;
+    if (old == null) return;
+    try {
+      old.close();
+    } catch (_) {/* already closed */}
+  }
+
   static http.Client _hardenedClient() {
     final inner = io.HttpClient()
       ..connectionTimeout = const Duration(seconds: 8)
-      ..idleTimeout = const Duration(milliseconds: 300)
-      ..maxConnectionsPerHost = 3
+      ..idleTimeout = const Duration(seconds: 15)
+      ..maxConnectionsPerHost = 6
       ..userAgent = kAppUserAgent;
     // IPv4-first dialler. Falls back to the platform's own resolution when no A record is
     // available, so behaviour can only get better, never worse.
@@ -2196,19 +2223,18 @@ class Try1SecondApi {
       Future<http.Response> Function(http.Client, String base) fn,
       {String? token,
       String? path}) async {
-    /// One connection per attempt: build a client, use it once, close it, so a socket the
-    /// edge already killed can never be reused.
+    /// One KEEP-ALIVE attempt: the pooled client is reused so a warm screen pays no handshake.
+    /// If the attempt dies on the transport (a socket the edge already killed), the pool is dropped so the retry
+    /// in the chain below dials a brand-new connection — the same guarantee the old code got by closing every time.
     Future<http.Response> attempt(String base) async {
       await _acquireSlot();
-      final client = clientInjected ? _client : _hardenedClient();
+      final client = clientInjected ? _client : _sharedClient();
       try {
         return await fn(client, base).timeout(_httpTimeout);
+      } catch (e) {
+        if (!clientInjected && e is! ApiHttpException) _dropPool();
+        rethrow;
       } finally {
-        if (!clientInjected) {
-          try {
-            client.close();
-          } catch (_) {/* already closed */}
-        }
         _releaseSlot();
       }
     }
@@ -2488,15 +2514,12 @@ class Try1SecondApi {
   Future<http.Response> _rawRequest(
       Future<http.Response> Function(http.Client, String base) fn) async {
     Future<http.Response> once() async {
-      final client = clientInjected ? _client : _hardenedClient();
+      final client = clientInjected ? _client : _sharedClient();
       try {
         return await fn(client, _base).timeout(_httpTimeout);
-      } finally {
-        if (!clientInjected) {
-          try {
-            client.close();
-          } catch (_) {/* already closed */}
-        }
+      } catch (e) {
+        if (!clientInjected && e is! ApiHttpException) _dropPool();
+        rethrow;
       }
     }
 

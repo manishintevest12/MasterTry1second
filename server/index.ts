@@ -239,6 +239,12 @@ export async function createApp(): Promise<express.Express> {
       // hourly bounded pruning + boot-time compaction keeps the shared-hosting
       // database from filling with dead offers/evidence/health rows again.
       import('./catalogue/prune').then(({ startCatalogueRetention }) => startCatalogueRetention()).catch(() => undefined);
+      // SPEED (owner 4 Dec): the 2.8 GB database carried only primary keys, so every catalogue read was a full scan.
+      // One index per pass, spaced out, background-only, so shared-hosting CPU never sees a spike.
+      setTimeout(() => {
+        if (!governor.backgroundAllowed()) return;
+        import('./catalogue/indexes').then(({ startHotIndexBuilder }) => startHotIndexBuilder()).catch(() => undefined);
+      }, 20_000).unref?.();
       // Instant first paint: pre-warm the most popular searches in the background
       // so page-load searches hit warm cache (Section 8 cron-warmer).
       // OWNER 30 Oct (deploy log 23:06:47 / 23:06:53 / 23:08:00): the deploy restarted

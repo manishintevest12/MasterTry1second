@@ -135,6 +135,8 @@ adminRouter.get('/live-health', async (req, res) => {
       // report now says WHY the browser rung is paused and for how long, so a fixed key is visible as soon as the pause ends.
       ownRender: { available: ownRenderAvailable(), ...ownRenderEnvNames(), cloudflare: cfRenderState() },
       database: { sizeMb: await databaseSizeMb(), largest: await largestTables(4) },
+      // SPEED (owner 4 Dec): prove the hot-path indexes exist, and which are still missing.
+      indexes: await (await import('../catalogue/indexes')).ensureHotIndexes(0),
       verticals: out,
     });
   } catch (e: any) {

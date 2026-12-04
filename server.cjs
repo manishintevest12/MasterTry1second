@@ -67906,6 +67906,141 @@ var init_acceptanceRunner = __esm({
   }
 });
 
+// server/catalogue/indexes.ts
+var indexes_exports = {};
+__export(indexes_exports, {
+  ensureHotIndexes: () => ensureHotIndexes,
+  startHotIndexBuilder: () => startHotIndexBuilder
+});
+async function indexExists(table, name) {
+  const rows = await getStore().query(
+    `SELECT COUNT(*) AS n FROM information_schema.statistics
+      WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
+    [table, name]
+  );
+  const first = Array.isArray(rows) ? rows[0] : rows?.[0];
+  return Number(first?.n || 0) > 0;
+}
+async function tableExists(table) {
+  const rows = await getStore().query(
+    `SELECT COUNT(*) AS n FROM information_schema.tables
+      WHERE table_schema = DATABASE() AND table_name = ?`,
+    [table]
+  );
+  const first = Array.isArray(rows) ? rows[0] : rows?.[0];
+  return Number(first?.n || 0) > 0;
+}
+async function ensureHotIndexes(max = 1) {
+  const report = { created: [], skipped: [], failed: [], missing: [] };
+  const store7 = getStore();
+  if (store7.kind !== "mysql") return report;
+  let made = 0;
+  for (const idx of HOT_INDEXES) {
+    try {
+      if (!await tableExists(idx.table)) continue;
+      if (await indexExists(idx.table, idx.name)) {
+        report.skipped.push(idx.name);
+        continue;
+      }
+      report.missing.push(idx.name);
+      if (made >= max) continue;
+      const started4 = Date.now();
+      await store7.execute(`CREATE INDEX \`${idx.name}\` ON \`${idx.table}\` (${idx.columns})`);
+      made += 1;
+      report.created.push(idx.name);
+      log.info("Indexes", `Created ${idx.name} on ${idx.table}(${idx.columns}) in ${Date.now() - started4} ms`, {
+        why: idx.why
+      });
+    } catch (e2) {
+      const error = String(e2?.message || e2).slice(0, 160);
+      if (/duplicate key name/i.test(error)) {
+        report.skipped.push(idx.name);
+        continue;
+      }
+      report.failed.push({ name: idx.name, error });
+      log.warn("Indexes", `Could not create ${idx.name}`, { error });
+    }
+  }
+  if (report.created.length) {
+    log.info("Indexes", `Hot-path index pass done (${report.created.length} created, ${report.missing.length} still missing)`);
+  }
+  return report;
+}
+async function startHotIndexBuilder() {
+  const every = Number(process.env.T1S_INDEX_PASS_MS) || 9e4;
+  const step = async () => {
+    try {
+      const report = await ensureHotIndexes(1);
+      if (!report.missing.length) {
+        log.info("Indexes", "All hot-path indexes present \u2014 no further passes");
+        return true;
+      }
+    } catch (e2) {
+      log.debug("Indexes", "index pass skipped", { error: String(e2?.message || e2).slice(0, 120) });
+    }
+    return false;
+  };
+  const done = await step();
+  if (done) return;
+  const timer = setInterval(async () => {
+    const finished = await step();
+    if (finished && timer) clearInterval(timer);
+  }, Math.max(3e4, every));
+  if (timer.unref) timer.unref();
+  log.info("Indexes", `Hot-path index builder armed (one index every ${Math.round(Math.max(3e4, every) / 1e3)}s, background)`);
+}
+var HOT_INDEXES;
+var init_indexes = __esm({
+  "server/catalogue/indexes.ts"() {
+    init_db();
+    init_logger();
+    HOT_INDEXES = [
+      {
+        table: "offers",
+        name: "idx_offers_vertical_status_fresh",
+        columns: "vertical, validation_status, fetched_at",
+        why: "every catalogue lookup filters vertical+status and orders by fetched_at"
+      },
+      {
+        table: "offers",
+        name: "idx_offers_city_vertical",
+        columns: "location_city, vertical, fetched_at",
+        why: "city-scoped catalogue floor (hotels, grocery, food, cab)"
+      },
+      {
+        table: "offers",
+        name: "idx_offers_source_fresh",
+        columns: "source_id, fetched_at",
+        why: "per-source health/coverage counts and the slow-source warmer"
+      },
+      {
+        table: "offers",
+        name: "idx_offers_fetched",
+        columns: "fetched_at",
+        why: "age-out prune and freshness gates"
+      },
+      {
+        table: "searches",
+        name: "idx_searches_created",
+        columns: "created_at",
+        why: "boot-warm top queries (7-day group) and the search prune"
+      },
+      {
+        table: "price_history",
+        name: "idx_price_history_captured",
+        columns: "captured_at",
+        why: "retention prune and price-drop lookups"
+      },
+      {
+        table: "source_evidence",
+        name: "idx_evidence_fetched",
+        columns: "fetched_at",
+        why: "retention prune and evidence freshness"
+      }
+    ];
+  }
+});
+
 // server/affiliate/coverageMap.ts
 var coverageMap_exports = {};
 __export(coverageMap_exports, {
@@ -68750,6 +68885,8 @@ var init_adminRoutes = __esm({
           // report now says WHY the browser rung is paused and for how long, so a fixed key is visible as soon as the pause ends.
           ownRender: { available: ownRenderAvailable2(), ...ownRenderEnvNames2(), cloudflare: cfRenderState2() },
           database: { sizeMb: await databaseSizeMb2(), largest: await largestTables2(4) },
+          // SPEED (owner 4 Dec): prove the hot-path indexes exist, and which are still missing.
+          indexes: await (await Promise.resolve().then(() => (init_indexes(), indexes_exports))).ensureHotIndexes(0),
           verticals: out
         });
       } catch (e2) {
@@ -77191,6 +77328,10 @@ async function createApp() {
       startWorkers2();
       bootstrapAffiliateSync2();
       Promise.resolve().then(() => (init_prune(), prune_exports)).then(({ startCatalogueRetention: startCatalogueRetention2 }) => startCatalogueRetention2()).catch(() => void 0);
+      setTimeout(() => {
+        if (!governor.backgroundAllowed()) return;
+        Promise.resolve().then(() => (init_indexes(), indexes_exports)).then(({ startHotIndexBuilder: startHotIndexBuilder2 }) => startHotIndexBuilder2()).catch(() => void 0);
+      }, 2e4).unref?.();
       setTimeout(() => {
         if (!governor.backgroundAllowed()) return;
         Promise.resolve().then(() => (init_warm(), warm_exports)).then(({ bootWarm: bootWarm2 }) => bootWarm2()).catch(() => void 0);
