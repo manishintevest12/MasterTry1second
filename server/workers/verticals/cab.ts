@@ -769,13 +769,20 @@ export const cabWorker: VerticalWorker = {
       // still paints instantly, live rows just get a fair chance to arrive.
       timeoutMs: 40_000,
       run: async (ctx) => {
+        try {
         const key = String(process.env.OLA_API_KEY || '').trim();
         const rt = cabRoute(ctx);
         if (!rt) return [];
         if (!key) return olaRateCardFallback(ctx, rt, 'OLA_API_KEY not configured in hPanel env');
         const city = ctxCity(ctx);
         const [a, b] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
-        if (!a || !b) return [];
+        if (!a || !b) {
+          // OWNER 4 Dec: a silent [] here is indistinguishable from "no fares". Say which end failed.
+          throw new AcquisitionError(
+            'MISSING_REQUIRED_FIELD',
+            `Ola needs both ends geocoded: ${rt.from}=${a ? 'ok' : 'no match'}, ${rt.to}=${b ? 'ok' : 'no match'}${city ? ` (city ${city})` : ''}`,
+          );
+        }
         const url = `https://devapi.olacabs.com/v1/products?pickup_lat=${a.lat}&pickup_lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}&category=sedan&response_type=json`;
         const r = await cffiFetch(url, { timeoutMs: 18_000, headers: { 'X-APP-TOKEN': key, Accept: 'application/json' } });
         if (r.status === 401 || r.status === 403) return olaRateCardFallback(ctx, rt, `official Ola API rejected the key (HTTP ${r.status})`);
@@ -813,6 +820,12 @@ export const cabWorker: VerticalWorker = {
         }
         if (!items.length) throw new AcquisitionError('EMPTY_RESPONSE', 'Ola API returned no fare estimate for this route');
         return items;
+        } catch (e) {
+          if (e instanceof AcquisitionError) throw e;
+          // Production opened Ola's circuit with failure class UNKNOWN, so nobody could see WHY it failed.
+          // Every unexpected throw now carries its own message into sourcesFailed and /api/admin/cab-diag.
+          throw new AcquisitionError('SERVER_ERROR', `Ola fare lookup failed: ${String((e as any)?.message || e).slice(0, 160)}`);
+        }
       },
     },
 

@@ -1441,7 +1441,12 @@ async function buildLiveCtx(parsedIn: ParsedQuery, input: SearchInput): Promise<
   // even their own date was invisible. Rows are now date-checked: a dated row for a
   // different date is dropped, and an undated row is only kept for non-date verticals.
   // A thinner first paint is the honest answer; live sources then fill the chosen date.
-  const dateSensitive = ['flights', 'hotels', 'bus', 'cab'].includes(String(vertical));
+  // OWNER 4 Dec (production log: `catalogue rows dropped for a different travel date
+  // {"vertical":"cab","reqDate":"2026-12-05","dropped":40,"kept":0}` on every cab search): a cab row's date is the
+  // day its fare was OBSERVED, not a date the fare only applies to - an Indore to Bhopal cab costs the same
+  // tomorrow. Treating cab as date-answering threw away every stored cab row and was a direct cause of the empty
+  // cab screen. Flights, hotels and bus stay date-gated exactly as before.
+  const dateSensitive = ['flights', 'hotels', 'bus'].includes(String(vertical));
   const dateOf = (r: any): string => {
     const a = parseCatalogueAttributes(r?.attributes);
     const raw = String(a.travel_date || a.date || a.checkin || a.check_in || '').slice(0, 10);
