@@ -44197,7 +44197,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
   const ctx = await buildLiveCtx(parsed, input);
   let outcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
-    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || 42e3);
+    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || Number(process.env.T1S_FAST_SWEEP_MS) || 2e3);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
   return finalizeLive(totalStart, input, parsed, ctx, outcome);

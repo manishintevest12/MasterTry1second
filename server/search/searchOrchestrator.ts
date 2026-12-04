@@ -1998,9 +1998,11 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
   let outcome: AcquisitionOutcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
     // 5. PARALLEL INDEPENDENT SOURCE ACQUISITION (Section 5)
-    // 42s acquisition budget: Hostinger's nginx proxy returns 504 at ~55s. Cutting
-    // acquisition at 42s leaves time for normalize/rank/respond + proxy headroom.
-    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || 42_000);
+    // OWNER 4 Dec ("super fast mtlb 3s ke andar result aana chaiye"): this was a 42s acquisition budget, so even
+    // when the route asked for a 2.2s answer the pipeline behind it kept the socket open for the slow tail and the
+    // answer arrived at 15-27s anyway. Acquisition now stops at the fast budget and answers with what has landed;
+    // the sources keep filling the same question and the next poll replays the finished seller set.
+    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || Number(process.env.T1S_FAST_SWEEP_MS) || 2_000);
     // Owner 24 Oct OTA expansion: flights now carries 37 registered sources
     // (incl. 6 new OTA probes); the old cap of 20 silently cut the newest ones.
     // Other verticals have far fewer sources, so this cap only widens flights.
