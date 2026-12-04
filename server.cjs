@@ -6316,6 +6316,312 @@ var init_amazonIn = __esm({
   }
 });
 
+// server/sources/rescueFetch.ts
+var rescueFetch_exports = {};
+__export(rescueFetch_exports, {
+  CANONICAL_LADDER: () => CANONICAL_LADDER,
+  CF_ACCOUNT_ENV: () => CF_ACCOUNT_ENV,
+  CF_EMAIL_ENV: () => CF_EMAIL_ENV,
+  CF_GLOBAL_KEY_ENV: () => CF_GLOBAL_KEY_ENV,
+  CF_TOKEN_ENV: () => CF_TOKEN_ENV,
+  cfRenderState: () => cfRenderState,
+  describeRescue: () => describeRescue,
+  learnedRescueOrder: () => learnedRescueOrder,
+  ownRenderAvailable: () => ownRenderAvailable,
+  ownRenderEnvNames: () => ownRenderEnvNames,
+  rescueFetch: () => rescueFetch,
+  rescueOrderFor: () => rescueOrderFor,
+  rescueRungs: () => rescueRungs
+});
+function scraperKey() {
+  return String(process.env.SCRAPER_API_KEY || "").trim();
+}
+function readerEnabled() {
+  return String(process.env.T1S_READER_RESCUE || "1").trim() !== "0";
+}
+function envFirst(names) {
+  for (const n of names) {
+    const v = String(process.env[n] || "").trim();
+    if (v) return v;
+  }
+  return "";
+}
+function cfAccountId() {
+  return envFirst(CF_ACCOUNT_ENV);
+}
+function cfBearer() {
+  return envFirst(CF_TOKEN_ENV);
+}
+function cfGlobalKey() {
+  const key = envFirst(CF_GLOBAL_KEY_ENV);
+  const email = envFirst(CF_EMAIL_ENV);
+  return key && email ? { email, key } : null;
+}
+function ownRenderEnvNames() {
+  if (String(process.env.T1S_RENDER_URL || "").trim()) {
+    return { account: null, token: process.env.T1S_RENDER_TOKEN ? "T1S_RENDER_TOKEN" : null, mode: "render-service" };
+  }
+  const account = CF_ACCOUNT_ENV.find((n) => String(process.env[n] || "").trim()) || null;
+  const token = CF_TOKEN_ENV.find((n) => String(process.env[n] || "").trim()) || null;
+  if (account && token) return { account, token, mode: "cloudflare-token" };
+  const gk = cfGlobalKey();
+  if (account && gk) return { account, token: CF_GLOBAL_KEY_ENV.find((n) => String(process.env[n] || "").trim()) || null, mode: "cloudflare-global-key" };
+  return { account, token, mode: "none" };
+}
+function cfDenyMs() {
+  return Math.min(CF_DENY_MAX_MS, CF_DENY_BASE_MS * 2 ** Math.min(cfDenyStreak, 5));
+}
+function cfDenied() {
+  return Date.now() < cfDeniedUntil;
+}
+function cfRenderState() {
+  const denied = cfDenied();
+  return {
+    denied,
+    until: denied ? new Date(cfDeniedUntil).toISOString() : null,
+    retryInMin: denied ? Math.max(1, Math.round((cfDeniedUntil - Date.now()) / 6e4)) : 0,
+    streak: cfDenyStreak,
+    lastRefusal: cfLastRefusal
+  };
+}
+function denyCfRender(code, detail) {
+  if (code !== 1e4 && code !== 10021) return;
+  const first = !cfDenied();
+  cfDenyStreak += 1;
+  const waitMs = cfDenyMs();
+  cfDeniedUntil = Date.now() + waitMs;
+  cfLastRefusal = { code, detail: detail.slice(0, 160), at: (/* @__PURE__ */ new Date()).toISOString() };
+  if (first) {
+    log.warn("Rescue", "Cloudflare Browser Rendering paused after a credential refusal", {
+      detail: detail.slice(0, 160),
+      code,
+      retryInMin: Math.round(waitMs / 6e4),
+      hint: code === 1e4 ? "CLOUDFLARE_API_TOKEN was rejected: check the token value in hPanel (Browser Rendering permission) and restart Node" : "Browser Rendering is not enabled for this Cloudflare account (error 10021): enable it in the dashboard, or set T1S_RENDER_URL"
+    });
+  }
+}
+function ownRenderConfigured() {
+  const mode = ownRenderEnvNames().mode;
+  if (mode === "none") return false;
+  if (mode !== "render-service" && cfDenied()) return false;
+  return true;
+}
+async function viaOwn(url, timeoutMs) {
+  const ownUrl = String(process.env.T1S_RENDER_URL || "").trim();
+  const budget2 = Math.max(timeoutMs, 3e4);
+  if (ownUrl) {
+    const token2 = String(process.env.T1S_RENDER_TOKEN || "").trim();
+    const res2 = await cffiFetch(`${ownUrl.replace(/\/+$/, "")}/render`, {
+      method: "POST",
+      impersonate: "chrome",
+      timeoutMs: budget2,
+      headers: {
+        "Content-Type": "application/json",
+        ...token2 ? { Authorization: `Bearer ${token2}` } : {}
+      },
+      body: JSON.stringify({ url, timeoutMs: budget2, waitUntil: "networkidle2" })
+    });
+    const body = String(res2.body || "");
+    const status = Number(res2.status || 0);
+    try {
+      const parsed = JSON.parse(body);
+      if (parsed && typeof parsed.html === "string") return { status: Number(parsed.status) || 200, body: parsed.html };
+      if (parsed && typeof parsed.content === "string") return { status: Number(parsed.status) || 200, body: parsed.content };
+    } catch {
+    }
+    return { status, body };
+  }
+  const account = cfAccountId();
+  const token = cfBearer();
+  const globalKey = cfGlobalKey();
+  if (!account || !token && !globalKey) throw new Error("own render not configured");
+  const authHeaders = token ? { Authorization: `Bearer ${token}` } : { "X-Auth-Email": globalKey.email, "X-Auth-Key": globalKey.key };
+  const res = await cffiFetch(`https://api.cloudflare.com/client/v4/accounts/${account}/browser-rendering/content`, {
+    method: "POST",
+    impersonate: "chrome",
+    timeoutMs: budget2,
+    headers: { "Content-Type": "application/json", ...authHeaders },
+    body: JSON.stringify({ url, gotoOptions: { waitUntil: "networkidle0", timeout: budget2 } })
+  });
+  const raw = String(res.body || "");
+  try {
+    const parsed = JSON.parse(raw);
+    const html2 = parsed?.result;
+    if (typeof html2 === "string") return { status: 200, body: html2 };
+    if (parsed?.success === false) {
+      const detail = Array.isArray(parsed?.errors) ? parsed.errors.map((x) => `${x?.code ?? ""} ${x?.message ?? ""}`.trim()).join("; ") : "";
+      const code = Number(parsed?.errors?.[0]?.code);
+      denyCfRender(code, detail);
+      if (!cfDenied()) log.warn("Rescue", "Cloudflare Browser Rendering refused the request", { detail: detail.slice(0, 200) });
+      return { status: code === 10021 ? 403 : 502, body: detail || raw.slice(0, 300) };
+    }
+  } catch {
+  }
+  return { status: Number(res.status || 0), body: raw };
+}
+function ownRenderAvailable() {
+  return ownRenderConfigured();
+}
+function rescueRungs() {
+  const out = ["direct"];
+  if (relayConfigured()) out.push("relay");
+  if (ownRenderConfigured()) out.push("own");
+  if (scraperKey()) out.push("scraperapi");
+  if (readerEnabled()) out.push("reader");
+  return out;
+}
+function rescueOrderFor(host) {
+  const enabled = rescueRungs();
+  const learned = _order.get(host) || [];
+  const merged = [...learned.filter((v) => enabled.includes(v)), ...enabled.filter((v) => !learned.includes(v))];
+  return merged.length ? merged : ["direct"];
+}
+async function ensureScoreboard() {
+  if (schemaReady) return;
+  schemaReady = true;
+  try {
+    await getStore().execute(`
+      CREATE TABLE IF NOT EXISTS rescue_scoreboard (
+        host VARCHAR(190) NOT NULL,
+        via VARCHAR(20) NOT NULL,
+        wins INT NOT NULL DEFAULT 0,
+        failures INT NOT NULL DEFAULT 0,
+        last_ok_at DATETIME NULL,
+        PRIMARY KEY (host, via)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  } catch {
+    schemaReady = false;
+  }
+}
+async function learn(host, via) {
+  await ensureScoreboard();
+  const current2 = rescueOrderFor(host);
+  const next = [via, ...current2.filter((v) => v !== via)];
+  _order.set(host, next);
+  try {
+    await getStore().execute(
+      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
+       VALUES (?, ?, 1, 0, NOW())
+       ON DUPLICATE KEY UPDATE wins = wins + 1, last_ok_at = NOW()`,
+      [host, via]
+    );
+  } catch {
+  }
+}
+async function penalise(host, via) {
+  await ensureScoreboard();
+  try {
+    await getStore().execute(
+      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
+       VALUES (?, ?, 0, 1, NULL)
+       ON DUPLICATE KEY UPDATE failures = failures + 1`,
+      [host, via]
+    );
+  } catch {
+  }
+}
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+async function viaDirect(url, timeoutMs) {
+  const res = await cffiFetch(url, { impersonate: "chrome", timeoutMs });
+  return { status: Number(res.status || 0), body: String(res.body || "") };
+}
+async function viaRelay(url, timeoutMs) {
+  const r = await edgeRelayFetch(url, { timeoutMs });
+  if (!r) throw new Error("relay unavailable");
+  return { status: Number(r.status || 0), body: String(r.body || "") };
+}
+async function viaScraperApi(url, timeoutMs, render = false) {
+  const key = scraperKey();
+  if (!key) throw new Error("SCRAPER_API_KEY missing");
+  const target = `https://api.scraperapi.com/?api_key=${encodeURIComponent(key)}&country_code=in${render ? "&render=true" : ""}&url=${encodeURIComponent(url)}`;
+  const res = await cffiFetch(target, { impersonate: "chrome", timeoutMs: Math.max(timeoutMs, 45e3) });
+  return { status: Number(res.status || 0), body: String(res.body || "") };
+}
+async function viaReader(url, timeoutMs, asHtml = false) {
+  const res = await cffiFetch(`https://r.jina.ai/${url}`, {
+    impersonate: "chrome",
+    timeoutMs: Math.max(timeoutMs, 3e4),
+    headers: asHtml ? { "x-respond-with": "html" } : void 0
+  });
+  return { status: Number(res.status || 0), body: String(res.body || "") };
+}
+function looksUsable(status, body, minHtmlBytes, validate) {
+  if (!status || status >= 400) return { ok: false, reason: `HTTP ${status}` };
+  if (status === 202) return { ok: false, reason: "HTTP 202 bot wall" };
+  if (!body.trim()) return { ok: false, reason: "empty body" };
+  if (isGatedResponse(status, body, { minHtmlBytes })) return { ok: false, reason: "gated/blocks page" };
+  if (body.length < minHtmlBytes) return { ok: false, reason: `short body (${body.length}b)` };
+  if (validate && !validate(body, status)) return { ok: false, reason: "validator rejected body" };
+  return { ok: true };
+}
+async function rescueFetch(url, opts = {}) {
+  const host = opts.host || hostOf(url);
+  const minHtmlBytes = opts.minHtmlBytes ?? 2e3;
+  const timeoutMs = opts.timeoutMs ?? 25e3;
+  const maxRungs = Math.max(1, opts.maxRungs ?? 4);
+  const order = opts.rungs?.length ? [...opts.rungs] : rescueOrderFor(host).slice(0, maxRungs);
+  if (opts.render) {
+    const first = order.includes("own") ? "own" : order.includes("scraperapi") ? "scraperapi" : null;
+    if (first) order.sort((a, b) => a === first ? -1 : b === first ? 1 : 0);
+  }
+  const attempts = [];
+  let best = { status: 0, body: "" };
+  for (const via of order) {
+    const started4 = Date.now();
+    try {
+      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "own" ? await viaOwn(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));
+      const verdict = looksUsable(res.status, res.body, minHtmlBytes, opts.validate);
+      if (res.body.length > best.body.length) best = res;
+      attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started4 });
+      if (verdict.ok) {
+        if (via !== "direct") await learn(host, via);
+        log.info("Rescue", `${host} answered via ${via}`, { bytes: res.body.length, ms: Date.now() - started4 });
+        return { status: res.status, body: res.body, via, attempts, exhausted: false };
+      }
+      if (via !== "direct") await penalise(host, via);
+    } catch (e2) {
+      attempts.push({ via, ok: false, status: 0, bytes: 0, reason: String(e2?.message || e2).slice(0, 120), ms: Date.now() - started4 });
+      if (via !== "direct") await penalise(host, via);
+    }
+  }
+  return { status: best.status, body: best.body, via: "none", attempts, exhausted: true };
+}
+function describeRescue(r) {
+  const tried = r.attempts.map((a) => `${a.via}:${a.ok ? "ok" : a.reason || "fail"}`).join("; ");
+  return r.exhausted ? `all transports failed (${tried})` : `via ${r.via} (${tried})`;
+}
+function learnedRescueOrder(host) {
+  return rescueOrderFor(host.toLowerCase().replace(/^www\./, ""));
+}
+var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, cfDenyStreak, cfLastRefusal, CF_DENY_BASE_MS, CF_DENY_MAX_MS, schemaReady, CANONICAL_LADDER;
+var init_rescueFetch = __esm({
+  "server/sources/rescueFetch.ts"() {
+    init_curlCffiFetch();
+    init_edgeRelay();
+    init_db();
+    init_logger();
+    CANONICAL = ["direct", "relay", "own", "scraperapi", "reader"];
+    _order = /* @__PURE__ */ new Map();
+    CF_ACCOUNT_ENV = ["CF_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_TAG", "CF_ACCOUNT_TAG"];
+    CF_TOKEN_ENV = ["CF_BROWSER_TOKEN", "CLOUDFLARE_BROWSER_TOKEN", "CF_API_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_TOKEN"];
+    CF_GLOBAL_KEY_ENV = ["CLOUDFLARE_API_KEY", "CF_GLOBAL_API_KEY"];
+    CF_EMAIL_ENV = ["CLOUDFLARE_EMAIL", "CF_API_EMAIL"];
+    cfDeniedUntil = 0;
+    cfDenyStreak = 0;
+    cfLastRefusal = null;
+    CF_DENY_BASE_MS = 10 * 6e4;
+    CF_DENY_MAX_MS = 3 * 36e5;
+    schemaReady = false;
+    CANONICAL_LADDER = CANONICAL;
+  }
+});
+
 // server/workers/parsers/flipkart.ts
 function extractAssignedJson(html2, marker) {
   const at = html2.indexOf(marker);
@@ -7653,11 +7959,24 @@ async function enrichAmazonGalleries(items, jar) {
   }
   return items;
 }
+async function amazonViaReader(url, source) {
+  try {
+    const r = await rescueFetch(url, { rungs: ["reader"], readerHtml: true, timeoutMs: 25e3, minHtmlBytes: 2e4 });
+    if (!r.body || r.body.length < 2e4) return [];
+    const items = parseAmazonIn(r.body, source, url);
+    if (items.length) log.info("Ecom worker", "Amazon answered via reader", { bytes: r.body.length, items: items.length });
+    return items;
+  } catch {
+    return [];
+  }
+}
 var import_node_crypto, q, JM_PIN_CITY, ecommerceWorker;
 var init_ecommerce = __esm({
   "server/workers/verticals/ecommerce.ts"() {
     init_verticalWorker();
     init_amazonIn();
+    init_rescueFetch();
+    init_logger();
     init_flipkart();
     init_myntra();
     init_ajio();
@@ -7758,8 +8077,10 @@ var init_ecommerce = __esm({
             }
             if (status === 403) throw new AcquisitionError("ACCESS_CHALLENGE", "Amazon.in HTTP 403 (edge denied)", 403);
             if (status !== 200) throw new AcquisitionError("SERVER_ERROR", `Amazon.in HTTP ${status}`, status);
-            const items = parseAmazonIn(body, ctx.source, url);
+            let items = parseAmazonIn(body, ctx.source, url);
             if (items.length) return enrichAmazonGalleries(items, jar);
+            const rescued = await amazonViaReader(url, ctx.source);
+            if (rescued.length) return rescued;
             if (body.includes("bm-verify") || looksLikeChallenge(body)) {
               throw new AcquisitionError("ACCESS_CHALLENGE", "Amazon.in presented a bm-verify challenge that did not clear");
             }
@@ -9844,311 +10165,6 @@ var init_mmtListing = __esm({
       return Number.isFinite(n) && n > 0 ? n : 0;
     };
     stripTags = (s) => s.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-  }
-});
-
-// server/sources/rescueFetch.ts
-var rescueFetch_exports = {};
-__export(rescueFetch_exports, {
-  CANONICAL_LADDER: () => CANONICAL_LADDER,
-  CF_ACCOUNT_ENV: () => CF_ACCOUNT_ENV,
-  CF_EMAIL_ENV: () => CF_EMAIL_ENV,
-  CF_GLOBAL_KEY_ENV: () => CF_GLOBAL_KEY_ENV,
-  CF_TOKEN_ENV: () => CF_TOKEN_ENV,
-  cfRenderState: () => cfRenderState,
-  describeRescue: () => describeRescue,
-  learnedRescueOrder: () => learnedRescueOrder,
-  ownRenderAvailable: () => ownRenderAvailable,
-  ownRenderEnvNames: () => ownRenderEnvNames,
-  rescueFetch: () => rescueFetch,
-  rescueOrderFor: () => rescueOrderFor,
-  rescueRungs: () => rescueRungs
-});
-function scraperKey() {
-  return String(process.env.SCRAPER_API_KEY || "").trim();
-}
-function readerEnabled() {
-  return String(process.env.T1S_READER_RESCUE || "1").trim() !== "0";
-}
-function envFirst(names) {
-  for (const n of names) {
-    const v = String(process.env[n] || "").trim();
-    if (v) return v;
-  }
-  return "";
-}
-function cfAccountId() {
-  return envFirst(CF_ACCOUNT_ENV);
-}
-function cfBearer() {
-  return envFirst(CF_TOKEN_ENV);
-}
-function cfGlobalKey() {
-  const key = envFirst(CF_GLOBAL_KEY_ENV);
-  const email = envFirst(CF_EMAIL_ENV);
-  return key && email ? { email, key } : null;
-}
-function ownRenderEnvNames() {
-  if (String(process.env.T1S_RENDER_URL || "").trim()) {
-    return { account: null, token: process.env.T1S_RENDER_TOKEN ? "T1S_RENDER_TOKEN" : null, mode: "render-service" };
-  }
-  const account = CF_ACCOUNT_ENV.find((n) => String(process.env[n] || "").trim()) || null;
-  const token = CF_TOKEN_ENV.find((n) => String(process.env[n] || "").trim()) || null;
-  if (account && token) return { account, token, mode: "cloudflare-token" };
-  const gk = cfGlobalKey();
-  if (account && gk) return { account, token: CF_GLOBAL_KEY_ENV.find((n) => String(process.env[n] || "").trim()) || null, mode: "cloudflare-global-key" };
-  return { account, token, mode: "none" };
-}
-function cfDenyMs() {
-  return Math.min(CF_DENY_MAX_MS, CF_DENY_BASE_MS * 2 ** Math.min(cfDenyStreak, 5));
-}
-function cfDenied() {
-  return Date.now() < cfDeniedUntil;
-}
-function cfRenderState() {
-  const denied = cfDenied();
-  return {
-    denied,
-    until: denied ? new Date(cfDeniedUntil).toISOString() : null,
-    retryInMin: denied ? Math.max(1, Math.round((cfDeniedUntil - Date.now()) / 6e4)) : 0,
-    streak: cfDenyStreak,
-    lastRefusal: cfLastRefusal
-  };
-}
-function denyCfRender(code, detail) {
-  if (code !== 1e4 && code !== 10021) return;
-  const first = !cfDenied();
-  cfDenyStreak += 1;
-  const waitMs = cfDenyMs();
-  cfDeniedUntil = Date.now() + waitMs;
-  cfLastRefusal = { code, detail: detail.slice(0, 160), at: (/* @__PURE__ */ new Date()).toISOString() };
-  if (first) {
-    log.warn("Rescue", "Cloudflare Browser Rendering paused after a credential refusal", {
-      detail: detail.slice(0, 160),
-      code,
-      retryInMin: Math.round(waitMs / 6e4),
-      hint: code === 1e4 ? "CLOUDFLARE_API_TOKEN was rejected: check the token value in hPanel (Browser Rendering permission) and restart Node" : "Browser Rendering is not enabled for this Cloudflare account (error 10021): enable it in the dashboard, or set T1S_RENDER_URL"
-    });
-  }
-}
-function ownRenderConfigured() {
-  const mode = ownRenderEnvNames().mode;
-  if (mode === "none") return false;
-  if (mode !== "render-service" && cfDenied()) return false;
-  return true;
-}
-async function viaOwn(url, timeoutMs) {
-  const ownUrl = String(process.env.T1S_RENDER_URL || "").trim();
-  const budget2 = Math.max(timeoutMs, 3e4);
-  if (ownUrl) {
-    const token2 = String(process.env.T1S_RENDER_TOKEN || "").trim();
-    const res2 = await cffiFetch(`${ownUrl.replace(/\/+$/, "")}/render`, {
-      method: "POST",
-      impersonate: "chrome",
-      timeoutMs: budget2,
-      headers: {
-        "Content-Type": "application/json",
-        ...token2 ? { Authorization: `Bearer ${token2}` } : {}
-      },
-      body: JSON.stringify({ url, timeoutMs: budget2, waitUntil: "networkidle2" })
-    });
-    const body = String(res2.body || "");
-    const status = Number(res2.status || 0);
-    try {
-      const parsed = JSON.parse(body);
-      if (parsed && typeof parsed.html === "string") return { status: Number(parsed.status) || 200, body: parsed.html };
-      if (parsed && typeof parsed.content === "string") return { status: Number(parsed.status) || 200, body: parsed.content };
-    } catch {
-    }
-    return { status, body };
-  }
-  const account = cfAccountId();
-  const token = cfBearer();
-  const globalKey = cfGlobalKey();
-  if (!account || !token && !globalKey) throw new Error("own render not configured");
-  const authHeaders = token ? { Authorization: `Bearer ${token}` } : { "X-Auth-Email": globalKey.email, "X-Auth-Key": globalKey.key };
-  const res = await cffiFetch(`https://api.cloudflare.com/client/v4/accounts/${account}/browser-rendering/content`, {
-    method: "POST",
-    impersonate: "chrome",
-    timeoutMs: budget2,
-    headers: { "Content-Type": "application/json", ...authHeaders },
-    body: JSON.stringify({ url, gotoOptions: { waitUntil: "networkidle0", timeout: budget2 } })
-  });
-  const raw = String(res.body || "");
-  try {
-    const parsed = JSON.parse(raw);
-    const html2 = parsed?.result;
-    if (typeof html2 === "string") return { status: 200, body: html2 };
-    if (parsed?.success === false) {
-      const detail = Array.isArray(parsed?.errors) ? parsed.errors.map((x) => `${x?.code ?? ""} ${x?.message ?? ""}`.trim()).join("; ") : "";
-      const code = Number(parsed?.errors?.[0]?.code);
-      denyCfRender(code, detail);
-      if (!cfDenied()) log.warn("Rescue", "Cloudflare Browser Rendering refused the request", { detail: detail.slice(0, 200) });
-      return { status: code === 10021 ? 403 : 502, body: detail || raw.slice(0, 300) };
-    }
-  } catch {
-  }
-  return { status: Number(res.status || 0), body: raw };
-}
-function ownRenderAvailable() {
-  return ownRenderConfigured();
-}
-function rescueRungs() {
-  const out = ["direct"];
-  if (relayConfigured()) out.push("relay");
-  if (ownRenderConfigured()) out.push("own");
-  if (scraperKey()) out.push("scraperapi");
-  if (readerEnabled()) out.push("reader");
-  return out;
-}
-function rescueOrderFor(host) {
-  const enabled = rescueRungs();
-  const learned = _order.get(host) || [];
-  const merged = [...learned.filter((v) => enabled.includes(v)), ...enabled.filter((v) => !learned.includes(v))];
-  return merged.length ? merged : ["direct"];
-}
-async function ensureScoreboard() {
-  if (schemaReady) return;
-  schemaReady = true;
-  try {
-    await getStore().execute(`
-      CREATE TABLE IF NOT EXISTS rescue_scoreboard (
-        host VARCHAR(190) NOT NULL,
-        via VARCHAR(20) NOT NULL,
-        wins INT NOT NULL DEFAULT 0,
-        failures INT NOT NULL DEFAULT 0,
-        last_ok_at DATETIME NULL,
-        PRIMARY KEY (host, via)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
-  } catch {
-    schemaReady = false;
-  }
-}
-async function learn(host, via) {
-  await ensureScoreboard();
-  const current2 = rescueOrderFor(host);
-  const next = [via, ...current2.filter((v) => v !== via)];
-  _order.set(host, next);
-  try {
-    await getStore().execute(
-      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
-       VALUES (?, ?, 1, 0, NOW())
-       ON DUPLICATE KEY UPDATE wins = wins + 1, last_ok_at = NOW()`,
-      [host, via]
-    );
-  } catch {
-  }
-}
-async function penalise(host, via) {
-  await ensureScoreboard();
-  try {
-    await getStore().execute(
-      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
-       VALUES (?, ?, 0, 1, NULL)
-       ON DUPLICATE KEY UPDATE failures = failures + 1`,
-      [host, via]
-    );
-  } catch {
-  }
-}
-function hostOf(url) {
-  try {
-    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-async function viaDirect(url, timeoutMs) {
-  const res = await cffiFetch(url, { impersonate: "chrome", timeoutMs });
-  return { status: Number(res.status || 0), body: String(res.body || "") };
-}
-async function viaRelay(url, timeoutMs) {
-  const r = await edgeRelayFetch(url, { timeoutMs });
-  if (!r) throw new Error("relay unavailable");
-  return { status: Number(r.status || 0), body: String(r.body || "") };
-}
-async function viaScraperApi(url, timeoutMs, render = false) {
-  const key = scraperKey();
-  if (!key) throw new Error("SCRAPER_API_KEY missing");
-  const target = `https://api.scraperapi.com/?api_key=${encodeURIComponent(key)}&country_code=in${render ? "&render=true" : ""}&url=${encodeURIComponent(url)}`;
-  const res = await cffiFetch(target, { impersonate: "chrome", timeoutMs: Math.max(timeoutMs, 45e3) });
-  return { status: Number(res.status || 0), body: String(res.body || "") };
-}
-async function viaReader(url, timeoutMs) {
-  const res = await cffiFetch(`https://r.jina.ai/${url}`, {
-    impersonate: "chrome",
-    timeoutMs: Math.max(timeoutMs, 3e4)
-  });
-  return { status: Number(res.status || 0), body: String(res.body || "") };
-}
-function looksUsable(status, body, minHtmlBytes, validate) {
-  if (!status || status >= 400) return { ok: false, reason: `HTTP ${status}` };
-  if (status === 202) return { ok: false, reason: "HTTP 202 bot wall" };
-  if (!body.trim()) return { ok: false, reason: "empty body" };
-  if (isGatedResponse(status, body, { minHtmlBytes })) return { ok: false, reason: "gated/blocks page" };
-  if (body.length < minHtmlBytes) return { ok: false, reason: `short body (${body.length}b)` };
-  if (validate && !validate(body, status)) return { ok: false, reason: "validator rejected body" };
-  return { ok: true };
-}
-async function rescueFetch(url, opts = {}) {
-  const host = opts.host || hostOf(url);
-  const minHtmlBytes = opts.minHtmlBytes ?? 2e3;
-  const timeoutMs = opts.timeoutMs ?? 25e3;
-  const maxRungs = Math.max(1, opts.maxRungs ?? 4);
-  const order = rescueOrderFor(host).slice(0, maxRungs);
-  if (opts.render) {
-    const first = order.includes("own") ? "own" : order.includes("scraperapi") ? "scraperapi" : null;
-    if (first) order.sort((a, b) => a === first ? -1 : b === first ? 1 : 0);
-  }
-  const attempts = [];
-  let best = { status: 0, body: "" };
-  for (const via of order) {
-    const started4 = Date.now();
-    try {
-      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "own" ? await viaOwn(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs);
-      const verdict = looksUsable(res.status, res.body, minHtmlBytes, opts.validate);
-      if (res.body.length > best.body.length) best = res;
-      attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started4 });
-      if (verdict.ok) {
-        if (via !== "direct") await learn(host, via);
-        log.info("Rescue", `${host} answered via ${via}`, { bytes: res.body.length, ms: Date.now() - started4 });
-        return { status: res.status, body: res.body, via, attempts, exhausted: false };
-      }
-      if (via !== "direct") await penalise(host, via);
-    } catch (e2) {
-      attempts.push({ via, ok: false, status: 0, bytes: 0, reason: String(e2?.message || e2).slice(0, 120), ms: Date.now() - started4 });
-      if (via !== "direct") await penalise(host, via);
-    }
-  }
-  return { status: best.status, body: best.body, via: "none", attempts, exhausted: true };
-}
-function describeRescue(r) {
-  const tried = r.attempts.map((a) => `${a.via}:${a.ok ? "ok" : a.reason || "fail"}`).join("; ");
-  return r.exhausted ? `all transports failed (${tried})` : `via ${r.via} (${tried})`;
-}
-function learnedRescueOrder(host) {
-  return rescueOrderFor(host.toLowerCase().replace(/^www\./, ""));
-}
-var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, cfDenyStreak, cfLastRefusal, CF_DENY_BASE_MS, CF_DENY_MAX_MS, schemaReady, CANONICAL_LADDER;
-var init_rescueFetch = __esm({
-  "server/sources/rescueFetch.ts"() {
-    init_curlCffiFetch();
-    init_edgeRelay();
-    init_db();
-    init_logger();
-    CANONICAL = ["direct", "relay", "own", "scraperapi", "reader"];
-    _order = /* @__PURE__ */ new Map();
-    CF_ACCOUNT_ENV = ["CF_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_TAG", "CF_ACCOUNT_TAG"];
-    CF_TOKEN_ENV = ["CF_BROWSER_TOKEN", "CLOUDFLARE_BROWSER_TOKEN", "CF_API_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_TOKEN"];
-    CF_GLOBAL_KEY_ENV = ["CLOUDFLARE_API_KEY", "CF_GLOBAL_API_KEY"];
-    CF_EMAIL_ENV = ["CLOUDFLARE_EMAIL", "CF_API_EMAIL"];
-    cfDeniedUntil = 0;
-    cfDenyStreak = 0;
-    cfLastRefusal = null;
-    CF_DENY_BASE_MS = 10 * 6e4;
-    CF_DENY_MAX_MS = 3 * 36e5;
-    schemaReady = false;
-    CANONICAL_LADDER = CANONICAL;
   }
 });
 
@@ -24741,13 +24757,14 @@ async function nominatimFallbackForPhoton(path22) {
 async function throttledPhoton(path22) {
   const hit = cache6.get(`photon:${path22}`);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  if (Date.now() < photonDownUntil) return nominatimFallbackForPhoton(path22);
   const wait = lastPhotonAt + PHOTON_MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastPhotonAt = Date.now();
   try {
     const r = await fetch(`${PHOTON}${path22}`, {
       headers: { "User-Agent": UA3, Accept: "application/json" },
-      signal: AbortSignal.timeout(6e3)
+      signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS)
     });
     if (r.ok) {
       const value = await r.json();
@@ -24755,9 +24772,11 @@ async function throttledPhoton(path22) {
       cache6.set(`photon:${path22}`, { at: Date.now(), value });
       return value;
     }
+    if (r.status >= 500 || r.status === 429) photonDownUntil = Date.now() + PHOTON_DOWN_MS;
     log.warn("GeoProxy", `Photon HTTP ${r.status} for ${path22.slice(0, 60)}; using Nominatim fallback`);
   } catch (e2) {
-    log.warn("GeoProxy", `Photon unreachable: ${String(e2?.message || e2).slice(0, 80)}; using Nominatim fallback`);
+    photonDownUntil = Date.now() + PHOTON_DOWN_MS;
+    log.warn("GeoProxy", `Photon unreachable: ${String(e2?.message || e2).slice(0, 80)}; using Nominatim fallback for 5 min`);
   }
   const fallback = await nominatimFallbackForPhoton(path22);
   if (fallback && cache6.size < CACHE_MAX) cache6.set(`photon:${path22}`, { at: Date.now(), value: fallback });
@@ -24821,7 +24840,7 @@ async function geoSuggest(q3, opts = {}) {
   const near = Number.isFinite(opts.lat) && Number.isFinite(opts.lng) ? { lat: opts.lat, lng: opts.lng } : void 0;
   return feats.map((f) => photonFeatureToPlace(f, near)).filter((p) => p !== null).slice(0, limit);
 }
-var UA3, NOMINATIM, cache6, CACHE_MS, CACHE_MAX, lastCallAt, MIN_INTERVAL_MS, PHOTON, lastPhotonAt, PHOTON_MIN_INTERVAL_MS;
+var UA3, NOMINATIM, cache6, CACHE_MS, CACHE_MAX, lastCallAt, MIN_INTERVAL_MS, PHOTON, lastPhotonAt, PHOTON_MIN_INTERVAL_MS, photonDownUntil, PHOTON_DOWN_MS, PHOTON_TIMEOUT_MS;
 var init_geoProxy = __esm({
   "server/common/geoProxy.ts"() {
     init_logger();
@@ -24836,6 +24855,9 @@ var init_geoProxy = __esm({
     PHOTON = "https://photon.komoot.io/api/";
     lastPhotonAt = 0;
     PHOTON_MIN_INTERVAL_MS = 120;
+    photonDownUntil = 0;
+    PHOTON_DOWN_MS = 5 * 6e4;
+    PHOTON_TIMEOUT_MS = 2500;
   }
 });
 
@@ -70622,12 +70644,14 @@ var init_baseProvider = __esm({
 });
 
 // server/affiliate/providers/admitad.ts
-var CATEGORY_MAP, AdmitadProvider;
+var admitadNetworkCouponsBlockedUntil, ADMITAD_SCOPE_BLOCK_MS, CATEGORY_MAP, AdmitadProvider;
 var init_admitad = __esm({
   "server/affiliate/providers/admitad.ts"() {
     init_settings();
     init_logger();
     init_baseProvider();
+    admitadNetworkCouponsBlockedUntil = 0;
+    ADMITAD_SCOPE_BLOCK_MS = 6 * 36e5;
     CATEGORY_MAP = [
       [/fashion|cloth|apparel/i, "fashion"],
       [/electronic|gadget|mobile|computer/i, "electronics"],
@@ -70716,11 +70740,25 @@ var init_admitad = __esm({
           warnings.push(`admitad: website discovery failed (${String(e2?.message || e2).slice(0, 80)})`);
         }
         if (websiteIds.length === 0) {
-          const j = await this.apiGet("/coupons/", { limit: 100 });
-          for (const c of j?.results || []) {
-            try {
-              offers.push(this.normalize(c));
-            } catch {
+          if (Date.now() < admitadNetworkCouponsBlockedUntil) {
+            warnings.push('admitad: network-wide /coupons/ needs the "coupons" scope (skipped; set ADMITAD_WEBSITE_ID for website-scoped coupons)');
+            return { offers, count: offers.length, warnings };
+          }
+          try {
+            const j = await this.apiGet("/coupons/", { limit: 100 });
+            for (const c of j?.results || []) {
+              try {
+                offers.push(this.normalize(c));
+              } catch {
+              }
+            }
+          } catch (e2) {
+            if (/HTTP 403|HTTP 401/.test(String(e2?.message || ""))) {
+              admitadNetworkCouponsBlockedUntil = Date.now() + ADMITAD_SCOPE_BLOCK_MS;
+              warnings.push('admitad: network-wide /coupons/ is 403 \u2014 the token lacks the "coupons" scope. Set ADMITAD_WEBSITE_ID (Admitad \u2192 Settings \u2192 ad spaces) and the website-scoped coupons flow instead. Retrying in 6h.');
+              log.warn("Affiliate", "Admitad coupons need a wider scope \u2014 website-scoped path required", { hint: "set ADMITAD_WEBSITE_ID" });
+            } else {
+              warnings.push(`admitad: ${String(e2?.message || e2).slice(0, 120)}`);
             }
           }
           return { offers, count: offers.length, warnings };

@@ -15,6 +15,10 @@ import type { ProviderFetchResult, UnifiedAffiliateOffer } from '../types';
 
 interface AdmitadToken { access_token: string; expires_in: number; fetchedAt: number }
 
+/** A 403 on the network-wide coupon list is a SCOPE fact, not an outage: retry it rarely, and say how to fix it. */
+let admitadNetworkCouponsBlockedUntil = 0;
+const ADMITAD_SCOPE_BLOCK_MS = 6 * 3600_000;
+
 const CATEGORY_MAP: Array<[RegExp, string]> = [
   [/fashion|cloth|apparel/i, 'fashion'], [/electronic|gadget|mobile|computer/i, 'electronics'],
   [/travel|hotel|flight/i, 'travel'], [/food|grocer|restaurant/i, 'food'],
@@ -105,11 +109,26 @@ export class AdmitadProvider extends BaseAffiliateProvider {
       warnings.push(`admitad: website discovery failed (${String(e?.message || e).slice(0, 80)})`);
     }
     if (websiteIds.length === 0) {
-      // No ad space readable — fall back to the network-wide path (403 under our
-      // scopes, but the shape stays honest if the credential is ever widened).
-      const j = await this.apiGet('/coupons/', { limit: 100 });
-      for (const c of (j?.results || [])) {
-        try { offers.push(this.normalize(c)); } catch { /* skip */ }
+      // OWNER 4 Dec (boot log: "admitad: GET /coupons/ failed (HTTP 403)"): the network-wide endpoint needs the
+      // `coupons` scope our credential does not have, so calling it every 5 minutes was pure noise. Ask at most once
+      // per 6 hours, say exactly what to set, and never let it look like the network is broken.
+      if (Date.now() < admitadNetworkCouponsBlockedUntil) {
+        warnings.push('admitad: network-wide /coupons/ needs the "coupons" scope (skipped; set ADMITAD_WEBSITE_ID for website-scoped coupons)');
+        return { offers, count: offers.length, warnings };
+      }
+      try {
+        const j = await this.apiGet('/coupons/', { limit: 100 });
+        for (const c of (j?.results || [])) {
+          try { offers.push(this.normalize(c)); } catch { /* skip */ }
+        }
+      } catch (e: any) {
+        if (/HTTP 403|HTTP 401/.test(String(e?.message || ''))) {
+          admitadNetworkCouponsBlockedUntil = Date.now() + ADMITAD_SCOPE_BLOCK_MS;
+          warnings.push('admitad: network-wide /coupons/ is 403 — the token lacks the "coupons" scope. Set ADMITAD_WEBSITE_ID (Admitad → Settings → ad spaces) and the website-scoped coupons flow instead. Retrying in 6h.');
+          log.warn('Affiliate', 'Admitad coupons need a wider scope — website-scoped path required', { hint: 'set ADMITAD_WEBSITE_ID' });
+        } else {
+          warnings.push(`admitad: ${String(e?.message || e).slice(0, 120)}`);
+        }
       }
       return { offers, count: offers.length, warnings };
     }

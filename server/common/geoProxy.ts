@@ -168,16 +168,26 @@ async function nominatimFallbackForPhoton(path: string): Promise<any | null> {
   };
 }
 
+/**
+ * PHOTON CIRCUIT (owner 4 Dec, boot log: "Photon unreachable: fetch failed; using Nominatim fallback" twice in a row).
+ * Every call waited its full timeout before falling back, so one dead Photon added seconds to every geo request. Now a
+ * failure trips a short circuit: later calls go straight to Nominatim, and the free mirror is retried after 5 minutes.
+ */
+let photonDownUntil = 0;
+const PHOTON_DOWN_MS = 5 * 60_000;
+const PHOTON_TIMEOUT_MS = 2_500;
+
 async function throttledPhoton(path: string): Promise<any | null> {
   const hit = cache.get(`photon:${path}`);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  if (Date.now() < photonDownUntil) return nominatimFallbackForPhoton(path);
   const wait = lastPhotonAt + PHOTON_MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastPhotonAt = Date.now();
   try {
     const r = await fetch(`${PHOTON}${path}`, {
       headers: { 'User-Agent': UA, Accept: 'application/json' },
-      signal: AbortSignal.timeout(6_000),
+      signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS),
     });
     if (r.ok) {
       const value = await r.json();
@@ -185,9 +195,11 @@ async function throttledPhoton(path: string): Promise<any | null> {
       cache.set(`photon:${path}`, { at: Date.now(), value });
       return value;
     }
+    if (r.status >= 500 || r.status === 429) photonDownUntil = Date.now() + PHOTON_DOWN_MS;
     log.warn('GeoProxy', `Photon HTTP ${r.status} for ${path.slice(0, 60)}; using Nominatim fallback`);
   } catch (e: any) {
-    log.warn('GeoProxy', `Photon unreachable: ${String(e?.message || e).slice(0, 80)}; using Nominatim fallback`);
+    photonDownUntil = Date.now() + PHOTON_DOWN_MS;
+    log.warn('GeoProxy', `Photon unreachable: ${String(e?.message || e).slice(0, 80)}; using Nominatim fallback for 5 min`);
   }
   const fallback = await nominatimFallbackForPhoton(path);
   if (fallback && cache.size < CACHE_MAX) cache.set(`photon:${path}`, { at: Date.now(), value: fallback });

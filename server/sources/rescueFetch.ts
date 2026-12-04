@@ -53,6 +53,13 @@ export interface RescueOpts {
   maxRungs?: number;
   /** run the browser rung (ScraperAPI render=true) first: needed for client-rendered listings */
   render?: boolean;
+  /**
+   * OWNER 4 Dec: run ONLY these rungs, in this order. A worker that already failed its own impersonated session needs
+   * the free reader, not another direct hit that will be blocked the same way.
+   */
+  rungs?: RescueVia[];
+  /** ask the reader for raw HTML instead of markdown, so an existing HTML parser can read it */
+  readerHtml?: boolean;
   /** host used for scoreboard learning; defaults to the URL host */
   host?: string;
   /**
@@ -336,10 +343,17 @@ async function viaScraperApi(url: string, timeoutMs: number, render = false): Pr
   return { status: Number((res as any).status || 0), body: String((res as any).body || '') };
 }
 
-async function viaReader(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
+/**
+ * READER RUNG. r.jina.ai returns MARKDOWN by default, which no HTML parser can read — measured 4 Dec: Amazon's page
+ * came back 207 KB with live ₹ prices, yet the existing parser found 0 items. Asking for HTML instead
+ * (`x-respond-with: html`) returns the real 1.27 MB document and the SAME parser yields 16 priced products, so a
+ * worker that was blocked by an edge gate can keep its parser and its price honesty.
+ */
+async function viaReader(url: string, timeoutMs: number, asHtml = false): Promise<{ status: number; body: string }> {
   const res = await cffiFetch(`https://r.jina.ai/${url}`, {
     impersonate: 'chrome',
     timeoutMs: Math.max(timeoutMs, 30_000),
+    headers: asHtml ? { 'x-respond-with': 'html' } : undefined,
   });
   return { status: Number((res as any).status || 0), body: String((res as any).body || '') };
 }
@@ -365,7 +379,7 @@ export async function rescueFetch(url: string, opts: RescueOpts = {}): Promise<R
   const minHtmlBytes = opts.minHtmlBytes ?? 2000;
   const timeoutMs = opts.timeoutMs ?? 25_000;
   const maxRungs = Math.max(1, opts.maxRungs ?? 4);
-  const order = rescueOrderFor(host).slice(0, maxRungs);
+  const order = opts.rungs?.length ? [...opts.rungs] : rescueOrderFor(host).slice(0, maxRungs);
   // A render-only source (a React listing) cannot be served by a plain HTTP rung, so the browser rung goes
   // first instead of being wasted at the end of the ladder.
   if (opts.render) {
@@ -383,7 +397,7 @@ export async function rescueFetch(url: string, opts: RescueOpts = {}): Promise<R
         : via === 'relay' ? await viaRelay(url, timeoutMs)
         : via === 'own' ? await viaOwn(url, timeoutMs)
         : via === 'scraperapi' ? await viaScraperApi(url, timeoutMs, opts.render)
-        : await viaReader(url, timeoutMs);
+        : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));
       const verdict = looksUsable(res.status, res.body, minHtmlBytes, opts.validate);
       if (res.body.length > best.body.length) best = res;
       attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started });

@@ -6,6 +6,8 @@
 import { registerVerticalWorker, looksLikeChallenge, type VerticalWorker } from '../verticalWorker';
 import type { RawSourceItem } from '../../types';
 import { parseAmazonIn, extractAmazonGallery } from '../parsers/amazonIn';
+import { rescueFetch } from '../../sources/rescueFetch';
+import { log } from '../../common/logger';
 import { parseFlipkart } from '../parsers/flipkart';
 import { parseMyntra } from '../parsers/myntra';
 import { parseAjio } from '../parsers/ajio';
@@ -70,6 +72,23 @@ async function enrichAmazonGalleries(items: any[], jar: any): Promise<any[]> {
   return items;
 }
 
+/**
+ * AMAZON THROUGH THE READER (owner 4 Dec). The Imperva/edge gate refuses our impersonated session, but r.jina.ai
+ * returns the real search page (207 KB, priced cards). The reader's markdown keeps titles and ₹ prices, so the same
+ * parser reads it; anything without a price is dropped by the normalizer downstream.
+ */
+async function amazonViaReader(url: string, source: any): Promise<any[]> {
+  try {
+    const r = await rescueFetch(url, { rungs: ['reader'], readerHtml: true, timeoutMs: 25_000, minHtmlBytes: 20_000 });
+    if (!r.body || r.body.length < 20_000) return [];
+    const items = parseAmazonIn(r.body, source, url);
+    if (items.length) log.info('Ecom worker', 'Amazon answered via reader', { bytes: r.body.length, items: items.length });
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 export const ecommerceWorker: VerticalWorker = {
   vertical: 'ecommerce',
   tasks: [
@@ -127,8 +146,13 @@ export const ecommerceWorker: VerticalWorker = {
         }
         if (status === 403) throw new AcquisitionError('ACCESS_CHALLENGE', 'Amazon.in HTTP 403 (edge denied)', 403);
         if (status !== 200) throw new AcquisitionError('SERVER_ERROR', `Amazon.in HTTP ${status}`, status);
-        const items = parseAmazonIn(body, ctx.source, url);
+        let items = parseAmazonIn(body, ctx.source, url);
         if (items.length) return enrichAmazonGalleries(items, jar);
+        // OWNER 4 Dec (boot log: "Amazon SRP did not load for any query (edge gate)"): the impersonated session is
+        // gated, but the free reader serves the SAME results page — measured 207 KB with live ₹ prices. So before
+        // declaring a challenge, ask the reader once and parse what it returns.
+        const rescued = await amazonViaReader(url, ctx.source);
+        if (rescued.length) return rescued;
         if (body.includes('bm-verify') || looksLikeChallenge(body)) {
           throw new AcquisitionError('ACCESS_CHALLENGE', 'Amazon.in presented a bm-verify challenge that did not clear');
         }
