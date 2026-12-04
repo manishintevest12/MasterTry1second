@@ -10,6 +10,8 @@ import { bharatTaxiSlug, parseBharatTaxiCabs } from '../parsers/bharatTaxi';;
 import { parseQuickRideCabs } from '../parsers/quickRideCabs';
 import { indriveCityLookup, indrivePrices, buildIndriveOffers } from '../parsers/indriveIntercity';
 import { cffiFetch } from '../../common/curlCffiFetch';
+import { cacheGet, cachePut } from '../../common/cache';
+import { log } from '../../common/logger';
 import { newRawItem } from '../../sources/contract';
 import type { RawSourceItem, SourceConfig } from '../../types';
 import { photonGeocode, cityFromRouteText, geocodePlace, cityForPlace, type GeoPoint } from '../parsers/osmTravel';
@@ -578,13 +580,26 @@ const OLA_RC_BASE = 'https://webapps.olacabs.com';
 const OLA_RC_KEY = 'a3abb50bpd6p4bcdb519df4f0a140f53jfkhqfad'; // public web client token from window.owConfig
 let _olaCityCache: { at: number; cities: { id: number; name: string; display_name?: string; country_code?: string; timezone?: string }[] } | null = null;
 
+const OLA_CITY_KEY = 'ola:bpd:cities';
 async function olaCityList(): Promise<{ id: number; name: string; display_name?: string; country_code?: string; timezone?: string }[]> {
   if (_olaCityCache && Date.now() - _olaCityCache.at < 24 * 3600 * 1000) return _olaCityCache.cities;
+  // OWNER 4 Dec: production kept opening Ola's circuit because every Passenger instance had to fetch Ola's city list
+  // itself, and this host is what Ola sometimes refuses. One successful fetch now serves every instance through the
+  // shared cache, and if the fetch fails we keep answering from the last good copy instead of dropping Ola entirely.
+  const shared = await cacheGet<any[]>(OLA_CITY_KEY).catch(() => ({ value: null } as any));
+  const sharedCities = Array.isArray(shared?.value) ? shared.value : null;
   const r = await cffiFetch(`${OLA_RC_BASE}/fleet/bpdproxy/bpd/rest/v1/city?country_code=IN`, { impersonate: 'chrome', timeoutMs: 20_000, headers: { Accept: 'application/json', 'X-Client-Key': OLA_RC_KEY, 'X-TraceId': `t1s-${Date.now()}`, Referer: `${OLA_RC_BASE}/merchandising/rate-card?api_ver=v1`, Origin: OLA_RC_BASE } });
-  if (r.status !== 200) throw new AcquisitionError('SERVER_ERROR', `Ola BPD city list HTTP ${r.status}`, r.status);
+  if (r.status !== 200) {
+    if (sharedCities?.length) { _olaCityCache = { at: Date.now(), cities: sharedCities }; return sharedCities; }
+    throw new AcquisitionError('SERVER_ERROR', `Ola BPD city list HTTP ${r.status}`, r.status);
+  }
   const j = JSON.parse(r.body || '[]');
-  if (!Array.isArray(j) || !j.length) throw new AcquisitionError('EMPTY_RESPONSE', 'Ola BPD city list empty');
+  if (!Array.isArray(j) || !j.length) {
+    if (sharedCities?.length) { _olaCityCache = { at: Date.now(), cities: sharedCities }; return sharedCities; }
+    throw new AcquisitionError('EMPTY_RESPONSE', 'Ola BPD city list empty');
+  }
   _olaCityCache = { at: Date.now(), cities: j };
+  cachePut(OLA_CITY_KEY, j, 24 * 3600, 7 * 24 * 3600);
   return j;
 }
 
@@ -654,6 +669,24 @@ const OSRM_TTL_MS = 6 * 3600 * 1000;
 async function olaRateCards(cityId: number, timezone: string | undefined): Promise<OlaRateCard[]> {
   const hit = _olaRcCache.get(cityId);
   if (hit && Date.now() - hit.at < OLA_RC_TTL_MS) return hit.cards;
+  // Same rule as the city list: the published rate card is Ola's own price table, so one instance's successful read
+  // is good for every instance, and a refused fetch falls back to the last good table instead of no Ola fares at all.
+  const rcKey = `ola:ratecard:${cityId}`;
+  const sharedRc = await cacheGet<OlaRateCard[]>(rcKey).catch(() => ({ value: null } as any));
+  const sharedCards = Array.isArray(sharedRc?.value) ? sharedRc.value : null;
+  try {
+    return await olaRateCardsLive(cityId, timezone, rcKey);
+  } catch (e) {
+    if (sharedCards?.length) {
+      _olaRcCache.set(cityId, { at: Date.now(), cards: sharedCards });
+      log.warn('Cab worker', `Ola rate card for city ${cityId} served from the shared cache after: ${String((e as any)?.message || e).slice(0, 90)}`);
+      return sharedCards;
+    }
+    throw e;
+  }
+}
+
+async function olaRateCardsLive(cityId: number, timezone: string | undefined, rcKey: string): Promise<OlaRateCard[]> {
   const p: any = await cffiFetch(`${OLA_RC_BASE}/merchandising/rate-card?api_ver=v1`, { impersonate: 'chrome', timeoutMs: 20_000, returnCookies: true, headers: { Accept: 'text/html', 'Accept-Language': 'en-IN,en;q=0.9' } });
   const jar = Object.entries(p.cookies || {}).map(([k, v]: any) => `${k}=${encodeURIComponent(v)}`).join('; ');
   const xsrf = (p.cookies || {})['XSRF-TOKEN'] || '';
@@ -668,7 +701,10 @@ async function olaRateCards(cityId: number, timezone: string | undefined): Promi
     (!c.valid_to || isDate(c.valid_to) > now) && (!c.valid_from || isDate(c.valid_from) <= now) &&
     (c.threshold_type == null || c.threshold_type === 'distance_based') &&
     (Number(c.base_fare) || 0) >= 0 && (Number(c.rate_per_km) || Number(c.rate_per_unit_distance) || 0) > 0);
-  if (cards.length) _olaRcCache.set(cityId, { at: Date.now(), cards });
+  if (cards.length) {
+    _olaRcCache.set(cityId, { at: Date.now(), cards });
+    cachePut(rcKey, cards, Math.round(OLA_RC_TTL_MS / 1000), 7 * 24 * 3600);
+  }
   return cards;
 }
 

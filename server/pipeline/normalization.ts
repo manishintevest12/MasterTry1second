@@ -117,7 +117,11 @@ export function offerDedupKey(o: NormalizedOffer): string {
   if (['hotels', 'flights', 'bus', 'cab', 'movies'].includes(String(o.vertical))) {
     const svc = String(o.attributes?.['flight_number'] ?? o.attributes?.['flight number'] ?? o.attributes?.['departure'] ?? o.attributes?.['departure_time'] ?? o.attributes?.['departure time'] ?? '');
     const price = String(o.prices?.effectivePrice ?? '');
-    return `${o.vertical}|${identity}|${o.seller.toLowerCase()}|${o.travel?.date || ''}|${o.travel?.route || ''}|${svc}|${o.vertical === 'hotels' ? '' : price}`;
+    // OWNER 4 Dec (app showed the same cab twice: 7 Ola classes came back as 14 rows): a cab fare does not depend on
+    // the day it was recorded, so a stored row replayed for a different date must still be the SAME offer. The date
+    // stays in the key for the date-answering verticals (flights, hotels, bus) where it genuinely separates fares.
+    const dated = String(o.vertical) !== 'cab';
+    return `${o.vertical}|${identity}|${o.seller.toLowerCase()}|${dated ? (o.travel?.date || '') : ''}|${o.travel?.route || ''}|${svc}|${o.vertical === 'hotels' ? '' : price}`;
   }
   // data_note carries the observation DATE — two fetches of the same published-rate table
   // would otherwise differ in the key and survive as duplicate rows (owner bug 21 Oct).

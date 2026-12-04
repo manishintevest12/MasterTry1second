@@ -1942,6 +1942,30 @@ async function finalizeLive(
     }
   }
 
+  // 8.95 ONE CARD PER OFFER (owner 4 Dec: the app showed every cab twice - 7 Ola classes arrived as 14 rows).
+  // By this point a listing can enter from the live sweep, the stored catalogue and the seller-presence restore, and
+  // those copies differ in provenance (fetch time, travel date on a cab row) but not in what they offer. Identity is
+  // seller + title + price, so a genuine second fare (a different class or price) is never merged away.
+  {
+    const seenOffer = new Set<string>();
+    const uniqueRows = (combined as any[]).filter((o) => {
+      const key = [
+        String(o?.seller || o?.vendor || '').toLowerCase().trim(),
+        String(o?.title || '').toLowerCase().replace(/\s+/g, ' ').trim(),
+        String(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? o?.prices?.listPrice ?? ''),
+      ].join('|');
+      if (seenOffer.has(key)) return false;
+      seenOffer.add(key);
+      return true;
+    });
+    if (uniqueRows.length !== (combined as any[]).length) {
+      log.info('Search', 'merged duplicate cards for the same offer', {
+        vertical, before: (combined as any[]).length, after: uniqueRows.length,
+      });
+      combined = uniqueRows;
+    }
+  }
+
   // 9. AFFILIATE DEEP LINKS (Section 15)
   combined = await attachAffiliateDeepLinks(combined);
 
