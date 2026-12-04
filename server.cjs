@@ -77485,11 +77485,83 @@ async function boot(start, label = "Try1Second") {
 init_selfPing();
 init_cachedSections();
 init_showcase();
+var MIME = {
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".gif": "image/gif",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".mp4": "video/mp4"
+};
 async function startWorker() {
   const bootAt = Date.now();
+  const dist = import_path12.default.resolve(process.cwd(), "dist");
+  const PORT = Number(process.env.PORT || 3e3);
+  let real = null;
+  let shellHtml = null;
+  try {
+    shellHtml = import_fs12.default.readFileSync(import_path12.default.join(dist, "index.html"));
+  } catch {
+  }
+  const frontDoor = (req, res) => {
+    if (real) return real(req, res);
+    const url = String(req.url || "/");
+    const clean5 = url.split("?")[0];
+    res.setHeader("Cache-Control", "no-store");
+    if (clean5.startsWith("/api/health")) {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end('{"status":"online"}');
+    }
+    if (clean5 === "/api" || clean5.startsWith("/api/")) {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end(JSON.stringify({
+        ok: true,
+        starting: true,
+        pendingRefresh: true,
+        degraded: true,
+        honestNotice: "The engine is starting up. Results appear here automatically in a few seconds.",
+        results: [],
+        resultsCount: 0,
+        sourcesAttempted: [],
+        sourcesSucceeded: [],
+        sourcesFailed: [],
+        servedFrom: "boot"
+      }));
+    }
+    if (/\.[a-z0-9]{2,5}$/i.test(clean5)) {
+      const file = import_path12.default.join(dist, clean5.replace(/^\/+/, ""));
+      if (file.startsWith(dist) && import_fs12.default.existsSync(file) && import_fs12.default.statSync(file).isFile()) {
+        res.writeHead(200, { "Content-Type": MIME[import_path12.default.extname(file).toLowerCase()] || "application/octet-stream" });
+        return import_fs12.default.createReadStream(file).pipe(res);
+      }
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      return res.end("asset not found");
+    }
+    if (shellHtml) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(shellHtml);
+    }
+    res.writeHead(503, { "Retry-After": "3", "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("Try1Second is starting. Please retry in a few seconds.");
+  };
+  listenWithKeepAlive(frontDoor, PORT);
+  console.log(`[try1second] boot: listening after ${Date.now() - bootAt} ms`);
+  startSelfPing(PORT);
   const app = await createApp();
   console.log(`[try1second] boot: app ready in ${Date.now() - bootAt} ms`);
-  const dist = import_path12.default.resolve(process.cwd(), "dist");
   if (import_fs12.default.existsSync(dist)) {
     app.use(import_express6.default.static(dist, {
       // index.html must never be cached (it names the current hashed bundle);
@@ -77507,10 +77579,8 @@ async function startWorker() {
       res.sendFile(import_path12.default.join(dist, "index.html"));
     });
   }
-  const PORT = Number(process.env.PORT || 3e3);
-  listenWithKeepAlive(app, PORT);
-  console.log(`[try1second] boot: listening after ${Date.now() - bootAt} ms`);
-  startSelfPing(PORT);
+  real = app;
+  console.log(`[try1second] boot: handing over to the app after ${Date.now() - bootAt} ms`);
   void cachedSection("home:showcase", () => buildShowcase()).catch(() => {
   });
 }
