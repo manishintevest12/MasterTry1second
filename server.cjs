@@ -27924,10 +27924,23 @@ var init_uberGoProducts = __esm({
 });
 
 // server/workers/verticals/cab.ts
+var cab_exports = {};
+__export(cab_exports, {
+  cabWorker: () => cabWorker,
+  olaCardFare: () => olaCardFare,
+  olaPickCards: () => olaPickCards,
+  parseUberSessionCookie: () => parseUberSessionCookie,
+  uberCsrfToken: () => uberCsrfToken
+});
 async function rapidoLiveFaresSafe(ctx, rt, city) {
   try {
     const [pa, pb] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
-    if (!pa?.lat || !pb?.lat || pa?.lon == null || pb?.lon == null) return [];
+    if (!pa?.lat || !pb?.lat || pa?.lon == null || pb?.lon == null) {
+      throw new AcquisitionError(
+        "MISSING_REQUIRED_FIELD",
+        `Rapido needs both ends geocoded: ${rt.from}=${pa ? "ok" : "no match"}, ${rt.to}=${pb ? "ok" : "no match"}${city ? ` (city ${city})` : ""}`
+      );
+    }
     const outcome = await rapidoGuestFares(
       { lat: pa.lat, lng: pa.lon, label: rt.from },
       { lat: pb.lat, lng: pb.lon, label: rt.to }
@@ -27936,7 +27949,7 @@ async function rapidoLiveFaresSafe(ctx, rt, city) {
       throw new AcquisitionError("EMPTY_RESPONSE", `Rapido city fare unavailable (${outcome.status}): ${String(outcome.detail || "no quotes")}`);
     }
     const catalog = await rapidoServiceCatalog(pa.lat, pa.lon);
-    return buildRapidoFareRows({
+    const built = buildRapidoFareRows({
       source: ctx.source,
       from: rt.from,
       to: rt.to,
@@ -27944,9 +27957,16 @@ async function rapidoLiveFaresSafe(ctx, rt, city) {
       quotes: outcome.quotes,
       catalog
     });
+    if (!built.length) {
+      throw new AcquisitionError(
+        "EMPTY_RESPONSE",
+        `Rapido quoted ${outcome.quotes.length} service(s) but the catalog named ${catalog.size}; no vehicle class matched`
+      );
+    }
+    return built;
   } catch (e2) {
     if (e2 instanceof AcquisitionError) throw e2;
-    return [];
+    throw new AcquisitionError("PARSER_FAILURE", `Rapido live fares failed: ${String(e2?.message || e2).slice(0, 160)}`);
   }
 }
 function routeFromQuery2(raw) {
@@ -62572,6 +62592,54 @@ var init_routes = __esm({
         entries: clientDiag.filter((e2) => e2.at >= cutoff).slice(-200),
         badRequests: listBadRequests()
       });
+    });
+    apiRouter.get("/admin/cab-diag", authMiddleware, requireAdmin, async (req, res) => {
+      try {
+        const from = String(req.query.from || "Indore").slice(0, 80);
+        const to = String(req.query.to || "Bhopal").slice(0, 80);
+        const city = String(req.query.city || from).slice(0, 80);
+        const only = String(req.query.source || "").slice(0, 60);
+        const budgetMs = Math.min(3e4, Math.max(2e3, Number(req.query.budgetMs) || 12e3));
+        const { cabWorker: cabWorker2 } = await Promise.resolve().then(() => (init_cab(), cab_exports));
+        const tasks = (cabWorker2.tasks || []).filter((t) => !only || t.sourceId === only);
+        const out = [];
+        for (const t of tasks) {
+          const started4 = Date.now();
+          const ctx = {
+            source: { id: t.sourceId, name: t.name, vertical: "cab", priority: t.priority, maxPerMinute: t.maxPerMinute },
+            query: { rawQuery: `${from} to ${to} cab`, vertical: "cab", location: { city } }
+          };
+          try {
+            const rows = await Promise.race([
+              Promise.resolve(t.run(ctx)),
+              new Promise((_r, rej) => setTimeout(() => rej(Object.assign(new Error(`deadline ${budgetMs}ms`), { code: "DEADLINE_CUT" })), budgetMs))
+            ]);
+            const list = Array.isArray(rows) ? rows : [];
+            const priced = list.filter((r) => Number(r?.price) > 0);
+            out.push({
+              source: t.sourceId,
+              ms: Date.now() - started4,
+              rows: list.length,
+              pricedRows: priced.length,
+              cheapest: priced.length ? Math.min(...priced.map((r) => Number(r.price))) : null,
+              sample: priced[0] ? { brand: priced[0].brand, price: priced[0].price, title: String(priced[0].title || "").slice(0, 80) } : list[0] ? { brand: list[0].brand, title: String(list[0].title || "").slice(0, 80), note: "row has no price" } : null
+            });
+          } catch (e2) {
+            out.push({
+              source: t.sourceId,
+              ms: Date.now() - started4,
+              rows: 0,
+              pricedRows: 0,
+              cheapest: null,
+              error: { code: String(e2?.code || e2?.name || "ERROR"), message: String(e2?.message || e2).slice(0, 220) }
+            });
+          }
+        }
+        const totalPriced = out.reduce((n, r) => n + (r.pricedRows || 0), 0);
+        res.json({ success: true, route: `${from} to ${to}`, city, budgetMs, totalPriced, sources: out });
+      } catch (e2) {
+        res.status(500).json({ success: false, error: String(e2?.message || e2).slice(0, 200) });
+      }
     });
     startedAtIso = (/* @__PURE__ */ new Date()).toISOString();
     apiRouter.get("/health", authMiddleware, async (req, res) => {
