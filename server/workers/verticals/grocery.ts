@@ -249,7 +249,7 @@ export const groceryWorker: VerticalWorker = {
       sourceId: 'w_grocery_zepto',
       name: 'Grocery worker: Zepto SSR rails (zepto.com, AWS WAF PoW-solved)',
       priority: 14,
-      timeoutMs: 90_000,
+      timeoutMs: 40_000,
       run: async (ctx: any) => {
         const term = q(ctx);
         if (!term) return [];
@@ -388,7 +388,7 @@ export const groceryWorker: VerticalWorker = {
       sourceId: 'w_grocery_bigbasket',
       name: 'Grocery worker: BigBasket listing API',
       priority: 13,
-      timeoutMs: 60_000,
+      timeoutMs: 40_000,
       run: async (ctx: any) => {
         const term = q(ctx);
         if (!term) return [];
@@ -462,7 +462,7 @@ export const groceryWorker: VerticalWorker = {
       sourceId: 'w_grocery_instamart',
       name: 'Grocery worker: Swiggy Instamart storefront APIs',
       priority: 12,
-      timeoutMs: 55_000,
+      timeoutMs: 40_000,
       run: async (ctx: any) => {
         const term = q(ctx);
         if (!term) return [];

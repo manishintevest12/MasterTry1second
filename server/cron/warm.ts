@@ -346,6 +346,39 @@ async function releaseWarmLease(): Promise<void> {
 }
 
 /** True when this pass may run: resource governor says yes AND nobody else is warming. */
+/**
+ * When the last warm pass finished, from the durable store (the process itself may have just started).
+ * Stored as a one-row marker so a restart loop can see it; returns 0 when unknown.
+ */
+async function lastWarmStamp(): Promise<number> {
+  try {
+    const store = getStore();
+    if (store.kind !== 'mysql') return 0;
+    await store.execute(
+      'CREATE TABLE IF NOT EXISTS warm_heartbeat (id TINYINT PRIMARY KEY, warmed_at BIGINT NOT NULL)',
+    );
+    const rows: any[] = await store.query('SELECT warmed_at FROM warm_heartbeat WHERE id = 1');
+    const first = Array.isArray(rows) ? rows[0] : (rows as any)?.[0];
+    return Number(first?.warmed_at || 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** Record that a warm pass just ran (best-effort, never blocks a search). */
+export async function markWarmDone(): Promise<void> {
+  try {
+    const store = getStore();
+    if (store.kind !== 'mysql') return;
+    await store.execute(
+      'INSERT INTO warm_heartbeat (id, warmed_at) VALUES (1, ?) ON DUPLICATE KEY UPDATE warmed_at = VALUES(warmed_at)',
+      [Date.now()],
+    );
+  } catch {
+    /* the skip is an optimisation, never a requirement */
+  }
+}
+
 async function mayWarm(tag: string): Promise<boolean> {
   if (!backgroundAllowed()) {
     log.info(tag, 'Warm pass skipped (resource governor: box under pressure or background disabled)', resourceSnapshot() as any);
@@ -405,6 +438,7 @@ async function warmRows(rows: Array<Record<string, any>>, tag: string): Promise<
     // shared-hosting process serving users while the warmer works through its list.
     await new Promise((r) => setImmediate(r));
   }
+  await markWarmDone(); // durable stamp: a restarted process must not re-run the same 47 queries
   log.info(tag, `Warmer finished: ${ok}/${rows.length} queries warmed${skipped ? ` (${skipped} skipped: nothing found twice in a row)` : ''}`);
   // Hand the lease back so the next interval (or another worker) can warm.
   await releaseWarmLease();
@@ -418,6 +452,19 @@ async function warmRows(rows: Array<Record<string, any>>, tag: string): Promise<
 export async function bootWarm(): Promise<void> {
   try {
     if (!(await mayWarm('BootWarm'))) return;
+    // OWNER 4 Dec: the host's lsnode wrapper exits this process after 5 idle minutes ("lsnode: no request in 300
+    // seconds, exit."), so a quiet evening produces a boot every few minutes. Each boot used to re-warm all 47
+    // queries, which is what turned the next visitor's first search into a 9-second wait. The catalogue survives
+    // the process, so a boot that happens within T1S_WARM_SKIP_MS (default 10 min) of the last warm pass has
+    // nothing to redo: skip the sweep, keep the cheap hygiene passes, and let the refresh worker keep it warm.
+    const lastWarm = await lastWarmStamp();
+    const skipMs = Number(process.env.T1S_WARM_SKIP_MS) || 10 * 60_000;
+    if (lastWarm && Date.now() - lastWarm < skipMs) {
+      log.info('Cron', `Boot-warm skipped: catalogue warmed ${Math.round((Date.now() - lastWarm) / 1000)}s ago (process restarted, cache still valid)`);
+      await purgeStaleBankingOffers();
+      await purgePhotolessHotelOffers();
+      return;
+    }
     // Hygiene (21 Oct): drop stale-shape banking rows from the pre-worker account impl.
     await purgeStaleBankingOffers();
     // Hygiene (22 Oct): drop photo-less stale hotel rows (pre-gallery batches wrote

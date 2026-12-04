@@ -23,7 +23,7 @@
 import http from 'node:http';
 import https from 'node:https';
 
-const DEFAULT_INTERVAL_MS = 120_000;
+const DEFAULT_INTERVAL_MS = 60_000;
 /** Never fire faster than this, whatever the env says: a 1 s ping is a self-DoS. */
 const MIN_INTERVAL_MS = 15_000;
 const DEFAULT_PUBLIC_URL = 'https://www.try1second.com';
@@ -80,6 +80,7 @@ export function startSelfPing(
   let via: 'public' | 'loopback' | 'none' = 'none';
   let stopped = false;
   let lastWarnAt = 0;
+  let lastInfoAt = 0;
 
   const warn = (msg: string) => {
     const now = Date.now();
@@ -91,25 +92,37 @@ export function startSelfPing(
 
   const ping = async (): Promise<void> => {
     if (stopped) return;
-    // Public origin first: only a request through lsnode/LiteSpeed resets the idle timer
-    // that shuts this process down. Loopback is the fallback when egress is blocked.
+    // OWNER 4 Dec (boot log still printed "lsnode: no request in 300 seconds, exit." with the keep-alive armed):
+    // a fixed URL can be answered by the CDN/edge from cache, so the request never reaches lsnode and its idle
+    // timer keeps running. Every ping now carries a unique cache-buster, and BOTH rungs are tried each cycle:
+    // the public one resets lsnode, the loopback one proves this process is the one being kept alive.
+    const stamp = `${path}${path.includes('?') ? '&' : '?'}ping=${Date.now()}`;
+    let publicOk = false;
     if (publicBase) {
-      const r = await get(`${publicBase}${path}`);
+      const r = await get(`${publicBase}${stamp}`);
       if (r.ok) {
         pings += 1; lastMs = r.ms; via = 'public';
-        return;
+        publicOk = true;
       }
     }
     if (loopback) {
-      const r = await get(loopback);
-      if (r.ok) {
+      const localUrl = `${loopback}${loopback.includes('?') ? '&' : '?'}ping=${Date.now()}`;
+      const r = await get(localUrl);
+      if (!publicOk && r.ok) {
         pings += 1; lastMs = r.ms; via = 'loopback';
         warn(`public ping failed, keeping the process alive over loopback (${r.ms} ms)`);
-        return;
       }
     }
-    failures += 1;
-    warn('keep-alive failed on both the public origin and loopback');
+    if (!publicOk && via !== 'loopback') {
+      failures += 1;
+      warn('keep-alive failed on both the public origin and loopback');
+    }
+    // Proof of life in the host log, once every 10 minutes: the exact target and outcome.
+    const now = Date.now();
+    if (now - lastInfoAt > 10 * 60_000) {
+      lastInfoAt = now;
+      console.log(`[SelfPing] ${via} ok=${pings} fail=${failures} last=${lastMs ?? '-'}ms target=${publicBase}${path}`);
+    }
   };
 
   // Head start is a quarter of the interval, never the interval itself, so the two timers

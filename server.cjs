@@ -29657,7 +29657,7 @@ var init_grocery = __esm({
           sourceId: "w_grocery_zepto",
           name: "Grocery worker: Zepto SSR rails (zepto.com, AWS WAF PoW-solved)",
           priority: 14,
-          timeoutMs: 9e4,
+          timeoutMs: 4e4,
           run: async (ctx) => {
             const term = q2(ctx);
             if (!term) return [];
@@ -29783,7 +29783,7 @@ var init_grocery = __esm({
           sourceId: "w_grocery_bigbasket",
           name: "Grocery worker: BigBasket listing API",
           priority: 13,
-          timeoutMs: 6e4,
+          timeoutMs: 4e4,
           run: async (ctx) => {
             const term = q2(ctx);
             if (!term) return [];
@@ -29847,7 +29847,7 @@ var init_grocery = __esm({
           sourceId: "w_grocery_instamart",
           name: "Grocery worker: Swiggy Instamart storefront APIs",
           priority: 12,
-          timeoutMs: 55e3,
+          timeoutMs: 4e4,
           run: async (ctx) => {
             const term = q2(ctx);
             if (!term) return [];
@@ -49108,6 +49108,7 @@ function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process
   let via = "none";
   let stopped = false;
   let lastWarnAt = 0;
+  let lastInfoAt = 0;
   const warn = (msg) => {
     const now = Date.now();
     if (now - lastWarnAt > 10 * 6e4) {
@@ -49117,27 +49118,36 @@ function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process
   };
   const ping = async () => {
     if (stopped) return;
+    const stamp = `${path22}${path22.includes("?") ? "&" : "?"}ping=${Date.now()}`;
+    let publicOk = false;
     if (publicBase) {
-      const r = await get(`${publicBase}${path22}`);
+      const r = await get(`${publicBase}${stamp}`);
       if (r.ok) {
         pings += 1;
         lastMs = r.ms;
         via = "public";
-        return;
+        publicOk = true;
       }
     }
     if (loopback) {
-      const r = await get(loopback);
-      if (r.ok) {
+      const localUrl = `${loopback}${loopback.includes("?") ? "&" : "?"}ping=${Date.now()}`;
+      const r = await get(localUrl);
+      if (!publicOk && r.ok) {
         pings += 1;
         lastMs = r.ms;
         via = "loopback";
         warn(`public ping failed, keeping the process alive over loopback (${r.ms} ms)`);
-        return;
       }
     }
-    failures += 1;
-    warn("keep-alive failed on both the public origin and loopback");
+    if (!publicOk && via !== "loopback") {
+      failures += 1;
+      warn("keep-alive failed on both the public origin and loopback");
+    }
+    const now = Date.now();
+    if (now - lastInfoAt > 10 * 6e4) {
+      lastInfoAt = now;
+      console.log(`[SelfPing] ${via} ok=${pings} fail=${failures} last=${lastMs ?? "-"}ms target=${publicBase}${path22}`);
+    }
   };
   const first = setTimeout(() => {
     void ping();
@@ -49173,7 +49183,7 @@ var init_selfPing = __esm({
   "server/common/selfPing.ts"() {
     import_node_http = __toESM(require("node:http"), 1);
     import_node_https = __toESM(require("node:https"), 1);
-    DEFAULT_INTERVAL_MS = 12e4;
+    DEFAULT_INTERVAL_MS = 6e4;
     MIN_INTERVAL_MS2 = 15e3;
     DEFAULT_PUBLIC_URL = "https://www.try1second.com";
     current = null;
@@ -53532,7 +53542,8 @@ __export(warm_exports, {
   catalogueCities: () => catalogueCities,
   hourlyCatalogueSeeds: () => hourlyCatalogueSeeds,
   keepWarmDefaults: () => keepWarmDefaults,
-  keepWarmDestinations: () => keepWarmDestinations
+  keepWarmDestinations: () => keepWarmDestinations,
+  markWarmDone: () => markWarmDone
 });
 async function catalogueCities(max = 10) {
   const out = [];
@@ -53614,6 +53625,31 @@ async function releaseWarmLease() {
   } catch {
   }
 }
+async function lastWarmStamp() {
+  try {
+    const store7 = getStore();
+    if (store7.kind !== "mysql") return 0;
+    await store7.execute(
+      "CREATE TABLE IF NOT EXISTS warm_heartbeat (id TINYINT PRIMARY KEY, warmed_at BIGINT NOT NULL)"
+    );
+    const rows = await store7.query("SELECT warmed_at FROM warm_heartbeat WHERE id = 1");
+    const first = Array.isArray(rows) ? rows[0] : rows?.[0];
+    return Number(first?.warmed_at || 0);
+  } catch {
+    return 0;
+  }
+}
+async function markWarmDone() {
+  try {
+    const store7 = getStore();
+    if (store7.kind !== "mysql") return;
+    await store7.execute(
+      "INSERT INTO warm_heartbeat (id, warmed_at) VALUES (1, ?) ON DUPLICATE KEY UPDATE warmed_at = VALUES(warmed_at)",
+      [Date.now()]
+    );
+  } catch {
+  }
+}
 async function mayWarm(tag) {
   if (!backgroundAllowed()) {
     log.info(tag, "Warm pass skipped (resource governor: box under pressure or background disabled)", resourceSnapshot());
@@ -53661,12 +53697,21 @@ async function warmRows(rows, tag) {
     }
     await new Promise((r2) => setImmediate(r2));
   }
+  await markWarmDone();
   log.info(tag, `Warmer finished: ${ok3}/${rows.length} queries warmed${skipped ? ` (${skipped} skipped: nothing found twice in a row)` : ""}`);
   await releaseWarmLease();
 }
 async function bootWarm() {
   try {
     if (!await mayWarm("BootWarm")) return;
+    const lastWarm = await lastWarmStamp();
+    const skipMs = Number(process.env.T1S_WARM_SKIP_MS) || 10 * 6e4;
+    if (lastWarm && Date.now() - lastWarm < skipMs) {
+      log.info("Cron", `Boot-warm skipped: catalogue warmed ${Math.round((Date.now() - lastWarm) / 1e3)}s ago (process restarted, cache still valid)`);
+      await purgeStaleBankingOffers();
+      await purgePhotolessHotelOffers();
+      return;
+    }
     await purgeStaleBankingOffers();
     await purgePhotolessHotelOffers();
     const store7 = getStore();
