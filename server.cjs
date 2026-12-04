@@ -67967,8 +67967,8 @@ async function ensureHotIndexes(max = 1) {
   return report;
 }
 async function startHotIndexBuilder() {
-  const every = Number(process.env.T1S_INDEX_PASS_MS) || 9e4;
-  const step = async () => {
+  const slowEvery = Math.max(60 * 6e4, Number(process.env.T1S_INDEX_SLOW_MS) || 6 * 36e5);
+  const first = async () => {
     try {
       const report = await ensureHotIndexes(1);
       if (!report.missing.length) {
@@ -67980,14 +67980,14 @@ async function startHotIndexBuilder() {
     }
     return false;
   };
-  const done = await step();
+  const done = await first();
   if (done) return;
+  log.info("Indexes", `Priority index pass done; remaining indexes build one per ${Math.round(slowEvery / 36e5)}h (T1S_INDEX_SLOW_MS)`);
   const timer = setInterval(async () => {
-    const finished = await step();
+    const finished = await first();
     if (finished && timer) clearInterval(timer);
-  }, Math.max(3e4, every));
+  }, slowEvery);
   if (timer.unref) timer.unref();
-  log.info("Indexes", `Hot-path index builder armed (one index every ${Math.round(Math.max(3e4, every) / 1e3)}s, background)`);
 }
 var HOT_INDEXES;
 var init_indexes = __esm({

@@ -150,8 +150,16 @@ export async function ensureHotIndexes(max = 1): Promise<IndexReport> {
  * Called from the background singleton only, after the app is already serving.
  */
 export async function startHotIndexBuilder(): Promise<void> {
-  const every = Number(process.env.T1S_INDEX_PASS_MS) || 90_000;
-  const step = async () => {
+  /**
+   * MEASURED ON PRODUCTION, 4 Dec (this is why the cadence is not a constant): building the second index while the
+   * site served traffic took hotels "Goa" from 1.26 s to 7.85 s and grocery from 0.31 s to 4.20 s, because a CREATE
+   * INDEX on the 2.8 GB offers table is minutes of disk I/O on a shared host. So:
+   *   - the ONE index that pays for itself immediately (the search paint) is built right after boot;
+   *   - every other index waits for a quiet window, T1S_INDEX_SLOW_MS apart (default 6 h), one per pass;
+   *   - /api/admin/live-health always reports what is missing, so an operator can build the rest deliberately.
+   */
+  const slowEvery = Math.max(60 * 60_000, Number(process.env.T1S_INDEX_SLOW_MS) || 6 * 3600_000);
+  const first = async (): Promise<boolean> => {
     try {
       const report = await ensureHotIndexes(1);
       if (!report.missing.length) {
@@ -163,12 +171,12 @@ export async function startHotIndexBuilder(): Promise<void> {
     }
     return false;
   };
-  const done = await step();
+  const done = await first();
   if (done) return;
+  log.info('Indexes', `Priority index pass done; remaining indexes build one per ${Math.round(slowEvery / 3600_000)}h (T1S_INDEX_SLOW_MS)`);
   const timer = setInterval(async () => {
-    const finished = await step();
+    const finished = await first();
     if (finished && timer) clearInterval(timer);
-  }, Math.max(30_000, every));
+  }, slowEvery);
   if (timer.unref) timer.unref();
-  log.info('Indexes', `Hot-path index builder armed (one index every ${Math.round(Math.max(30_000, every) / 1000)}s, background)`);
 }
