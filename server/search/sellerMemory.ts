@@ -79,7 +79,9 @@ export async function ensureSellerMemorySchema(): Promise<void> {
       fetched_at DATETIME NOT NULL,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_seller_memory (vertical, route_key, date_key, seller),
-      KEY idx_seller_memory_route (vertical, route_key)
+      KEY idx_seller_memory_route (vertical, route_key),
+      -- retention filters on fetched_at (see database/migrations/030_seller_memory.sql)
+      KEY idx_seller_memory_fetched (fetched_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
   schemaReady = true;

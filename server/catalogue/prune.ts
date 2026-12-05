@@ -32,6 +32,7 @@ const RETENTION = {
   autoDealsSeenDays: 7,   // auto deals churn every sync; curated deals are kept forever
   acceptanceDays: 7,      // source acceptance test rows
   aiOutputsDays: 7,       // generated text outputs
+  sellerMemoryDays: 3,    // last-known seller rows; a stale row only costs one re-scrape
   auditDays: 30,          // admin audit trail
   orphanEntityDays: 15,   // canonical entities with no live offer and no recent use
 } as const;
@@ -80,6 +81,12 @@ export async function pruneCatalogue(scale = 1): Promise<number> {
     ['affiliate_offers', 'DELETE FROM affiliate_offers WHERE last_seen_at < ?', [daysAgo(RETENTION.affiliateSeenDays, scale)]],
     ['deals (auto)', 'DELETE FROM deals WHERE source = ? AND last_seen_at < ?', ['auto', daysAgo(RETENTION.autoDealsSeenDays, scale)]],
     ['source_acceptance_tests', 'DELETE FROM source_acceptance_tests WHERE tested_at < ?', [daysAgo(RETENTION.acceptanceDays, scale)]],
+    // OWNER 5 Dec (log: "DB 2223 MB EMERGENCY -> 2226 MB, 23648 rows removed", largest table
+    // seller_memory 1744.3 MB / 32823 rows): the table that blows the host cap was never pruned
+    // and never compacted, so every retention pass shrank the small tables, the DB stayed over
+    // the hard cap, and the emergency branch kept rebuilding offers for nothing. A remembered
+    // seller row older than a few days only costs one re-scrape, so it goes.
+    ['seller_memory', 'DELETE FROM seller_memory WHERE fetched_at < ?', [daysAgo(RETENTION.sellerMemoryDays, scale)]],
     ['ai_outputs', 'DELETE FROM ai_outputs WHERE created_at < ?', [daysAgo(RETENTION.aiOutputsDays, scale)]],
     ['audit_logs', 'DELETE FROM audit_logs WHERE created_at < ?', [daysAgo(RETENTION.auditDays, scale)]],
     ['sessions', 'DELETE FROM sessions WHERE expires_at < ?', [new Date()]],
@@ -161,7 +168,7 @@ export async function compactCatalogue(): Promise<void> {
  */
 const SOFT_CAP_MB = 1200; // start compacting (24 Oct prod: host flipped read-only at ~2335 MB)
 const HARD_CAP_MB = 1800; // emergency: halve retention too
-const COMPACTABLE = ['offers', 'source_evidence', 'price_history', 'source_health', 'affiliate_offers', 'deals'];
+const COMPACTABLE = ['seller_memory', 'offers', 'source_evidence', 'price_history', 'source_health', 'affiliate_offers', 'deals'];
 
 /** Actual on-disk size of the app schema in MB (what the host quota measures). */
 /** The tables actually holding the megabytes, largest first — so "DB 2826 MB" is actionable. */

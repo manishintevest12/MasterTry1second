@@ -35770,7 +35770,9 @@ async function ensureSellerMemorySchema() {
       fetched_at DATETIME NOT NULL,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_seller_memory (vertical, route_key, date_key, seller),
-      KEY idx_seller_memory_route (vertical, route_key)
+      KEY idx_seller_memory_route (vertical, route_key),
+      -- retention filters on fetched_at (see database/migrations/030_seller_memory.sql)
+      KEY idx_seller_memory_fetched (fetched_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
   schemaReady2 = true;
@@ -39392,6 +39394,12 @@ async function pruneCatalogue(scale = 1) {
     ["affiliate_offers", "DELETE FROM affiliate_offers WHERE last_seen_at < ?", [daysAgo(RETENTION.affiliateSeenDays, scale)]],
     ["deals (auto)", "DELETE FROM deals WHERE source = ? AND last_seen_at < ?", ["auto", daysAgo(RETENTION.autoDealsSeenDays, scale)]],
     ["source_acceptance_tests", "DELETE FROM source_acceptance_tests WHERE tested_at < ?", [daysAgo(RETENTION.acceptanceDays, scale)]],
+    // OWNER 5 Dec (log: "DB 2223 MB EMERGENCY -> 2226 MB, 23648 rows removed", largest table
+    // seller_memory 1744.3 MB / 32823 rows): the table that blows the host cap was never pruned
+    // and never compacted, so every retention pass shrank the small tables, the DB stayed over
+    // the hard cap, and the emergency branch kept rebuilding offers for nothing. A remembered
+    // seller row older than a few days only costs one re-scrape, so it goes.
+    ["seller_memory", "DELETE FROM seller_memory WHERE fetched_at < ?", [daysAgo(RETENTION.sellerMemoryDays, scale)]],
     ["ai_outputs", "DELETE FROM ai_outputs WHERE created_at < ?", [daysAgo(RETENTION.aiOutputsDays, scale)]],
     ["audit_logs", "DELETE FROM audit_logs WHERE created_at < ?", [daysAgo(RETENTION.auditDays, scale)]],
     ["sessions", "DELETE FROM sessions WHERE expires_at < ?", [/* @__PURE__ */ new Date()]],
@@ -39630,6 +39638,8 @@ var init_prune = __esm({
       // source acceptance test rows
       aiOutputsDays: 7,
       // generated text outputs
+      sellerMemoryDays: 3,
+      // last-known seller rows; a stale row only costs one re-scrape
       auditDays: 30,
       // admin audit trail
       orphanEntityDays: 15
@@ -39638,7 +39648,7 @@ var init_prune = __esm({
     daysAgo = (d, scale = 1) => new Date(Date.now() - d * DAY * Math.max(scale, 0.25));
     SOFT_CAP_MB = 1200;
     HARD_CAP_MB = 1800;
-    COMPACTABLE = ["offers", "source_evidence", "price_history", "source_health", "affiliate_offers", "deals"];
+    COMPACTABLE = ["seller_memory", "offers", "source_evidence", "price_history", "source_health", "affiliate_offers", "deals"];
     lastCompactedAt = /* @__PURE__ */ new Map();
     COMPACT_COOLDOWN_MS = Math.max(30 * 6e4, Number(process.env.T1S_COMPACT_COOLDOWN_MS || 6 * 60 * 6e4));
     lastEmergencyShrinkAt = 0;
