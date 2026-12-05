@@ -73,6 +73,10 @@ async function startPrimary() {
         import('./server/home/showcase.js'),
       ]);
       await cachedSection('home:showcase', () => buildShowcase());
+      // Same idea for the homepage movie rail: warm the default city so the first visitor
+      // after a restart does not wait on BookMyShow (production saw 6.7 s, loop lag 0 ms).
+      const { warmNowShowing } = await import('./server/api/routes.js');
+      await warmNowShowing('Indore');
     } catch { /* a warm miss is not an error: the first request builds it */ }
   })();
 }

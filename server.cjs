@@ -49571,6 +49571,9 @@ async function resolveProductFromLink(rawUrl) {
     return { title: null, titleSource: "none", merchant: "", domain: "", pagePrice: null, image: null, fetchStatus: "skipped" };
   }
   const u = safe.url;
+  const memoKey = u.href;
+  const memoHit = linkMemo2.get(memoKey);
+  if (memoHit && Date.now() - memoHit.at < LINK_MEMO_MS) return memoHit.value;
   const domain = u.hostname.replace(/^www\./, "");
   const merchant = merchantFor(u.hostname);
   const slugTitle = titleFromSlug(u);
@@ -49610,11 +49613,19 @@ async function resolveProductFromLink(rawUrl) {
     parsed = { title: null, titleSource: "none", pagePrice: null, image: null };
     if (fetchStatus === "ok") fetchStatus = "blocked";
   }
-  if (parsed.title) return { ...parsed, title: parsed.title, merchant, domain, fetchStatus };
-  if (slugTitle) return { title: slugTitle, titleSource: "url-slug", merchant, domain, pagePrice: null, image: null, fetchStatus };
+  const remember3 = (v) => {
+    if (linkMemo2.size >= LINK_MEMO_MAX2) {
+      const oldest = [...linkMemo2.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 50);
+      for (const [k] of oldest) linkMemo2.delete(k);
+    }
+    linkMemo2.set(memoKey, { at: Date.now(), value: v });
+    return v;
+  };
+  if (parsed.title) return remember3({ ...parsed, title: parsed.title, merchant, domain, fetchStatus });
+  if (slugTitle) return remember3({ title: slugTitle, titleSource: "url-slug", merchant, domain, pagePrice: null, image: null, fetchStatus });
   return { title: null, titleSource: "none", merchant, domain, pagePrice: null, image: null, fetchStatus };
 }
-var cheerio6, MERCHANTS2, JUNK_SLUG, TYPED_FILLER, GENERIC_TITLE_RE, ERROR_TITLE_RE;
+var cheerio6, MERCHANTS2, JUNK_SLUG, TYPED_FILLER, GENERIC_TITLE_RE, ERROR_TITLE_RE, linkMemo2, LINK_MEMO_MS, LINK_MEMO_MAX2;
 var init_productLink = __esm({
   "server/lens/productLink.ts"() {
     cheerio6 = __toESM(require("cheerio"), 1);
@@ -49645,6 +49656,9 @@ var init_productLink = __esm({
     TYPED_FILLER = /^(buy|purchase|price|prices|cost|rate|rates|best|cheapest|lowest|online|new|latest|original|genuine|offer|offers|deal|deals|sale|flipkart|amazon|myntra|ajio|shopsy|india|in)$/i;
     GENERIC_TITLE_RE = /^(products?|shop|store|search|search results|buy online|online store|best sellers?|deals?|all products?|cart|checkout|home)$/i;
     ERROR_TITLE_RE = /(^|\b)(service unavailable|temporarily unavailable|access denied|forbidden|page not found|just a moment|unusual traffic|robot check|are you a human|human verification|error\s*(40[034]|50[023])?|40[034]|50[023]|429)(\b|$)/i;
+    linkMemo2 = /* @__PURE__ */ new Map();
+    LINK_MEMO_MS = 10 * 6e4;
+    LINK_MEMO_MAX2 = 300;
   }
 });
 
@@ -61896,7 +61910,8 @@ __export(routes_exports, {
   isAppApiCall: () => isAppApiCall,
   markAppExits: () => markAppExits,
   offerToComparisonItem: () => offerToComparisonItem,
-  quickAppsPartnerFirst: () => quickAppsPartnerFirst
+  quickAppsPartnerFirst: () => quickAppsPartnerFirst,
+  warmNowShowing: () => warmNowShowing
 });
 function deployedCommit() {
   try {
@@ -61937,6 +61952,77 @@ async function fetchUpcomingMovies(city, cacheKey2) {
     if (!movies.length) throw new Error("BookMyShow returned no upcoming cards");
     return movies;
   }
+}
+async function buildNowShowing(city, cacheKey2) {
+  const fetchJson = async (url) => {
+    const r2 = await cffiFetch(url, { impersonate: "safari", timeoutMs: 15e3, headers: { Accept: "application/json" } });
+    if (r2.status !== 200) throw new Error(`HTTP ${r2.status}`);
+    return JSON.parse(r2.body || "{}");
+  };
+  const region = await resolveBmsRegion(city || void 0, fetchJson);
+  let r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: "safari", timeoutMs: 15e3, headers: bmsDiscoverHeaders(region) });
+  if (r.status !== 200) r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: "chrome", timeoutMs: 15e3, headers: bmsDiscoverHeaders(region) });
+  if (r.status !== 200) {
+    const err = new Error(`BookMyShow now-showing HTTP ${r.status}`);
+    err.httpStatus = r.status;
+    throw err;
+  }
+  const parsed = parseNowShowingCards(JSON.parse(r.body || "{}"), region).slice(0, 12);
+  const now = Date.now();
+  const genres = parsed.map((m) => {
+    const g = genreMemo.get(m.pageUrl);
+    return g && now - g.at < GENRE_TTL_MS ? g.genre : null;
+  });
+  const movies = parsed.map((m, i) => ({
+    title: m.title,
+    genres: genres[i] || [m.certification, m.languages].filter(Boolean).join(" \xB7 ") || null,
+    likes: bmsPosterLikes(m.poster || ""),
+    poster: m.poster,
+    pageUrl: m.pageUrl,
+    eventCode: m.eventCode,
+    // Every exit routes through /api/out (affiliate + interstitial policy).
+    goUrl: createMaskingPointer(m.pageUrl, { offerId: String(m.eventCode || m.title) })
+  }));
+  const missing = parsed.filter((m, i) => genres[i] == null);
+  if (missing.length) fillGenresInBackground(cacheKey2, missing);
+  return { movies, cityName: region.regionName || city };
+}
+function fillGenresInBackground(cacheKey2, missing) {
+  void (async () => {
+    const deadline = Date.now() + 5e3;
+    const genreOf = async (url) => {
+      if (Date.now() > deadline) return null;
+      for (const fp of ["safari", "chrome"]) {
+        try {
+          const p = await cffiFetch(url, { impersonate: fp, timeoutMs: 8e3, headers: { Accept: "text/html" } });
+          if (p.status === 200) {
+            const g = bmsPageGenres(p.body || "");
+            if (g) return g;
+          }
+        } catch {
+        }
+      }
+      return null;
+    };
+    let cursor2 = 0;
+    const worker = async () => {
+      while (cursor2 < missing.length) {
+        const m = missing[cursor2++];
+        const g = await genreOf(m.pageUrl);
+        if (g) genreMemo.set(m.pageUrl, { at: Date.now(), genre: g });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    const cached3 = nowShowingCache.get(cacheKey2);
+    if (cached3) nowShowingCache.set(cacheKey2, { at: 0, movies: cached3.movies });
+  })().catch(() => void 0);
+}
+async function warmNowShowing(city = "Indore") {
+  const cacheKey2 = city.toLowerCase();
+  const hit = nowShowingCache.get(cacheKey2);
+  if (hit && Date.now() - hit.at < NOW_SHOWING_FRESH_MS) return;
+  const { movies } = await buildNowShowing(city, cacheKey2);
+  if (movies.length) nowShowingCache.set(cacheKey2, { at: Date.now(), movies });
 }
 function domainHost(url) {
   try {
@@ -62912,7 +62998,7 @@ async function bootstrapBackend() {
   log.info("Bootstrap", `Sources loaded (db: ${loaded.dbKind}, overlay rows: ${loaded.loaded})`);
   await initCache();
 }
-var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, PLACE_IN_QUERY_VERTICALS, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, tripPlanHits, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
+var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, genreMemo, GENRE_TTL_MS, NOW_SHOWING_FRESH_MS, nowShowingRefreshing, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, PLACE_IN_QUERY_VERTICALS, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, tripPlanHits, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
 var init_routes = __esm({
   "server/api/routes.ts"() {
     import_promises2 = require("node:fs/promises");
@@ -63306,65 +63392,31 @@ var init_routes = __esm({
       }
     });
     nowShowingCache = /* @__PURE__ */ new Map();
+    genreMemo = /* @__PURE__ */ new Map();
+    GENRE_TTL_MS = 24 * 60 * 6e4;
+    NOW_SHOWING_FRESH_MS = 30 * 6e4;
+    nowShowingRefreshing = /* @__PURE__ */ new Set();
     apiRouter.get(["/movies/currently-showing", "/store/currently-showing"], async (req, res) => {
       const city = String(req.query.city || "").slice(0, 60).trim() || "Indore";
       const cacheKey2 = (city || "default").toLowerCase();
       const hit = nowShowingCache.get(cacheKey2);
-      if (hit && Date.now() - hit.at < 30 * 6e4) return res.json({ movies: hit.movies, city });
-      try {
-        const fetchJson = async (url) => {
-          const r2 = await cffiFetch(url, { impersonate: "safari", timeoutMs: 15e3, headers: { Accept: "application/json" } });
-          if (r2.status !== 200) throw new Error(`HTTP ${r2.status}`);
-          return JSON.parse(r2.body || "{}");
-        };
-        const region = await resolveBmsRegion(city || void 0, fetchJson);
-        let r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: "safari", timeoutMs: 15e3, headers: bmsDiscoverHeaders(region) });
-        if (r.status !== 200) r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: "chrome", timeoutMs: 15e3, headers: bmsDiscoverHeaders(region) });
-        if (r.status !== 200) {
-          const last = nowShowingCache.get(cacheKey2) || nowShowingCache.get("indore");
-          if (last?.movies?.length) return res.json({ movies: last.movies, city: region.regionName || city, stale: true });
-          return res.json({ movies: [], city: region.regionName || city, error: `BookMyShow now-showing HTTP ${r.status}` });
+      if (hit && Date.now() - hit.at < NOW_SHOWING_FRESH_MS) return res.json({ movies: hit.movies, city });
+      if (hit?.movies?.length) {
+        if (!nowShowingRefreshing.has(cacheKey2)) {
+          nowShowingRefreshing.add(cacheKey2);
+          void buildNowShowing(city, cacheKey2).then(({ movies, cityName: cityName2 }) => {
+            if (movies.length) nowShowingCache.set(cacheKey2, { at: Date.now(), movies });
+            if (cacheKey2 === "indore") nowShowingCache.set("indore", { at: Date.now(), movies });
+            void cityName2;
+          }).catch(() => void 0).finally(() => nowShowingRefreshing.delete(cacheKey2));
         }
-        const parsed = parseNowShowingCards(JSON.parse(r.body || "{}"), region).slice(0, 12);
-        const genreDeadline = Date.now() + 5e3;
-        const genreOf = async (url) => {
-          if (Date.now() > genreDeadline) return null;
-          for (const fp of ["safari", "chrome"]) {
-            try {
-              const p = await cffiFetch(url, { impersonate: fp, timeoutMs: 8e3, headers: { Accept: "text/html" } });
-              if (p.status === 200) {
-                const g = bmsPageGenres(p.body || "");
-                if (g) return g;
-              }
-            } catch {
-            }
-          }
-          return null;
-        };
-        const genres = new Array(parsed.length).fill(null);
-        let cursor2 = 0;
-        const worker = async () => {
-          while (cursor2 < parsed.length) {
-            const i = cursor2++;
-            genres[i] = await genreOf(parsed[i].pageUrl);
-          }
-        };
-        await Promise.all([worker(), worker(), worker()]);
-        const movies = parsed.map((m, i) => ({
-          title: m.title,
-          // Genres from the movie's own page; when BMS publishes none there, fall back to the
-          // certification + languages the discovery card itself prints (never invented).
-          genres: genres[i] || [m.certification, m.languages].filter(Boolean).join(" \xB7 ") || null,
-          likes: bmsPosterLikes(m.poster || ""),
-          poster: m.poster,
-          pageUrl: m.pageUrl,
-          eventCode: m.eventCode,
-          // Every exit routes through /api/out (affiliate + interstitial policy).
-          goUrl: createMaskingPointer(m.pageUrl, { offerId: String(m.eventCode || m.title) })
-        }));
+        return res.json({ movies: hit.movies, city, stale: true });
+      }
+      try {
+        const { movies, cityName: cityName2 } = await buildNowShowing(city, cacheKey2);
         if (movies.length) nowShowingCache.set(cacheKey2, { at: Date.now(), movies });
         if (cacheKey2 === "indore") nowShowingCache.set("indore", { at: Date.now(), movies });
-        return res.json({ movies, city: region.regionName || city });
+        return res.json({ movies, city: cityName2 });
       } catch (e2) {
         const last = nowShowingCache.get(cacheKey2) || nowShowingCache.get("indore");
         if (last?.movies?.length) return res.json({ movies: last.movies, city, stale: true });
@@ -78089,6 +78141,8 @@ async function startWorker() {
   real = app;
   console.log(`[try1second] boot: handing over to the app after ${Date.now() - bootAt} ms`);
   void cachedSection("home:showcase", () => buildShowcase()).catch(() => {
+  });
+  void Promise.resolve().then(() => (init_routes(), routes_exports)).then((m) => m.warmNowShowing("Indore")).catch(() => {
   });
 }
 boot(startWorker, "try1second").catch((e2) => {

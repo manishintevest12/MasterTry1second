@@ -294,12 +294,26 @@ async function amazonBounceFetch(url: string): Promise<string | null> {
 }
 
 /** Resolve a pasted link to a product. Never throws; reports how much it could honestly learn. */
+/**
+ * OWNER 5 Dec (production SlowRequest: `POST /api/product-page -> 200 in 13287 ms`, loop lag
+ * 0 ms): the handler waits on the merchant's own page, which is honest work, but the same link
+ * was re-fetched every time the visitor went back and reopened it. A readable result is memoised
+ * for 10 minutes, so a repeat view is instant. Failures are never memoised - a blocked page is a
+ * fact about that moment, not about the product.
+ */
+const linkMemo = new Map<string, { at: number; value: LinkProduct }>();
+const LINK_MEMO_MS = 10 * 60_000;
+const LINK_MEMO_MAX = 300;
+
 export async function resolveProductFromLink(rawUrl: string): Promise<LinkProduct> {
   const safe = isSafePublicUrl(rawUrl);
   if (!safe.ok || !safe.url) {
     return { title: null, titleSource: 'none', merchant: '', domain: '', pagePrice: null, image: null, fetchStatus: 'skipped' };
   }
   const u = safe.url;
+  const memoKey = u.href;
+  const memoHit = linkMemo.get(memoKey);
+  if (memoHit && Date.now() - memoHit.at < LINK_MEMO_MS) return memoHit.value;
   const domain = u.hostname.replace(/^www\./, '');
   const merchant = merchantFor(u.hostname);
   const slugTitle = titleFromSlug(u);
@@ -346,7 +360,15 @@ export async function resolveProductFromLink(rawUrl: string): Promise<LinkProduc
   }
 
   // Page title wins; when the site is bot-gated the product words in the URL are still the user's own input.
-  if (parsed.title) return { ...parsed, title: parsed.title, merchant, domain, fetchStatus };
-  if (slugTitle) return { title: slugTitle, titleSource: 'url-slug', merchant, domain, pagePrice: null, image: null, fetchStatus };
+  const remember = (v: LinkProduct): LinkProduct => {
+    if (linkMemo.size >= LINK_MEMO_MAX) {
+      const oldest = [...linkMemo.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 50);
+      for (const [k] of oldest) linkMemo.delete(k);
+    }
+    linkMemo.set(memoKey, { at: Date.now(), value: v });
+    return v;
+  };
+  if (parsed.title) return remember({ ...parsed, title: parsed.title, merchant, domain, fetchStatus });
+  if (slugTitle) return remember({ title: slugTitle, titleSource: 'url-slug', merchant, domain, pagePrice: null, image: null, fetchStatus });
   return { title: null, titleSource: 'none', merchant, domain, pagePrice: null, image: null, fetchStatus };
 }

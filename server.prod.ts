@@ -147,6 +147,12 @@ async function startWorker() {
   void cachedSection('home:showcase', () => buildShowcase()).catch(() => {
     /* a warm miss is not an error: the first request builds it */
   });
+
+  // Same idea for the homepage movie rail (production: GET /api/movies/currently-showing
+  // answered in 6.7 s with loop lag 0 ms, i.e. waiting on BookMyShow, not blocked).
+  void import('./server/api/routes')
+    .then((m) => m.warmNowShowing('Indore'))
+    .catch(() => { /* best effort */ });
 }
 
 // WEB_CONCURRENCY=6 (or 'auto') lets all 6 vCPUs serve requests; unset keeps one worker.

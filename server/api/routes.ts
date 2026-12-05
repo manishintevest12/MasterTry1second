@@ -533,6 +533,95 @@ async function fetchUpcomingMovies(city: string, cacheKey: string): Promise<any[
 // real in-theatre inventory: title, genres, the likes count BMS prints, the poster and a
 // per-movie Book page. Cached 30 minutes like the upcoming tab; honest empty state.
 const nowShowingCache = new Map<string, { at: number; movies: any[] }>();
+/**
+ * OWNER 5 Dec (production SlowRequest: `GET /api/movies/currently-showing -> 200 in 6663 ms`,
+ * `loop lag 0 ms`): the loop was never blocked, the request was WAITING on the genre fan-out -
+ * 12 BookMyShow movie pages at 3-wide with a 5 s budget, run inside the handler. So the first
+ * visitor after every 30-minute expiry paid ~6 s for a line of text. Genres barely change, so
+ * they are memoised per movie page for a day and filled AFTER the response; the request now
+ * only waits for the one discovery call it genuinely cannot avoid. An expired list is still
+ * real inventory, so it is served immediately (stale-while-revalidate) while a rebuild runs.
+ */
+const genreMemo = new Map<string, { at: number; genre: string | null }>();
+const GENRE_TTL_MS = 24 * 60 * 60_000;
+const NOW_SHOWING_FRESH_MS = 30 * 60_000;
+const nowShowingRefreshing = new Set<string>();
+
+/** The BMS discovery + card build for one city. Genres come from the memo only. */
+async function buildNowShowing(city: string, cacheKey: string): Promise<{ movies: any[]; cityName: string }> {
+  const fetchJson = async (url: string) => {
+    const r = await cffiFetch(url, { impersonate: 'safari', timeoutMs: 15_000, headers: { Accept: 'application/json' } });
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+    return JSON.parse(r.body || '{}');
+  };
+  const region = await resolveBmsRegion(city || undefined, fetchJson);
+  let r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: 'safari', timeoutMs: 15_000, headers: bmsDiscoverHeaders(region) });
+  if (r.status !== 200) r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: 'chrome', timeoutMs: 15_000, headers: bmsDiscoverHeaders(region) });
+  if (r.status !== 200) {
+    const err: any = new Error(`BookMyShow now-showing HTTP ${r.status}`);
+    err.httpStatus = r.status;
+    throw err;
+  }
+  const parsed = parseNowShowingCards(JSON.parse(r.body || '{}'), region).slice(0, 12);
+  // Genres: memo only. A miss is filled after the response (fillGenresInBackground), never in
+  // front of this visitor. A card with no memo yet falls back to the certification+languages
+  // line BMS itself prints - the same honest fallback the blocking version used on a timeout.
+  const now = Date.now();
+  const genres: Array<string | null> = parsed.map((m: any) => {
+    const g = genreMemo.get(m.pageUrl);
+    return g && now - g.at < GENRE_TTL_MS ? g.genre : null;
+  });
+  const movies = parsed.map((m: any, i: number) => ({
+    title: m.title,
+    genres: genres[i] || [m.certification, m.languages].filter(Boolean).join(' · ') || null,
+    likes: bmsPosterLikes(m.poster || ''),
+    poster: m.poster,
+    pageUrl: m.pageUrl,
+    eventCode: m.eventCode,
+    // Every exit routes through /api/out (affiliate + interstitial policy).
+    goUrl: createMaskingPointer(m.pageUrl, { offerId: String(m.eventCode || m.title) }),
+  }));
+  const missing = parsed.filter((m: any, i: number) => genres[i] == null);
+  if (missing.length) fillGenresInBackground(cacheKey, missing);
+  return { movies, cityName: region.regionName || city };
+}
+
+/**
+ * Read the 12 movie pages off the request path and memoise what they publish. Bounded exactly
+ * like the old inline version (3 at a time, one fingerprint retry, 8 s each) so BMS sees the
+ * same traffic; it just no longer blocks anyone. Once a pass finishes the cached list is marked
+ * stale so the next call rebuilds with the real genre lines.
+ */
+function fillGenresInBackground(cacheKey: string, missing: any[]): void {
+  void (async () => {
+    const deadline = Date.now() + 5_000;
+    const genreOf = async (url: string): Promise<string | null> => {
+      if (Date.now() > deadline) return null;
+      for (const fp of ['safari', 'chrome'] as const) {
+        try {
+          const p = await cffiFetch(url, { impersonate: fp, timeoutMs: 8_000, headers: { Accept: 'text/html' } });
+          if (p.status === 200) {
+            const g = bmsPageGenres(p.body || '');
+            if (g) return g;
+          }
+        } catch { /* next fingerprint */ }
+      }
+      return null;
+    };
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < missing.length) {
+        const m = missing[cursor++];
+        const g = await genreOf(m.pageUrl);
+        if (g) genreMemo.set(m.pageUrl, { at: Date.now(), genre: g });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    const cached = nowShowingCache.get(cacheKey);
+    if (cached) nowShowingCache.set(cacheKey, { at: 0, movies: cached.movies });
+  })().catch(() => undefined);
+}
+
 // OWNER 22 Nov (access logs full of 5xx/404): installed app builds and cached web bundles still call the OLD
 // path `/api/store/currently-showing`. One handler answers both, so an old client gets real films instead of a
 // 404 forever (and the log stops filling with errors nobody can fix by updating).
@@ -545,71 +634,31 @@ apiRouter.get(['/movies/currently-showing', '/store/currently-showing'], async (
   const city = (String(req.query.city || '').slice(0, 60).trim() || 'Indore');
   const cacheKey = (city || 'default').toLowerCase();
   const hit = nowShowingCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 30 * 60_000) return res.json({ movies: hit.movies, city });
-  try {
-    const fetchJson = async (url: string) => {
-      const r = await cffiFetch(url, { impersonate: 'safari', timeoutMs: 15_000, headers: { Accept: 'application/json' } });
-      if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
-      return JSON.parse(r.body || '{}');
-    };
-    const region = await resolveBmsRegion(city || undefined, fetchJson);
-    let r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: 'safari', timeoutMs: 15_000, headers: bmsDiscoverHeaders(region) });
-    if (r.status !== 200) r = await cffiFetch(bmsDiscoverUrl(region), { impersonate: 'chrome', timeoutMs: 15_000, headers: bmsDiscoverHeaders(region) });
-    if (r.status !== 200) {
-      const last = nowShowingCache.get(cacheKey) || nowShowingCache.get('indore');
-      if (last?.movies?.length) return res.json({ movies: last.movies, city: region.regionName || city, stale: true });
-      return res.json({ movies: [], city: region.regionName || city, error: `BookMyShow now-showing HTTP ${r.status}` });
+  if (hit && Date.now() - hit.at < NOW_SHOWING_FRESH_MS) return res.json({ movies: hit.movies, city });
+
+  // Expired but non-empty: answer now, rebuild behind the response. One rebuild per city at a
+  // time - and a request that arrives WHILE that rebuild runs still gets the stale list, never
+  // the inline build (that fall-through was a second 8 s wait behind a refresh already running).
+  if (hit?.movies?.length) {
+    if (!nowShowingRefreshing.has(cacheKey)) {
+    nowShowingRefreshing.add(cacheKey);
+    void buildNowShowing(city, cacheKey)
+      .then(({ movies, cityName }) => {
+        if (movies.length) nowShowingCache.set(cacheKey, { at: Date.now(), movies });
+        if (cacheKey === 'indore') nowShowingCache.set('indore', { at: Date.now(), movies });
+        void cityName;
+      })
+      .catch(() => undefined)
+      .finally(() => nowShowingRefreshing.delete(cacheKey));
     }
-    const parsed = parseNowShowingCards(JSON.parse(r.body || '{}'), region).slice(0, 12);
-    // The now-showing discovery payload prints certification + languages, not genres, and
-    // carries the likes count inside the poster URL. The card the owner asked for needs
-    // "Action/Comedy/Drama" and "155K+ Likes", so genres are read from each movie's OWN BMS
-    // page (its JSON "genre" array) with a small bounded fan-out, and likes decoded from the
-    // poster BMS printed. Nothing is invented: a movie with no genre data on its page simply
-    // falls back to the certification+languages line BMS itself shows.
-    // Hard budget for the genre fan-out. 12 movie pages x 2 fingerprints at 8s each ran
-    // ~40s cold and that latency (not the data) is what hid the section; a card without a
-    // genre line falls back to certification+languages, which is BMS's own copy.
-    const genreDeadline = Date.now() + 5_000;
-    const genreOf = async (url: string): Promise<string | null> => {
-      if (Date.now() > genreDeadline) return null;
-      // One honest retry with the other fingerprint: BMS throttles a 4-wide fan-out
-      // intermittently, and a missed page only costs that card its genre line.
-      for (const fp of ['safari', 'chrome'] as const) {
-        try {
-          const p = await cffiFetch(url, { impersonate: fp, timeoutMs: 8_000, headers: { Accept: 'text/html' } });
-          if (p.status === 200) {
-            const g = bmsPageGenres(p.body || '');
-            if (g) return g;
-          }
-        } catch { /* next fingerprint */ }
-      }
-      return null;
-    };
-    const genres: Array<string | null> = new Array(parsed.length).fill(null);
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < parsed.length) {
-        const i = cursor++;
-        genres[i] = await genreOf(parsed[i].pageUrl);
-      }
-    };
-    await Promise.all([worker(), worker(), worker()]); // 3 at a time, 12 pages max
-    const movies = parsed.map((m, i) => ({
-      title: m.title,
-      // Genres from the movie's own page; when BMS publishes none there, fall back to the
-      // certification + languages the discovery card itself prints (never invented).
-      genres: genres[i] || [m.certification, m.languages].filter(Boolean).join(' · ') || null,
-      likes: bmsPosterLikes(m.poster || ''),
-      poster: m.poster,
-      pageUrl: m.pageUrl,
-      eventCode: m.eventCode,
-      // Every exit routes through /api/out (affiliate + interstitial policy).
-      goUrl: createMaskingPointer(m.pageUrl, { offerId: String(m.eventCode || m.title) }),
-    }));
+    return res.json({ movies: hit.movies, city, stale: true });
+  }
+
+  try {
+    const { movies, cityName } = await buildNowShowing(city, cacheKey);
     if (movies.length) nowShowingCache.set(cacheKey, { at: Date.now(), movies });
     if (cacheKey === 'indore') nowShowingCache.set('indore', { at: Date.now(), movies });
-    return res.json({ movies, city: region.regionName || city });
+    return res.json({ movies, city: cityName });
   } catch (e: any) {
     // Never hide the section because one BMS call failed: a recently verified list is real
     // inventory (30-min cache), so serve it with stale:true instead of an empty payload that
@@ -619,6 +668,19 @@ apiRouter.get(['/movies/currently-showing', '/store/currently-showing'], async (
     return res.json({ movies: [], city, error: String(e?.message || e).slice(0, 120) });
   }
 });
+
+/**
+ * OWNER 5 Dec: warm the default city's now-showing list at boot, so the first visitor after a
+ * restart or deploy reads a cached list instead of paying BookMyShow's own latency. Best effort:
+ * a failure here costs nothing, the first request simply builds it as before.
+ */
+export async function warmNowShowing(city = 'Indore'): Promise<void> {
+  const cacheKey = city.toLowerCase();
+  const hit = nowShowingCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < NOW_SHOWING_FRESH_MS) return;
+  const { movies } = await buildNowShowing(city, cacheKey);
+  if (movies.length) nowShowingCache.set(cacheKey, { at: Date.now(), movies });
+}
 
 // ---- Open geo proxy for the Uber-style drag-and-drop map pin (Cab & Ride, 17 Oct) ----
 // Leaflet + OSM tiles in the browser; the backend proxies Nominatim (UA + 1 req/s
