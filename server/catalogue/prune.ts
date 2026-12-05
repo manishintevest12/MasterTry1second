@@ -282,13 +282,21 @@ export function notifyWriteDenied(err: string): void {
     try {
       if (store.kind === 'mysql') {
         await pruneCatalogue(0.5);
-        // One table per pass, never the same table twice (owner 4 Dec: the old loop rebuilt
-        // all six back to back and held the offers table locked for minutes on a shared box).
+        // An emergency still rebuilds every compactable table (that is the point), but each one
+        // now goes through the cooldown: the production log showed the SAME 739 MB table rebuilt
+        // twice in 38 s, and that is what held `offers` locked long enough to answer in 40 s.
+        // A table rebuilt inside T1S_COMPACT_COOLDOWN_MS is skipped, so nothing is rebuilt twice.
         const done: string[] = [];
-        for (let i = 0; i < 2; i++) {
-          const tbl = await compactLargestTable(done);
-          if (!tbl) break;
-          done.push(tbl);
+        const now = Date.now();
+        for (const table of COMPACTABLE) {
+          if (now - (lastCompactedAt.get(table) || 0) < COMPACT_COOLDOWN_MS) continue;
+          try {
+            await store.query(`OPTIMIZE TABLE \`${table}\``);
+            lastCompactedAt.set(table, Date.now());
+            done.push(table);
+          } catch {
+            /* host may gate ALTER too — hourly loop retries */
+          }
         }
         if (done.length) log.info('Prune', `Emergency compaction done: ${done.join(', ')}`);
       }

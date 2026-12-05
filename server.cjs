@@ -39517,10 +39517,15 @@ function notifyWriteDenied(err) {
       if (store7.kind === "mysql") {
         await pruneCatalogue(0.5);
         const done = [];
-        for (let i = 0; i < 2; i++) {
-          const tbl = await compactLargestTable(done);
-          if (!tbl) break;
-          done.push(tbl);
+        const now2 = Date.now();
+        for (const table of COMPACTABLE) {
+          if (now2 - (lastCompactedAt.get(table) || 0) < COMPACT_COOLDOWN_MS) continue;
+          try {
+            await store7.query(`OPTIMIZE TABLE \`${table}\``);
+            lastCompactedAt.set(table, Date.now());
+            done.push(table);
+          } catch {
+          }
         }
         if (done.length) log.info("Prune", `Emergency compaction done: ${done.join(", ")}`);
       }
