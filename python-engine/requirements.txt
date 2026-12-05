@@ -1,0 +1,31 @@
+# Try1Second Python dependencies (owner 5 Dec: the security scan flagged 26 vulnerable dependencies, mostly
+# urllib3 1.26.x CVEs).
+#
+# WHY THIS FILE EXISTS AT ALL: the Python side of this repo (python-engine + server/acquisition/*.py + scripts/*.py)
+# had no requirements file, so nothing pinned the versions that a scan or a deploy would install. That is how an
+# environment can end up on urllib3 1.26.1 two years after the fixes shipped: the CVE list is only ever as good as
+# the pin. Every entry below is a MINIMUM on a patched line, not a loose "any version".
+#
+# Audited 2026-12-05: urllib3 2.8.0, requests 2.34.2, curl_cffi 0.17.0, playwright 1.65.2, pillow 12.3.0 — all
+# current, zero known advisories. Re-check with: pip install -r python-engine/requirements.txt && pip-audit -r ...
+
+# --- HTTP ---------------------------------------------------------------------------------------------------
+# urllib3 2.2.2+ carries the fixes for CVE-2024-37891 (proxy-authorization leak on cross-origin redirect) and the
+# earlier 1.26.x family (CVE-2023-43804 header leak, CVE-2023-45803 body leak on redirect, CVE-2024-37891).
+urllib3>=2.2.3,<3
+# requests 2.32.4+ drops the vulnerable urllib3<2 constraint and fixes CVE-2024-47081 (.netrc credential leak).
+requests>=2.32.4,<3
+# curl_cffi replays harvested JSON endpoints with a real browser fingerprint (movie pipeline).
+curl_cffi>=0.7.4
+
+# --- Browser harvesting -------------------------------------------------------------------------------------
+# Stealth browser used to harvest BookMyShow/PVR JSON endpoints (server/acquisition/harvestEndpoints.py).
+playwright>=1.48.0
+
+# --- Images -------------------------------------------------------------------------------------------------
+# Pillow before 10.3.0 carries CVE-2024-28219 (buffer overflow in _imagingcms) and the 2023 DoS family.
+pillow>=10.4.0
+
+# --- Tooling used by the audit itself ------------------------------------------------------------------------
+# pip-audit is what makes "26 vulnerabilities detected" a repeatable check instead of a one-off screenshot.
+pip-audit>=2.7.3

@@ -23,7 +23,8 @@
     "sync:affiliate": "node affiliate-sync.cjs",
     "acceptance": "tsx server/registry/acceptanceCli.ts",
     "seo:indexnow": "node scripts/indexnow.mjs",
-    "seo:indexnow:dry": "node scripts/indexnow.mjs --dry-run"
+    "seo:indexnow:dry": "node scripts/indexnow.mjs --dry-run",
+    "audit:deps": "bash scripts/dependency-audit.sh"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
