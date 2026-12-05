@@ -1771,6 +1771,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const hash = (window.location.hash || '').toLowerCase();
       const search = (window.location.search || '').toLowerCase();
 
+      // OWNER 5 Dec (SEO for the planner): /plan-my-trip and ?tab=insights open the AI trip planner, so the
+      // indexable page's call to action is a real deep link instead of a dead end.
+      if (path === '/plan-my-trip' || path === '/trip-planner' || /[?&]tab=insights\b/.test(search) || hash.includes('tab=insights')) {
+        setActiveNavTab('insights');
+        setCurrentSecretRoute('/');
+      }
+
       // Shareable/deep-linkable verticals: #vertical=<id> opens that comparison tab
       // (e.g. #vertical=creditcards). Unknown ids are ignored — never guessed.
       const vMatch = /#vertical=([a-z]+)/.exec(hash);

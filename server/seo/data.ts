@@ -391,6 +391,8 @@ export function listSeoPaths(includeThin = false): string[] {
     '/faq',
     '/contact',
     '/guides',
+    // OWNER 5 Dec: the AI trip planner has its own indexable page.
+    '/plan-my-trip',
   ];
   // Answer pages: /answers + /best/<vertical> + /best/<vertical>/<state> (28 states + 8 UTs).
   paths.push('/answers');

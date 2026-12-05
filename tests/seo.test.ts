@@ -33,6 +33,13 @@ const run = async () => {
     // Same for the crawlable legal/support pages (server/seo/legalPages.ts, pinned by
     // tests/legalPages.test.ts) - they are real HTML, just not SeoPage records.
     if (['/about', '/contact', '/privacy', '/privacy-policy', '/terms', '/faq', '/affiliate-disclosure'].includes(p)) continue;
+    // OWNER 5 Dec: the AI trip planner is a standalone crawlable page (server/seo/plannerPage.ts), pinned by
+    // tests/plannerSeo.test.ts - real HTML with its own canonical, FAQ and WebApplication data, not a SeoPage.
+    if (p === '/plan-my-trip') {
+      const { plannerHtml } = await import('../server/seo/plannerPage');
+      assert.match(plannerHtml(), /<h1>AI Trip Planner/, 'planner URL must render a page');
+      continue;
+    }
     // Same again for the answer layer (server/seo/answerPages.ts, pinned by tests/seoAnswerPages.test.ts):
     // /answers, /best/<vertical> and /best/<vertical>/<state> are rendered by their own router.
     if (p === '/answers' || p === '/best' || p.startsWith('/best/')) {

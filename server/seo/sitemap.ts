@@ -7,6 +7,7 @@ import { Response } from 'express';
 import { listSeoPaths, SEO_HOST } from './data';
 import { cachedFilmPaths } from './filmIndex';
 import { privacyHtml, aboutHtml } from './staticPages';
+import { plannerHtml } from './plannerPage';
 
 export function robotsText(): string {
   return [
@@ -343,6 +344,12 @@ export function registerSeoRoutes(app: { get: (p: string, h: (req: any, res: Res
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(privacyHtml());
+  });
+  // OWNER 5 Dec: the AI trip planner is a page in its own right, not only a tab inside the app.
+  app.get('/plan-my-trip', (_req: any, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(plannerHtml());
   });
   app.get('/about', (_req: any, res: Response) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');

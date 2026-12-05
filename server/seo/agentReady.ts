@@ -117,6 +117,7 @@ function keyPages(): Array<{ path: string; title: string; note: string }> {
     // OWNER 9 Nov: the answer layer is a key page, not a footnote - it is the surface that answers
     // "who is the best company for hotels/flights" style queries in one quotable block.
     { path: '/answers', title: 'Answers: cheapest site per vertical and state', note: 'direct answers with the sellers compared, one page per vertical and per Indian state' },
+    { path: '/plan-my-trip', title: 'AI trip planner', note: 'day-by-day itinerary priced with live flight, hotel, bus and cab fares for the exact dates and travellers' },
   ];
   for (const g of GUIDES) rows.push({ path: `/guides/${g.slug}`, title: g.title, note: g.description });
   return rows;
