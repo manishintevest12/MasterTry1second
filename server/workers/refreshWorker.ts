@@ -35,8 +35,10 @@ export function startWorkers() {
     log.warn('Worker', 'Recovery scanner failed to arm', { error: String(e?.message || e).slice(0, 120) });
   }
 
-  // Keep-warm (13 Oct): every 12 min re-warm ALL vertical default queries so a page
-  // open never lands on a cold cache (instant results on every vertical's first paint).
+  // Keep-warm (13 Oct, cadence 8 Dec): every 10 min re-warm ALL vertical default queries so a
+  // page open never lands on a cold cache (instant results on every vertical's first paint).
+  // OWNER 8 Dec: "after 10min ye background mai khud search kr ke rk le" - the cycle is now 10
+  // minutes (KEEPWARM_INTERVAL_MIN), and each warm waits out the full 30 s grocery sweep.
   const keepWarmTimer = setInterval(() => {
     void withLock('keep-warm', async () => {
       try {
@@ -47,7 +49,7 @@ export function startWorkers() {
         log.warn('Worker', 'Keep-warm pass failed (will retry next tick)', { error: String(e?.message || e).slice(0, 120) });
       }
     }).catch(() => undefined);
-  }, 12 * 60_000);
+  }, Math.max(1, Number(process.env.KEEPWARM_INTERVAL_MIN) || 10) * 60_000);
   if (keepWarmTimer.unref) keepWarmTimer.unref();
   timers.push(keepWarmTimer);
 

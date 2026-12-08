@@ -53883,7 +53883,12 @@ async function warmRows(rows, tag) {
         vertical: r.v || r.vertical ? String(r.v || r.vertical) : void 0,
         pincode: r.pincode ? String(r.pincode) : void 0,
         city: r.city ? String(r.city) : void 0
-      }, 2e4);
+        // OWNER 8 Dec ("take 30 sec ... after 10min ye background mai khud search kr ke rk le jiss se user ko
+        // humesa instant result mile"): the grocery sweep now needs up to 30 s (Zepto's AWS-WAF proof-of-work,
+        // Instamart's campaign layouts), so a 20 s poll cached a HALF set and the shopper's next open saw the
+        // tail missing. The warmer waits past the sweep, so what lands in cache is the complete seller set and
+        // every user search is an instant cache hit.
+      }, Number(process.env.KEEPWARM_POLL_MS) || 35e3);
       ok3 += 1;
       if (res.results.length === 0) warmZeroStreak.set(skipKey, (warmZeroStreak.get(skipKey) || 0) + 1);
       else warmZeroStreak.delete(skipKey);
@@ -70915,7 +70920,7 @@ function startWorkers() {
         log.warn("Worker", "Keep-warm pass failed (will retry next tick)", { error: String(e2?.message || e2).slice(0, 120) });
       }
     }).catch(() => void 0);
-  }, 12 * 6e4);
+  }, Math.max(1, Number(process.env.KEEPWARM_INTERVAL_MIN) || 10) * 6e4);
   if (keepWarmTimer.unref) keepWarmTimer.unref();
   timers.push(keepWarmTimer);
   const slowTimer = setInterval(() => {

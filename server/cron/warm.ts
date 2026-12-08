@@ -426,7 +426,12 @@ async function warmRows(rows: Array<Record<string, any>>, tag: string): Promise<
         vertical: r.v || r.vertical ? String(r.v || r.vertical) : undefined,
         pincode: r.pincode ? String(r.pincode) : undefined,
         city: r.city ? String(r.city) : undefined,
-      }, 20_000);
+      // OWNER 8 Dec ("take 30 sec ... after 10min ye background mai khud search kr ke rk le jiss se user ko
+      // humesa instant result mile"): the grocery sweep now needs up to 30 s (Zepto's AWS-WAF proof-of-work,
+      // Instamart's campaign layouts), so a 20 s poll cached a HALF set and the shopper's next open saw the
+      // tail missing. The warmer waits past the sweep, so what lands in cache is the complete seller set and
+      // every user search is an instant cache hit.
+      }, Number(process.env.KEEPWARM_POLL_MS) || 35_000);
       ok += 1;
       if (res.results.length === 0) warmZeroStreak.set(skipKey, (warmZeroStreak.get(skipKey) || 0) + 1);
       else warmZeroStreak.delete(skipKey);
