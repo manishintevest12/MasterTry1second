@@ -1720,6 +1720,25 @@ apiRouter.post('/search', async (req, res) => {
     depart: input.travelDates?.depart,
     returnDate: input.travelDates?.return,
   });
+  // OWNER 8 Dec (screenshot: the app's first paint showed flight cards with a title and 'BEST PRICE' but NO price,
+  // while the same search's later paint was priced - first paint vs second paint): /api/search answered with raw
+  // offer rows (prices.effectivePrice, attributes.departure...), and the app's card model reads primaryPrice /
+  // priceAvailable / subtitle, which only /api/scrape/live used to carry. The price is now mirrored onto the card
+  // fields additively - the raw prices/attributes stay untouched, so nothing that already read them changes.
+  const withCardFields = (rows: any[]): any[] => (rows || []).map((o: any) => {
+    if (!o || typeof o !== 'object') return o;
+    const eff = Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.fees?.basePrice ?? 0) || 0;
+    const list = Number(o.prices?.listPrice ?? 0) || 0;
+    return {
+      ...o,
+      primaryPrice: Number(o.primaryPrice ?? 0) || eff,
+      originalPrice: Number(o.originalPrice ?? 0) || (list > eff ? list : 0),
+      priceAvailable: typeof o.priceAvailable === 'boolean' ? o.priceAvailable : eff > 0,
+      currency: o.currency || o.prices?.currency || 'INR',
+      subtitle: o.subtitle || o.seller || o.vendor || '',
+    };
+  });
+  gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results as any[]) } as any;
   const orderedResults = orderFlightRowsLast(gatedResponse.results as any[], String(input.vertical));
   // Funnel step 1 (owner 19 Nov): every submitted search, and every search that ended with nothing to
   // show. `zero_result` is the drop-off the product work targets, so it is recorded only when the pass is

@@ -64408,6 +64408,20 @@ var init_routes = __esm({
         depart: input.travelDates?.depart,
         returnDate: input.travelDates?.return
       });
+      const withCardFields = (rows) => (rows || []).map((o) => {
+        if (!o || typeof o !== "object") return o;
+        const eff = Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.fees?.basePrice ?? 0) || 0;
+        const list = Number(o.prices?.listPrice ?? 0) || 0;
+        return {
+          ...o,
+          primaryPrice: Number(o.primaryPrice ?? 0) || eff,
+          originalPrice: Number(o.originalPrice ?? 0) || (list > eff ? list : 0),
+          priceAvailable: typeof o.priceAvailable === "boolean" ? o.priceAvailable : eff > 0,
+          currency: o.currency || o.prices?.currency || "INR",
+          subtitle: o.subtitle || o.seller || o.vendor || ""
+        };
+      });
+      gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results) };
       const orderedResults = orderFlightRowsLast(gatedResponse.results, String(input.vertical));
       const searchUserId = await optionalUserId(req);
       void recordEvents([
