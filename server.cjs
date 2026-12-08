@@ -39922,6 +39922,14 @@ function isAccessoryOfQuery(title, rawQuery) {
   const q3 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
   return ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q3) || SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q3);
 }
+function isOffCategoryForStaple(title, rawQuery) {
+  const t = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const q3 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  if (!t.trim() || !q3.trim()) return false;
+  if (PERSONAL_CARE_TYPE_RE.test(q3)) return false;
+  if (!GROCERY_STAPLE_RE.test(q3)) return false;
+  return PERSONAL_CARE_TYPE_RE.test(t);
+}
 function passesQueryRelevance(offer, parsed) {
   const q3 = parsed;
   const qt = queryTokens(q3);
@@ -39933,7 +39941,7 @@ function passesQueryRelevance(offer, parsed) {
   const rawQuery = String(q3?.rawQuery || q3?.raw || q3?.query || "");
   return !isAccessoryOfQuery(String(offer.title || ""), rawQuery);
 }
-var STOP2, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE;
+var STOP2, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE, PERSONAL_CARE_TYPE_RE, GROCERY_STAPLE_RE;
 var init_queryRelevance = __esm({
   "server/search/queryRelevance.ts"() {
     STOP2 = /* @__PURE__ */ new Set([
@@ -39982,6 +39990,8 @@ var init_queryRelevance = __esm({
     CHARGING_CASE_RE = /\bcharging case\b/;
     PACKAGED_GOOD_RE = /\b\d+(?:\.\d+)?\s?(?:ml|l|ltr|litre|liter|g|gm|gms|kg|kgs)\b/;
     PACKAGING_WORD_RE = /\b(pouch|packet|sachet|pack|bag|bottle|jar|tin|can)\b/g;
+    PERSONAL_CARE_TYPE_RE = /\b(shampoo|hair cleanser|cleanser|conditioner|face ?wash|body ?wash|shower gel|lotion|moisturi[sz]er|serum|sunscreen|sunblock|soap|perfume|deodorant|roll on|toothpaste|toothbrush|mouthwash|lip balm|lipstick|kajal|eyeliner|foundation|nail polish|nail paint|detergent|dish ?wash|floor cleaner|toilet cleaner|hand ?wash|saniti[sz]er|shaving|razor|talc|diaper|sanitary pad)\b/;
+    GROCERY_STAPLE_RE = /\b(milk|doodh|atta|maida|sooji|besan|rice|chawal|dal|daal|pulse|oil|ghee|butter|paneer|curd|dahi|yogurt|sugar|salt|masala|tea|chai|coffee|bread|egg|eggs|noodles|pasta|biscuit|cookie|chips|juice|honey|oats|corn ?flakes|rajma|chana|water|sauce|ketchup|jam|cheese|cream|sweets|namkeen|spice|flour)\b/;
   }
 });
 
@@ -40514,6 +40524,10 @@ function gateFeedProductRows(rows, rawQuery, priceOf4, opts = {}) {
     }
     if (isAccessoryOfQuery(title, product)) {
       dropped.push({ row, reason: "accessory" });
+      continue;
+    }
+    if (isOffCategoryForStaple(title, product)) {
+      dropped.push({ row, reason: "offcategory" });
       continue;
     }
     afterAccessory.push(row);
@@ -44447,7 +44461,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
   let outcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
     const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2e3;
-    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : fastBudget;
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 9e3 : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }

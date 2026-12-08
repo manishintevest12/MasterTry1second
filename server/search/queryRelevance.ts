@@ -116,6 +116,30 @@ export function isAccessoryOfQuery(title: string, rawQuery: string): boolean {
   return (ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q)) || (SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q));
 }
 
+/**
+ * OWNER 8 Dec (screenshot: a "milk" basket holding "Patanjali Kesh Kanti Hair Cleanser Milk
+ * Protein Shampoo"): the accessory rule only knew about accessories of a product, so any row that
+ * merely CONTAINED the query word passed. A shampoo is not an accessory of milk - it is a different
+ * product category that happens to use the word.
+ *
+ * This is deliberately narrow and one-directional: it fires only when the shopper asked for a
+ * grocery staple and the row is a personal-care/household product type. A query that itself names
+ * personal care ("hair oil", "soap", "coconut oil shampoo") is never touched, and ambiguous words
+ * that are real grocery products (cream, hair oil, gel, powder) are left out of the list on purpose.
+ */
+const PERSONAL_CARE_TYPE_RE = /\b(shampoo|hair cleanser|cleanser|conditioner|face ?wash|body ?wash|shower gel|lotion|moisturi[sz]er|serum|sunscreen|sunblock|soap|perfume|deodorant|roll on|toothpaste|toothbrush|mouthwash|lip balm|lipstick|kajal|eyeliner|foundation|nail polish|nail paint|detergent|dish ?wash|floor cleaner|toilet cleaner|hand ?wash|saniti[sz]er|shaving|razor|talc|diaper|sanitary pad)\b/;
+const GROCERY_STAPLE_RE = /\b(milk|doodh|atta|maida|sooji|besan|rice|chawal|dal|daal|pulse|oil|ghee|butter|paneer|curd|dahi|yogurt|sugar|salt|masala|tea|chai|coffee|bread|egg|eggs|noodles|pasta|biscuit|cookie|chips|juice|honey|oats|corn ?flakes|rajma|chana|water|sauce|ketchup|jam|cheese|cream|sweets|namkeen|spice|flour)\b/;
+
+/** True when a grocery-staple query is answered by a personal-care/household product. */
+export function isOffCategoryForStaple(title: string, rawQuery: string): boolean {
+  const t = String(title || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  const q = String(rawQuery || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  if (!t.trim() || !q.trim()) return false;
+  if (PERSONAL_CARE_TYPE_RE.test(q)) return false;  // the shopper asked for personal care
+  if (!GROCERY_STAPLE_RE.test(q)) return false;     // not a staple query
+  return PERSONAL_CARE_TYPE_RE.test(t);
+}
+
 /** True when the catalogue row is relevant to the typed query. */
 export function passesQueryRelevance(
   offer: { title?: string; brand?: string | null; attributes?: Record<string, string> | null },

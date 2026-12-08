@@ -2036,7 +2036,18 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
     // measured 4-6s. Cutting them at 2s returned DEADLINE_CUT for ola/uber/rapido and the screen said "no live
     // data" (owner 4 Dec: they must always come back). They get their own budget; every other vertical stays fast.
     const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2_000;
-    const verticalBudget = parsed.vertical === 'cab' ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500) : fastBudget;
+    // OWNER 8 Dec ("partner like zepto, dmart, bigbasket is not showing"): the 2 s fast budget that
+    // made every vertical snappy also guaranteed the quick-commerce sources could never answer -
+    // Blinkit's app gateway, Zepto's AWS-WAF proof-of-work, BigBasket's listing API and Instamart all
+    // need 3-8 s, so every one of them was cut with DEADLINE_CUT and the feed fell back to old
+    // catalogue rows from a single seller. Grocery therefore gets a real acquisition budget, exactly
+    // like cab. The visitor still gets an instant first paint (catalogue floor + pendingRefresh) and
+    // the next poll replays the completed seller set.
+    const verticalBudget = parsed.vertical === 'cab'
+      ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
+      : parsed.vertical === 'grocery'
+        ? (Number(process.env.T1S_GROCERY_SWEEP_MS) || 9_000)
+        : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     // Owner 24 Oct OTA expansion: flights now carries 37 registered sources
     // (incl. 6 new OTA probes); the old cap of 20 silently cut the newest ones.

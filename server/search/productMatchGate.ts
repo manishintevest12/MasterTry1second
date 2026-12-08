@@ -22,7 +22,7 @@
  * Nothing here invents or re-prices data: rows are only withheld, never rewritten,
  * and a lone row is always kept (the page then keeps polling for the rest).
  */
-import { isAccessoryOfQuery } from './queryRelevance';
+import { isAccessoryOfQuery, isOffCategoryForStaple } from './queryRelevance';
 import { sharesIdentity } from '../lens/sameProduct';
 import { dropImplausiblePrices } from '../lens/pricePlausibility';
 
@@ -63,7 +63,7 @@ function containsNumber(title: string, token: string): boolean {
 
 export interface FeedGateResult<T> {
   kept: T[];
-  dropped: Array<{ row: T; reason: 'accessory' | 'model' | 'implausible' }>;
+  dropped: Array<{ row: T; reason: 'accessory' | 'offcategory' | 'model' | 'implausible' }>;
 }
 
 /**
@@ -88,12 +88,15 @@ export function gateFeedProductRows<T extends { title?: string }>(
   const product = productQueryText(query);
   if (!rows.length || product.length < 2) return { kept: rows, dropped: [] };
 
-  const dropped: Array<{ row: T; reason: 'accessory' | 'model' | 'implausible' }> = [];
+  const dropped: Array<{ row: T; reason: 'accessory' | 'offcategory' | 'model' | 'implausible' }> = [];
   const afterAccessory: T[] = [];
   for (const row of rows) {
     const title = String(row.title || '');
     if (!title) { afterAccessory.push(row); continue; }
     if (isAccessoryOfQuery(title, product)) { dropped.push({ row, reason: 'accessory' }); continue; }
+    // Owner 8 Dec: a milk query must never be answered by a shampoo that prints "Milk Protein"
+    // on the bottle. Personal care/household products are a different category, not a variant.
+    if (isOffCategoryForStaple(title, product)) { dropped.push({ row, reason: 'offcategory' }); continue; }
     afterAccessory.push(row);
   }
 
