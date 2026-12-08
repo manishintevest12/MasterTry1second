@@ -222,10 +222,10 @@ export async function backfillFlightTimes<T extends Record<string, any>>(
  */
 export function hideFlightRowsWithoutTimes<T extends Record<string, any>>(offers: T[]): {
   kept: T[];
-  dropped: Array<{ title: string; seller: string; reason: 'no_time' }>;
+  dropped: Array<{ title: string; seller: string; reason: 'no_time' | 'route_level' }>;
 } {
   const kept: T[] = [];
-  const dropped: Array<{ title: string; seller: string; reason: 'no_time' }> = [];
+  const dropped: Array<{ title: string; seller: string; reason: 'no_time' | 'route_level' }> = [];
   for (const offer of offers || []) {
     if (String((offer as any)?.vertical) !== 'flights') { kept.push(offer); continue; }
     if (isPresenceRow(offer as any)) { kept.push(offer); continue; }
@@ -242,6 +242,33 @@ export function hideFlightRowsWithoutTimes<T extends Record<string, any>>(offers
       seller: String((offer as any)?.seller || (offer as any)?.vendor || '').slice(0, 40),
       reason: 'no_time',
     });
+  }
+  // OWNER 8 Dec (screenshot: MakeMyTrip/Goibibo/Yatra cards showing 'Bengaluru -> Mumbai from Rs 5132' with no
+  // departure time and the SAME fare as a real Cleartrip/EMT flight, badged 'BEST PRICE'): a route-level fare is
+  // not a flight. When this answer already carries real per-flight rows for the route, a route-level card only
+  // duplicates a competitor's price under another seller's logo and reads as if that seller sells that flight.
+  // Route-level rows are still kept when there is no per-flight data at all (a cold route keeps Goibibo/Aertrip
+  // visible on every date, owner 23 Nov); they are dropped only where a real flight exists to compare.
+  const hasRealFlight = kept.some((o) => String((o as any)?.vertical) === 'flights'
+    && !isPresenceRow(o as any) && hasFlightSchedule(o as any));
+  if (hasRealFlight) {
+    const filtered: T[] = [];
+    for (const offer of kept) {
+      const routeLevel = String((offer as any)?.vertical) === 'flights'
+        && !isPresenceRow(offer as any)
+        && !hasFlightSchedule(offer as any)
+        && isRouteLevelPriced(offer as any);
+      if (routeLevel) {
+        dropped.push({
+          title: String((offer as any)?.title || '').slice(0, 80),
+          seller: String((offer as any)?.seller || (offer as any)?.vendor || '').slice(0, 40),
+          reason: 'route_level',
+        });
+        continue;
+      }
+      filtered.push(offer);
+    }
+    return { kept: filtered, dropped };
   }
   return { kept, dropped };
 }

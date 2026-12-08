@@ -42650,6 +42650,23 @@ function hideFlightRowsWithoutTimes(offers) {
       reason: "no_time"
     });
   }
+  const hasRealFlight = kept.some((o) => String(o?.vertical) === "flights" && !isPresenceRow(o) && hasFlightSchedule(o));
+  if (hasRealFlight) {
+    const filtered = [];
+    for (const offer of kept) {
+      const routeLevel = String(offer?.vertical) === "flights" && !isPresenceRow(offer) && !hasFlightSchedule(offer) && isRouteLevelPriced(offer);
+      if (routeLevel) {
+        dropped.push({
+          title: String(offer?.title || "").slice(0, 80),
+          seller: String(offer?.seller || offer?.vendor || "").slice(0, 40),
+          reason: "route_level"
+        });
+        continue;
+      }
+      filtered.push(offer);
+    }
+    return { kept: filtered, dropped };
+  }
   return { kept, dropped };
 }
 function noteFlightTimeDrop(vertical, dropped, remaining) {
