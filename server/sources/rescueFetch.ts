@@ -277,23 +277,88 @@ async function viaOwn(url: string, timeoutMs: number): Promise<{ status: number;
  * challenge is meant to run: real device, real residential IP, real WebView. So the phone renders and hands back the
  * finished DOM, and the normal HTML parser reads it.
  */
+/**
+ * SHARED DEVICE CACHE (owner 8 Dec 2026: "jb koi v phone fetch kre tho cache aisa rkho ki same search mai result
+ * aaye naa ki hr phone ke liye naya result dhoonde — wo sirf rotational proxy fetch and render ke liye hai").
+ *
+ * The phone pool is a ROTATING EGRESS, not a per-user fetcher. Without a cache every user's search re-dispatched the
+ * same partner URL to whichever phone was idle, so ten people searching Indore hotels in the same minute cost ten
+ * separate device jobs and ten different answers (and burned the 60-jobs/hour device cap for nothing).
+ *
+ * A page fetched through a phone is now cached by (rung, URL) for PAGE_TTL_MS, and concurrent callers for the same
+ * URL share ONE in-flight job instead of queueing their own. Every user therefore sees the same answer for the same
+ * search while it is fresh, the phone is asked once, and the pool stays available for the sellers that actually need
+ * a residential IP. Only the egress rotates; the result does not.
+ */
+interface CachedPage { at: number; status: number; body: string }
+const pageCache = new Map<string, CachedPage>();
+const inflightPages = new Map<string, Promise<{ status: number; body: string }>>();
+const PAGE_TTL_MS = Math.max(30_000, Number(process.env.T1S_DEVICE_CACHE_MS || 10 * 60_000));
+const PAGE_MAX_ENTRIES = Math.max(20, Number(process.env.T1S_DEVICE_CACHE_ENTRIES || 300));
+const PAGE_MAX_BYTES = 1_500_000;
+
+function pageKey(kind: 'fetch' | 'render', url: string): string { return `${kind}|${url}`; }
+
+async function throughDeviceCache(
+  kind: 'fetch' | 'render',
+  url: string,
+  load: () => Promise<{ status: number; body: string }>,
+): Promise<{ status: number; body: string }> {
+  const key = pageKey(kind, url);
+  const hit = pageCache.get(key);
+  if (hit) {
+    if (Date.now() - hit.at < PAGE_TTL_MS) return { status: hit.status, body: hit.body };
+    pageCache.delete(key);
+  }
+  const running = inflightPages.get(key);
+  if (running) return running; // one device job serves every caller waiting on this URL
+  const task = load()
+    .then((res) => {
+      if (res && res.body && res.body.length <= PAGE_MAX_BYTES) {
+        if (pageCache.size >= PAGE_MAX_ENTRIES) pageCache.clear();
+        pageCache.set(key, { at: Date.now(), status: res.status, body: res.body });
+      }
+      return res;
+    })
+    .finally(() => { inflightPages.delete(key); });
+  inflightPages.set(key, task);
+  return task;
+}
+
+/** Test seam: prove the sharing without a phone. */
+export function __deviceCacheStats(): { entries: number; inflight: number; ttlMs: number } {
+  return { entries: pageCache.size, inflight: inflightPages.size, ttlMs: PAGE_TTL_MS };
+}
+export function __clearDeviceCache(): void { pageCache.clear(); inflightPages.clear(); }
+export function __throughDeviceCacheForTest(
+  kind: 'fetch' | 'render',
+  url: string,
+  load: () => Promise<{ status: number; body: string }>,
+): Promise<{ status: number; body: string }> {
+  return throughDeviceCache(kind, url, load);
+}
+
 async function viaDeviceRender(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
   const { deviceRenderFetch } = await import('../egress/devicePool');
   if (!deviceRenderAvailable(hostOf(url))) throw new Error('no WebView-capable phone online for this host');
   // Speed (owner 8 Dec "results accurate and fast hone chaiye bina kissi rukawat se"): a phone render is the most
   // expensive rung we have, so it gets a tight ceiling — if a phone cannot finish inside it, the ladder moves on
   // instead of holding the whole answer.
-  const res = await deviceRenderFetch(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8_000), 12_000) });
-  if (!res) throw new Error('device render did not answer in time');
-  return { status: res.status, body: res.body };
+  return throughDeviceCache('render', url, async () => {
+    const res = await deviceRenderFetch(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8_000), 12_000) });
+    if (!res) throw new Error('device render did not answer in time');
+    return { status: res.status, body: res.body };
+  });
 }
 
 async function viaDevice(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
   const { deviceEgressFetch, deviceEgressAvailable } = await import('../egress/devicePool');
   if (!deviceEgressAvailable(hostOf(url))) throw new Error('no opted-in device online for this host');
-  const res = await deviceEgressFetch(url, { timeoutMs: Math.min(timeoutMs, 8_000) });
-  if (!res) throw new Error('device pool did not answer in time');
-  return { status: res.status, body: res.body };
+  return throughDeviceCache('fetch', url, async () => {
+    const res = await deviceEgressFetch(url, { timeoutMs: Math.min(timeoutMs, 8_000) });
+    if (!res) throw new Error('device pool did not answer in time');
+    return { status: res.status, body: res.body };
+  });
 }
 
 export function ownRenderAvailable(): boolean { return ownRenderConfigured(); }
