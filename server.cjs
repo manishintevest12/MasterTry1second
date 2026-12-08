@@ -53933,6 +53933,7 @@ __export(warm_exports, {
   hourlyCatalogueSeeds: () => hourlyCatalogueSeeds,
   keepWarmDefaults: () => keepWarmDefaults,
   keepWarmDestinations: () => keepWarmDestinations,
+  keepWarmFlightDates: () => keepWarmFlightDates,
   markWarmDone: () => markWarmDone
 });
 async function catalogueCities(max = 10) {
@@ -54051,6 +54052,26 @@ async function mayWarm(tag) {
   }
   return true;
 }
+async function keepWarmFlightDates(perCycle = 3) {
+  if (!await mayWarm("FlightDateWarm")) return;
+  const days = 7;
+  const total = FLIGHT_WARM_ROUTES.length * days;
+  const slice = [];
+  for (let i = 0; i < perCycle; i++) {
+    const idx = (flightDateCursor + i) % total;
+    const route2 = FLIGHT_WARM_ROUTES[idx % FLIGHT_WARM_ROUTES.length];
+    const dayOffset = Math.floor(idx / FLIGHT_WARM_ROUTES.length);
+    const depart = new Date(Date.now() + dayOffset * 864e5).toISOString().slice(0, 10);
+    slice.push({
+      query: `${route2.from} to ${route2.to}`,
+      vertical: "flights",
+      city: route2.city,
+      travelDates: { depart }
+    });
+  }
+  flightDateCursor = (flightDateCursor + perCycle) % total;
+  await warmRows(slice, "FlightDateWarm");
+}
 async function keepWarmDestinations() {
   if (DESTINATION_WARM.length === 0) return;
   if (!await mayWarm("DestWarm")) return;
@@ -54076,7 +54097,10 @@ async function warmRows(rows, tag) {
         query,
         vertical: r.v || r.vertical ? String(r.v || r.vertical) : void 0,
         pincode: r.pincode ? String(r.pincode) : void 0,
-        city: r.city ? String(r.city) : void 0
+        city: r.city ? String(r.city) : void 0,
+        // OWNER 8 Dec: a flight warm without a date fills the WRONG bucket - the app asks for a real departure date,
+        // so a dateless warm only ever populated the worker's +7-day default and the app still opened cold.
+        ...r.travelDates && typeof r.travelDates === "object" ? { travelDates: r.travelDates } : {}
         // OWNER 8 Dec ("take 30 sec ... after 10min ye background mai khud search kr ke rk le jiss se user ko
         // humesa instant result mile"): the grocery sweep now needs up to 30 s (Zepto's AWS-WAF proof-of-work,
         // Instamart's campaign layouts), so a 20 s poll cached a HALF set and the shopper's next open saw the
@@ -54184,7 +54208,7 @@ async function main() {
     });
   }, intervalMin * 6e4);
 }
-var SEED_QUERIES, CATALOGUE_QUERIES, FALLBACK_CITIES, catalogueCursor, FINANCE_DAILY_SEEDS, DESTINATION_WARM, destWarmCursor, warmLeaseConn, warmZeroStreak, WARM_ZERO_SKIP_AT, invokedAsScript;
+var SEED_QUERIES, CATALOGUE_QUERIES, FALLBACK_CITIES, catalogueCursor, FINANCE_DAILY_SEEDS, DESTINATION_WARM, destWarmCursor, warmLeaseConn, FLIGHT_WARM_ROUTES, flightDateCursor, warmZeroStreak, WARM_ZERO_SKIP_AT, invokedAsScript;
 var init_warm = __esm({
   "server/cron/warm.ts"() {
     init_db();
@@ -54346,6 +54370,17 @@ var init_warm = __esm({
     ];
     destWarmCursor = 0;
     warmLeaseConn = null;
+    FLIGHT_WARM_ROUTES = [
+      { from: "Indore", to: "New Delhi", city: "Indore" },
+      { from: "Indore", to: "Mumbai", city: "Indore" },
+      { from: "Indore", to: "Bengaluru", city: "Indore" },
+      { from: "Mumbai", to: "New Delhi", city: "Mumbai" },
+      { from: "Delhi", to: "Mumbai", city: "Delhi" },
+      { from: "Bengaluru", to: "Kochi", city: "Bengaluru" },
+      { from: "Indore", to: "Goa", city: "Indore" },
+      { from: "Mumbai", to: "Goa", city: "Mumbai" }
+    ];
+    flightDateCursor = 0;
     warmZeroStreak = /* @__PURE__ */ new Map();
     WARM_ZERO_SKIP_AT = 2;
     invokedAsScript = /cron/.test(String(process.argv[1] || ""));
@@ -71117,9 +71152,10 @@ function startWorkers() {
   const keepWarmTimer = setInterval(() => {
     void withLock("keep-warm", async () => {
       try {
-        const { keepWarmDefaults: keepWarmDefaults2, keepWarmDestinations: keepWarmDestinations2 } = await Promise.resolve().then(() => (init_warm(), warm_exports));
+        const { keepWarmDefaults: keepWarmDefaults2, keepWarmDestinations: keepWarmDestinations2, keepWarmFlightDates: keepWarmFlightDates2 } = await Promise.resolve().then(() => (init_warm(), warm_exports));
         await keepWarmDefaults2();
         await keepWarmDestinations2();
+        await keepWarmFlightDates2();
       } catch (e2) {
         log.warn("Worker", "Keep-warm pass failed (will retry next tick)", { error: String(e2?.message || e2).slice(0, 120) });
       }

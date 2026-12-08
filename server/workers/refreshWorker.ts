@@ -42,9 +42,10 @@ export function startWorkers() {
   const keepWarmTimer = setInterval(() => {
     void withLock('keep-warm', async () => {
       try {
-        const { keepWarmDefaults, keepWarmDestinations } = await import('../cron/warm');
+        const { keepWarmDefaults, keepWarmDestinations, keepWarmFlightDates } = await import('../cron/warm');
         await keepWarmDefaults();
         await keepWarmDestinations(); // Famous Destinations: rotate 2 entries/cycle
+        await keepWarmFlightDates(); // dated flight grid: route x next 7 days, a few pairs per cycle (owner 8 Dec)
       } catch (e: any) {
         log.warn('Worker', 'Keep-warm pass failed (will retry next tick)', { error: String(e?.message || e).slice(0, 120) });
       }

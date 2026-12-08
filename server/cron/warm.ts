@@ -391,6 +391,50 @@ async function mayWarm(tag: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * DATED FLIGHT WARM (owner 8 Dec: "kuch aisa kr do cron schduer wagera ka use kr ke jiss se result humera v fast
+ * h jaye accuracy ke saath").
+ *
+ * A flight search is only a cache hit when the ROUTE and the DEPARTURE DATE both match, and every flight seed in this
+ * file was dateless - so the warm pass filled the worker's +7-day default and the app, which asks for today/tomorrow,
+ * opened cold every time. This rotates through the top routes x the next 7 days, a few pairs per cycle, so the whole
+ * grid is warm within a couple of hours and every subsequent search is served from the catalogue in ~0.3 s with every
+ * seller that answered that sweep. Nothing is invented: each pair runs a real search and keeps whatever the sellers
+ * actually quoted.
+ */
+const FLIGHT_WARM_ROUTES: Array<{ from: string; to: string; city: string }> = [
+  { from: 'Indore', to: 'New Delhi', city: 'Indore' },
+  { from: 'Indore', to: 'Mumbai', city: 'Indore' },
+  { from: 'Indore', to: 'Bengaluru', city: 'Indore' },
+  { from: 'Mumbai', to: 'New Delhi', city: 'Mumbai' },
+  { from: 'Delhi', to: 'Mumbai', city: 'Delhi' },
+  { from: 'Bengaluru', to: 'Kochi', city: 'Bengaluru' },
+  { from: 'Indore', to: 'Goa', city: 'Indore' },
+  { from: 'Mumbai', to: 'Goa', city: 'Mumbai' },
+];
+let flightDateCursor = 0;
+
+export async function keepWarmFlightDates(perCycle = 3): Promise<void> {
+  if (!(await mayWarm('FlightDateWarm'))) return;
+  const days = 7;
+  const total = FLIGHT_WARM_ROUTES.length * days;
+  const slice: Array<Record<string, any>> = [];
+  for (let i = 0; i < perCycle; i++) {
+    const idx = (flightDateCursor + i) % total;
+    const route = FLIGHT_WARM_ROUTES[idx % FLIGHT_WARM_ROUTES.length];
+    const dayOffset = Math.floor(idx / FLIGHT_WARM_ROUTES.length);
+    const depart = new Date(Date.now() + dayOffset * 86400_000).toISOString().slice(0, 10);
+    slice.push({
+      query: `${route.from} to ${route.to}`,
+      vertical: 'flights',
+      city: route.city,
+      travelDates: { depart },
+    });
+  }
+  flightDateCursor = (flightDateCursor + perCycle) % total;
+  await warmRows(slice, 'FlightDateWarm');
+}
+
 export async function keepWarmDestinations(): Promise<void> {
   if (DESTINATION_WARM.length === 0) return;
   if (!(await mayWarm('DestWarm'))) return;
@@ -426,6 +470,9 @@ async function warmRows(rows: Array<Record<string, any>>, tag: string): Promise<
         vertical: r.v || r.vertical ? String(r.v || r.vertical) : undefined,
         pincode: r.pincode ? String(r.pincode) : undefined,
         city: r.city ? String(r.city) : undefined,
+        // OWNER 8 Dec: a flight warm without a date fills the WRONG bucket - the app asks for a real departure date,
+        // so a dateless warm only ever populated the worker's +7-day default and the app still opened cold.
+        ...(r.travelDates && typeof r.travelDates === 'object' ? { travelDates: r.travelDates } : {}),
       // OWNER 8 Dec ("take 30 sec ... after 10min ye background mai khud search kr ke rk le jiss se user ko
       // humesa instant result mile"): the grocery sweep now needs up to 30 s (Zepto's AWS-WAF proof-of-work,
       // Instamart's campaign layouts), so a 20 s poll cached a HALF set and the shopper's next open saw the
