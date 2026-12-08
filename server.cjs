@@ -65019,7 +65019,16 @@ var init_routes = __esm({
         if (live.length) kept = live;
       }
       kept.sort((a, b) => b.hit - a.hit || Number(b.priced) - Number(a.priced) || (a.o.prices?.effectivePrice ?? 0) - (b.o.prices?.effectivePrice ?? 0));
-      const keptResults = kept.map((x) => x.o);
+      const rawKept = kept.map((x) => x.o);
+      const flightsAnswer = String(req.body?.vertical || input.vertical || "") === "flights";
+      const hasSchedule = (r) => Boolean((r?.attributes || {}).flight_number) && Boolean((r?.attributes || {}).departure);
+      const keptResults = flightsAnswer && rawKept.some(hasSchedule) ? rawKept.filter((r) => hasSchedule(r) || !((Number(r?.prices?.effectivePrice ?? 0) || 0) > 0)) : rawKept;
+      if (keptResults.length !== rawKept.length) {
+        log.info("Search", "dropped route-level flight cards at the live edge (owner 8 Dec)", {
+          dropped: rawKept.length - keptResults.length,
+          kept: keptResults.length
+        });
+      }
       const reqTravelDates = {
         date: input.travelDates?.depart,
         return: input.travelDates?.return,

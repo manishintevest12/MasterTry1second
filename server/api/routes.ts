@@ -2963,7 +2963,21 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // object (servedFrom='cache'). Writing into response.results poisoned the cached
   // entry for every other caller of the same key (e.g. /api/search served the
   // gated-down list). Build a local list instead — the cached object is never touched.
-  const keptResults = kept.map((x) => x.o) as any[];
+  const rawKept = kept.map((x) => x.o) as any[];
+  // OWNER 8 Dec (screenshot 1: MakeMyTrip / Goibibo / Yatra cards reading 'Bengaluru -> Mumbai from Rs 5132',
+  // no departure time, badged BEST PRICE, quoting a real Cleartrip fare): route-level catalogue fares were served
+  // as if they were flights by those sellers. Dropped at this edge too, only when the answer already carries a
+  // real scheduled flight; a cold route keeps them (owner 23 Nov: Goibibo visible on every date).
+  const flightsAnswer = String((req.body?.vertical || input.vertical) || '') === 'flights';
+  const hasSchedule = (r: any) => Boolean((r?.attributes || {}).flight_number) && Boolean((r?.attributes || {}).departure);
+  const keptResults = (flightsAnswer && rawKept.some(hasSchedule))
+    ? rawKept.filter((r) => hasSchedule(r) || !((Number(r?.prices?.effectivePrice ?? 0) || 0) > 0))
+    : rawKept;
+  if (keptResults.length !== rawKept.length) {
+    log.info('Search', 'dropped route-level flight cards at the live edge (owner 8 Dec)', {
+      dropped: rawKept.length - keptResults.length, kept: keptResults.length,
+    });
+  }
   // Map to the legacy shape; honestNotice is surfaced instead of fabricated deals
   const reqTravelDates = {
     date: input.travelDates?.depart,
