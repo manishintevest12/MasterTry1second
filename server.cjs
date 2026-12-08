@@ -62840,6 +62840,11 @@ function offerToComparisonItem(o, reqTravel = {}) {
   }
   for (const [k, v] of Object.entries(attrs)) specs[k.replace(/_/g, " ")] = String(v);
   try {
+    const basis = String(attrs["price_basis"] || attrs["fare_detail"] || "").toLowerCase();
+    if (/calendar|lowest .*fare|cheapest upcoming/.test(basis)) specs["from price"] = "yes";
+  } catch {
+  }
+  try {
     const rawChecked = o.fetchedAt || o.fetched_at || o.prices?.capturedAt || o.prices?.checkedAt || attrs["fetched_at"] || attrs["checked_at"] || "";
     const checkedMs = rawChecked ? new Date(String(rawChecked)).getTime() : NaN;
     if (Number.isFinite(checkedMs) && checkedMs > 0) {
@@ -64891,7 +64896,9 @@ var init_routes = __esm({
           const fb = String(x.o.sellerUrl || "") || merchantSearchFallback(String(x.o.vendor || x.o.seller || ""), String(x.o.title || ""), vertical, { route: x.o.travel?.route, date: x.o.travel?.date });
           return fb ? createMaskingPointer(fb, { offerId: String(x.o.id || "") }) : "";
         })(),
-        isLowest: i === 0,
+        // OWNER 8 Dec: a fare-calendar quote is a route-level "from" price, so it never wears the lowest badge.
+        isLowest: i === 0 && !/calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || "").toLowerCase()),
+        badge: /calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || "").toLowerCase()) ? "FROM" : void 0,
         isLiveScraped: true,
         sourceDomain: hostOf6(String(x.o.sellerUrl || "")),
         deliveryOrEta: x.o.attributes?.eta ? `Delivers in ${x.o.attributes.eta}` : void 0

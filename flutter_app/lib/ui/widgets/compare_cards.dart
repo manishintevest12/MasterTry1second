@@ -138,7 +138,8 @@ class _SiteRows extends StatelessWidget {
             child: _SiteRow(
               row: rows[i],
               vertical: vertical,
-              isBest: i == 0 && rows[i].priceAvailable,
+              // OWNER 8 Dec: a fare-calendar row is a "from" price, not this flight's fare — never badge it BEST.
+              isBest: i == 0 && rows[i].priceAvailable && rows[i].badge != 'FROM',
             ),
           ),
       ],

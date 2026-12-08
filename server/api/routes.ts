@@ -1808,6 +1808,12 @@ export function offerToComparisonItem(o: any, reqTravel: { date?: string; return
   // OWNER 8 Dec ("same date pr same airlines ka price alag bata raha hai makemytrip pr, aisa kyun"): the card said
   // "Available now" for a price we captured hours earlier, so MakeMyTrip looked wrong when its own live quote was
   // cheaper. Every card now carries WHEN its price was checked, so the number is never mistaken for a live quote.
+  // OWNER 8 Dec ("MakeMyTrip ka price alag bata raha hai"): a fare-CALENDAR number is a route-level "from" price,
+  // not that flight's bookable fare. Marking it lets both clients drop the BEST PRICE badge and say "from".
+  try {
+    const basis = String(attrs['price_basis'] || attrs['fare_detail'] || '').toLowerCase();
+    if (/calendar|lowest .*fare|cheapest upcoming/.test(basis)) specs['from price'] = 'yes';
+  } catch { /* never break a card over a label */ }
   try {
     const rawChecked = (o as any).fetchedAt || (o as any).fetched_at || (o as any).prices?.capturedAt
       || (o as any).prices?.checkedAt || attrs['fetched_at'] || attrs['checked_at'] || '';
@@ -2984,7 +2990,9 @@ apiRouter.post('/scan/url', async (req, res) => {
     price: x.price,
     currency: '₹',
     url: (() => { const fb = String(x.o.sellerUrl || '') || merchantSearchFallback(String(x.o.vendor || x.o.seller || ''), String(x.o.title || ''), vertical, { route: x.o.travel?.route, date: x.o.travel?.date }); return fb ? createMaskingPointer(fb, { offerId: String(x.o.id || '') }) : ''; })(),
-    isLowest: i === 0,
+    // OWNER 8 Dec: a fare-calendar quote is a route-level "from" price, so it never wears the lowest badge.
+    isLowest: i === 0 && !/calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || '').toLowerCase()),
+    badge: /calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || '').toLowerCase()) ? 'FROM' : undefined,
     isLiveScraped: true,
     sourceDomain: hostOf(String(x.o.sellerUrl || '')),
     deliveryOrEta: x.o.attributes?.eta ? `Delivers in ${x.o.attributes.eta}` : undefined,

@@ -317,7 +317,7 @@ export const TravelDealRow: React.FC<{ item?: ComparisonItem; group?: OfferGroup
                 <div key={r.item.id + i} className="flex items-center gap-3 px-4 sm:px-5 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-slate-800 truncate">{r.site}{item.vertical === 'cab' && cabVehicleOf(r.item) && <span className="ml-1.5 text-[11px] font-semibold text-slate-500">{cabVehicleOf(r.item)}</span>}</p>
-                    {i === 0 && r.priceAvailable && <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">BEST PRICE</span>}
+                    {i === 0 && r.priceAvailable && String(r.item.specs?.['from price'] || '').toLowerCase() !== 'yes' && <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">BEST PRICE</span>}
                   </div>
                   {/* Owner 24 Oct: app-only rows (Uber/Rapido, price_basis=app_only_fares) say
                       "Fare on app" — the same honest label as the main price and the app. */}
