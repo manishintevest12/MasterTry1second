@@ -1,0 +1,254 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+
+/// Device egress — our own rotating residential network, on real users' phones.
+///
+/// OWNER 8 Dec 2026: "residential proxy hai ni apne paas, apne ko aisa technology bnana hai ki humera hr call aisa lge
+/// ki rotational proxy hai, ab humere paas 500 user hai android mai real user tho ye dikat ni aana chaiye".
+///
+/// WHY: MMT and hermes.goibibo.com refuse our server's datacenter IP at the edge (measured 8 Dec: a real Chrome on
+/// the same box is refused too). Only a home connection answers. Our app already sits on real home connections, so an
+/// idle phone can make one allowlisted request for us and hand back the bytes.
+///
+/// WHAT IT DOES: while the app is in the foreground, on Wi-Fi, above 20% battery, and only if the user has left the
+/// "Help keep prices live" switch on, this worker long-polls one job, performs that single HTTPS request and reports
+/// the response. It never reads the user's data, never sends their cookies, never runs in the background, never uses
+/// mobile data, and stops after [maxJobsPerHour] jobs.
+///
+/// WHAT IT NEVER DOES: touch the user's own traffic or accounts. The server only ever sends a URL from our partner
+/// allowlist with headers it wrote itself; the phone adds nothing of its own.
+class DeviceEgress {
+  DeviceEgress._();
+
+  static const String _kDeviceKey = 't1s_egress_device_key';
+  static const String _kOptIn = 't1s_egress_opt_in';
+  static const String _kNoticeSeen = 't1s_egress_notice_seen';
+  static const int maxJobsPerHour = 60;
+
+  static Timer? _loop;
+  static bool _running = false;
+  static bool _foreground = true;
+  static int _jobsThisHour = 0;
+  static DateTime _hourStart = DateTime.now();
+  static int _served = 0;
+  static int _failed = 0;
+
+  /// Whether the user has agreed to help. Default OFF: nothing leaves a phone until the person says yes.
+  static Future<bool> optIn() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kOptIn) ?? false;
+  }
+
+  static Future<void> setOptIn(bool value) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kOptIn, value);
+    await p.setBool(_kNoticeSeen, true);
+    if (value) {
+      unawaited(start());
+    } else {
+      stop();
+    }
+  }
+
+  static Future<bool> noticeSeen() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getBool(_kNoticeSeen) ?? false;
+  }
+
+  /// Called from the app lifecycle: only a foreground app may help.
+  static void setForeground(bool value) {
+    _foreground = value;
+    if (!value) stop();
+  }
+
+  /// Serve jobs while the app is open. Safe to call more than once.
+  static Future<void> start() async {
+    if (_running) return;
+    if (!await optIn()) return;
+    _running = true;
+    _tick();
+    _loop = Timer.periodic(const Duration(seconds: 8), (_) => _tick());
+  }
+
+  static void stop() {
+    _running = false;
+    _loop?.cancel();
+    _loop = null;
+  }
+
+  static Map<String, Object?> status() => {
+        'running': _running,
+        'served': _served,
+        'failed': _failed,
+        'jobsThisHour': _jobsThisHour,
+        'maxJobsPerHour': maxJobsPerHour,
+      };
+
+  /// One turn of the loop: check the phone is willing and able, then take at most one job.
+  static Future<void> _tick() async {
+    if (_running == false || !_foreground) return;
+    if (!await _phoneCanHelp()) return;
+    if (DateTime.now().difference(_hourStart).inHours >= 1) {
+      _hourStart = DateTime.now();
+      _jobsThisHour = 0;
+    }
+    if (_jobsThisHour >= maxJobsPerHour) return;
+
+    try {
+      final reg = await _register();
+      if (reg == null) return;
+      final job = await _poll(reg);
+      if (job == null) return;
+      _jobsThisHour++;
+      final result = await _perform(job);
+      await _report(reg, job['id'] as String, result);
+    } catch (_) {
+      _failed++;
+    }
+  }
+
+  /// Wi-Fi only, sane battery, and never on a device the user has not opted in.
+  static Future<bool> _phoneCanHelp() async {
+    if (!await optIn()) return false;
+    if (kIsWeb) return false;
+    try {
+      // Only Wi-Fi: a phone on mobile data must never spend the user's plan on our scraping.
+      final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
+      var wifi = false;
+      for (final i in interfaces) {
+        final n = i.name.toLowerCase();
+        if (n.startsWith('wlan') || n.startsWith('wl') || n.contains('wifi')) wifi = true;
+      }
+      if (!wifi) return false;
+    } catch (_) {
+      return false;
+    }
+    try {
+      final level = await _batteryLevel();
+      if (level != null && level < 20) return false;
+    } catch (_) {
+      // A missing battery reading must not be treated as "full" — but it also must not block a phone
+      // that simply does not expose it. The server enforces its own floor as well.
+    }
+    return true;
+  }
+
+  /// Battery percentage, or null when the platform does not expose it without a plugin.
+  static Future<int?> _batteryLevel() async {
+    try {
+      final f = File('/sys/class/power_supply/battery/capacity');
+      if (await f.exists()) {
+        final v = int.tryParse((await f.readAsString()).trim());
+        if (v != null) return v;
+      }
+    } catch (_) {
+      /* not readable on this build */
+    }
+    return null;
+  }
+
+  static Future<String> _deviceKey() async {
+    final p = await SharedPreferences.getInstance();
+    final existing = p.getString(_kDeviceKey);
+    if (existing != null && existing.length >= 16) return existing;
+    final rnd = Random.secure();
+    final key = base64Url.encode(List<int>.generate(24, (_) => rnd.nextInt(256)));
+    await p.setString(_kDeviceKey, key);
+    return key;
+  }
+
+  static Future<Map<String, Object?>?> _register() async {
+    final key = await _deviceKey();
+    final res = await http
+        .post(
+          Uri.parse('$kDefaultApiBase/api/egress/register'),
+          headers: {'content-type': 'application/json', 'user-agent': Try1SecondApi.kAppUserAgent},
+          body: jsonEncode({
+            'deviceKey': key,
+            'wifi': true,
+            'battery': await _batteryLevel(),
+            'appVersion': Try1SecondApi.kAppVersion,
+            'optIn': true,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) return null;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) return null;
+    return {'deviceId': body['deviceId'], 'token': body['token']};
+  }
+
+  static Future<Map<String, dynamic>?> _poll(Map<String, Object?> reg) async {
+    final deviceId = '${reg['deviceId']}';
+    final token = '${reg['token']}';
+    final res = await http.get(
+      Uri.parse('$kDefaultApiBase/api/egress/job?waitMs=8000'),
+      headers: {
+        'x-device-id': deviceId,
+        'x-device-token': token,
+        'user-agent': Try1SecondApi.kAppUserAgent,
+      },
+    ).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) return null;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final job = body['job'];
+    return job is Map<String, dynamic> ? job : null;
+  }
+
+  /// Perform exactly the request the server asked for — nothing of the user's is attached.
+  static Future<Map<String, Object?>> _perform(Map<String, dynamic> job) async {
+    final started = DateTime.now();
+    final url = Uri.parse('${job['url']}');
+    final headers = <String, String>{};
+    final raw = job['headers'];
+    if (raw is Map) {
+      raw.forEach((k, v) => headers['$k'] = '$v');
+    }
+    try {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+      final req = await client.openUrl('${job['method'] ?? 'GET'}', url);
+      headers.forEach(req.headers.set);
+      final bodyText = job['body'];
+      if (bodyText is String && bodyText.isNotEmpty) req.write(bodyText);
+      final resp = await req.close().timeout(const Duration(seconds: 15));
+      final bytes = await resp.fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk));
+      client.close(force: true);
+      _served++;
+      return {
+        'jobId': job['id'],
+        'status': resp.statusCode,
+        'body': utf8.decode(bytes, allowMalformed: true),
+        'contentType': resp.headers.contentType?.toString() ?? '',
+        'tookMs': DateTime.now().difference(started).inMilliseconds,
+      };
+    } catch (e) {
+      _failed++;
+      return {'jobId': job['id'], 'status': 0, 'error': e.toString()};
+    }
+  }
+
+  static Future<void> _report(Map<String, Object?> reg, String jobId, Map<String, Object?> result) async {
+    final deviceId = '${reg['deviceId']}';
+    final token = '${reg['token']}';
+    await http
+        .post(
+          Uri.parse('$kDefaultApiBase/api/egress/result'),
+          headers: {
+            'content-type': 'application/json',
+            'x-device-id': deviceId,
+            'x-device-token': token,
+            'user-agent': Try1SecondApi.kAppUserAgent,
+          },
+          body: jsonEncode({...result, 'jobId': jobId}),
+        )
+        .timeout(const Duration(seconds: 15));
+  }
+}

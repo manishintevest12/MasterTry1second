@@ -21,11 +21,12 @@
  * module only moves bytes.
  */
 import { cffiFetch } from '../common/curlCffiFetch';
+import { deviceEgressAvailable } from '../egress/devicePool';
 import { edgeRelayFetch, isGatedResponse, relayConfigured } from './edgeRelay';
 import { getStore } from '../common/db';
 import { log } from '../common/logger';
 
-export type RescueVia = 'direct' | 'relay' | 'own' | 'scraperapi' | 'reader';
+export type RescueVia = 'direct' | 'relay' | 'device' | 'own' | 'scraperapi' | 'reader';
 
 export interface RescueAttempt {
   via: RescueVia;
@@ -255,11 +256,36 @@ async function viaOwn(url: string, timeoutMs: number): Promise<{ status: number;
   return { status: Number((res as any).status || 0), body: raw };
 }
 
+/**
+ * Rung `device` — our own users' phones as residential egress.
+ *
+ * OWNER 8 Dec 2026: "residential proxy hai ni apne paas ... humere paas 500 user hai android mai real user".
+ * Measured the same day: MMT and hermes.goibibo.com refuse our datacenter ASN at the edge even for a real Chrome, so
+ * no TLS/browser trick can help — only a residential IP can. This rung asks an opted-in, idle, Wi-Fi phone to make
+ * ONE allowlisted request on our behalf and hand back the bytes (server/egress/devicePool.ts).
+ *
+ * Free, so it runs before the paid rung; not configured (no phone online) means it is skipped, never waited on.
+ */
+async function viaDevice(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
+  const { deviceEgressFetch, deviceEgressAvailable } = await import('../egress/devicePool');
+  if (!deviceEgressAvailable(hostOf(url))) throw new Error('no opted-in device online for this host');
+  const res = await deviceEgressFetch(url, { timeoutMs: Math.min(timeoutMs, 12_000) });
+  if (!res) throw new Error('device pool did not answer in time');
+  return { status: res.status, body: res.body };
+}
+
 export function ownRenderAvailable(): boolean { return ownRenderConfigured(); }
+
+/** Cheap, synchronous check: is any opted-in phone able to serve a request right now? */
+function deviceEgressReady(): boolean {
+  try { return deviceEgressAvailable(''); } catch { return false; }
+}
 
 export function rescueRungs(): RescueVia[] {
   const out: RescueVia[] = ['direct'];
   if (relayConfigured()) out.push('relay');
+  // Free at the margin and the only rung that carries a residential IP, so it sits before the browser and paid rungs.
+  if (deviceEgressReady()) out.push('device');
   if (ownRenderConfigured()) out.push('own');
   if (scraperKey()) out.push('scraperapi');
   if (readerEnabled()) out.push('reader');
@@ -395,6 +421,7 @@ export async function rescueFetch(url: string, opts: RescueOpts = {}): Promise<R
     try {
       const res = via === 'direct' ? await viaDirect(url, timeoutMs)
         : via === 'relay' ? await viaRelay(url, timeoutMs)
+        : via === 'device' ? await viaDevice(url, timeoutMs)
         : via === 'own' ? await viaOwn(url, timeoutMs)
         : via === 'scraperapi' ? await viaScraperApi(url, timeoutMs, opts.render)
         : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));

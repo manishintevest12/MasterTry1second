@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/app_state.dart';
 import '../../core/auth.dart';
+import '../../core/device_egress.dart';
 import '../../core/theme.dart';
 import '../widgets/kit.dart';
 import 'alerts_screen.dart';
@@ -138,8 +139,48 @@ class _ProfileScreenState extends State<ProfileScreen> {
             T1SOutlineButton('My Price Alerts', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AlertsScreen())), icon: Icons.notifications_active_outlined),
           ],
           const SizedBox(height: 14),
+          _egressCard(context),
+          const SizedBox(height: 14),
         ],
       ),
+    );
+  }
+
+  /// OWNER 8 Dec: our own residential egress, made visible instead of hidden.
+  ///
+  /// The phone can help keep partner prices live, but only with an explicit yes, only on Wi-Fi, only while the app is
+  /// open, and only for URLs on our partner list. It never touches the person's own traffic, accounts or data, and
+  /// the switch turns it off instantly.
+  Widget _egressCard(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: DeviceEgress.optIn(),
+      builder: (c, snap) {
+        final on = snap.data ?? false;
+        return Box(
+          padding: const EdgeInsets.all(13),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.wifi_tethering_rounded, size: 16, color: T1SColors.emerald600),
+              const SizedBox(width: 7),
+              Expanded(child: Text('Help keep prices live', style: tx(c, 12.5, w: FontWeight.w900))),
+              Switch(
+                value: on,
+                activeThumbColor: T1SColors.emerald600,
+                onChanged: (v) async {
+                  await DeviceEgress.setOptIn(v);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ]),
+            Text(
+              on
+                  ? 'On: while this app is open on Wi-Fi, it makes a few price checks a minute for you. It never uses mobile data, never runs in the background, and never sees your accounts or browsing.'
+                  : 'Off: nothing leaves your phone. Turn this on and, while the app is open on Wi-Fi, it helps fetch a few partner prices a minute so our comparisons stay live.',
+              style: tx(c, 10.5, color: muted(c)),
+            ),
+          ]),
+        );
+      },
     );
   }
 

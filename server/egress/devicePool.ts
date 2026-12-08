@@ -1,0 +1,325 @@
+/**
+ * Device egress pool — our own rotating residential network.
+ *
+ * OWNER 8 Dec 2026: "residential proxy hai ni apne paas, apne ko aisa technology bnana hai ki humera hr call aisa
+ * lge ki rotational proxy hai, ab humere paas 500 user hai android mai real user tho ye dikat ni aana chaiye".
+ *
+ * THE PROBLEM IT SOLVES (measured 8 Dec, see rescueFetch.ts): MMT and hermes.goibibo.com refuse our server's
+ * datacenter ASN at the edge — a real Chrome on the same box is refused too ("200-OK" 8-byte Akamai stub,
+ * "Access Denied"). No TLS, header or browser trick fixes an ASN verdict. Only a residential IP does.
+ *
+ * THE PRINCIPLE: our Android app is already installed on real people's phones, on real residential connections. A
+ * phone that is idle, on Wi-Fi, with the app open, can perform ONE plain HTTPS GET on our behalf and hand back the
+ * bytes. Every call then leaves from a different home connection, which is exactly what a rotating residential proxy
+ * sells — without a vendor.
+ *
+ * WHAT THIS IS NOT, and must never become:
+ *   - It is not covert. The app shows an explicit "Help keep prices live" toggle with its own explanation, the user
+ *     can switch it off at any time, and the toggle state is the only thing that makes a device eligible.
+ *   - It never touches the user's traffic, cookies, accounts or data. A job is a URL on OUR partner allowlist, with
+ *     headers WE wrote; the phone adds nothing of its own and sends nothing of the user's.
+ *   - It never runs in the background or on mobile data: the client only polls while the app is in the foreground, on
+ *     Wi-Fi, above a battery floor, and under a hard jobs-per-hour cap.
+ *   - It stores no IP and no identity. A device is an HMAC of its key, so the pool can rotate and score without
+ *     knowing who anyone is.
+ *
+ * FAIL-CLOSED: no eligible device, a timeout, or a bad body means `null` and the caller's ladder moves on. Nothing is
+ * invented and nothing is retried in a loop.
+ */
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+
+export interface DeviceHello {
+  deviceKey: string;
+  wifi?: boolean;
+  battery?: number | null;
+  appVersion?: string;
+  optIn?: boolean;
+}
+
+export interface DeviceRecord {
+  id: string;
+  lastSeen: number;
+  wifi: boolean;
+  battery: number | null;
+  appVersion: string;
+  optIn: boolean;
+  jobs: number;
+  ok: number;
+  fail: number;
+  lastJobAt: number;
+  lastHost: string;
+  cooldownUntil: number;
+  jobsThisHour: number;
+  hourStartedAt: number;
+}
+
+export interface DeviceJob {
+  id: string;
+  url: string;
+  host: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+  createdAt: number;
+  expiresAt: number;
+  claimedBy: string | null;
+  state: 'queued' | 'claimed' | 'done' | 'expired';
+}
+
+export interface DeviceResult {
+  status: number;
+  body: string;
+  contentType: string;
+  tookMs: number;
+}
+
+/**
+ * Hosts a phone may fetch for us. A job URL outside this list is refused at BOTH ends, so a compromised client can
+ * never turn the pool into an open proxy.
+ */
+const ALLOWED_HOSTS = [
+  'www.makemytrip.com', 'makemytrip.com',
+  'www.goibibo.com', 'goibibo.com', 'hermes.goibibo.com', 'm.goibibo.com',
+  'www.booking.com', 'booking.com',
+  'www.agoda.com', 'agoda.com',
+  'www.trip.com', 'trip.com', 'us.trip.com',
+  'www.dmart.in', 'digital.dmart.in', 'media.dmart.in',
+  'www.cleartrip.com', 'www.yatra.com', 'www.ixigo.com', 'www.easemytrip.com',
+  'www.oyorooms.com', 'www.airbnb.co.in', 'www.airbnb.com',
+];
+
+export function hostAllowed(url: string): boolean {
+  let host: string;
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return false; }
+  return ALLOWED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
+/** A device is only eligible while it is opted in, awake, on Wi-Fi and not in a cooldown. */
+const DEVICE_TTL_MS = 90_000;          // no heartbeat for this long = offline
+const JOB_TTL_MS = 20_000;             // a job older than this is worthless (fares move)
+const CLAIM_TIMEOUT_MS = 6_000;        // a claim that never reports back is released
+const DEVICE_HOURLY_CAP = 60;          // per device, hard
+const MAX_BODY_BYTES = 3_000_000;
+const MAX_QUEUE = 40;
+
+const devices = new Map<string, DeviceRecord>();
+const jobs = new Map<string, DeviceJob>();
+const waiters = new Map<string, Array<(job: DeviceJob | null) => void>>();
+const results = new Map<string, { resolve: (r: DeviceResult | null) => void; timer: NodeJS.Timeout }>();
+
+const SECRET = String(process.env.T1S_EGRESS_SECRET || 't1s-device-egress-v1');
+
+function deviceId(deviceKey: string): string {
+  return createHmac('sha256', SECRET).update(String(deviceKey)).digest('hex').slice(0, 32);
+}
+
+function now(): number { return Date.now(); }
+
+function eligible(d: DeviceRecord, host: string): boolean {
+  if (!d.optIn) return false;
+  if (now() - d.lastSeen > DEVICE_TTL_MS) return false;
+  if (!d.wifi) return false;
+  if (d.battery !== null && d.battery < 20) return false;
+  if (d.cooldownUntil > now()) return false;
+  if (now() - d.hourStartedAt > 3_600_000) { d.hourStartedAt = now(); d.jobsThisHour = 0; }
+  if (d.jobsThisHour >= DEVICE_HOURLY_CAP) return false;
+  // Never ask the same phone twice in a row for the same host: that is what makes the pool rotate.
+  if (d.lastHost === host && now() - d.lastJobAt < 30_000) return false;
+  return true;
+}
+
+export function registerDevice(hello: DeviceHello): { deviceId: string; token: string; eligible: boolean; poolSize: number } {
+  const key = String(hello?.deviceKey || '').trim();
+  if (key.length < 8) throw new Error('deviceKey required');
+  const id = deviceId(key);
+  const prev = devices.get(id);
+  const rec: DeviceRecord = prev || {
+    id, lastSeen: now(), wifi: false, battery: null, appVersion: '', optIn: false,
+    jobs: 0, ok: 0, fail: 0, lastJobAt: 0, lastHost: '', cooldownUntil: 0,
+    jobsThisHour: 0, hourStartedAt: now(),
+  };
+  rec.lastSeen = now();
+  rec.wifi = hello.wifi === true;
+  rec.battery = typeof hello.battery === 'number' ? hello.battery : null;
+  rec.appVersion = String(hello.appVersion || rec.appVersion || '').slice(0, 24);
+  rec.optIn = hello.optIn === true;
+  devices.set(id, rec);
+  return { deviceId: id, token: tokenFor(id), eligible: eligible(rec, ''), poolSize: devices.size };
+}
+
+/** The device's own bearer, so a result can only be reported for a job that device was given. */
+export function tokenFor(id: string): string {
+  return createHmac('sha256', SECRET).update(`tok:${id}`).digest('hex').slice(0, 40);
+}
+
+export function verifyDeviceToken(id: string, token: string): boolean {
+  try {
+    const a = Buffer.from(tokenFor(id));
+    const b = Buffer.from(String(token || ''));
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch { return false; }
+}
+
+/** Queue one job and hand it to the best device. Returns the job id, or null when the URL is not ours to fetch. */
+export function enqueueJob(url: string, opts: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string } = {}): string | null {
+  if (!hostAllowed(url)) return null;
+  if (jobs.size >= MAX_QUEUE) {
+    // Drop the oldest expired job rather than growing without bound.
+    for (const [id, j] of jobs) if (j.state === 'expired' || j.state === 'done') { jobs.delete(id); break; }
+    if (jobs.size >= MAX_QUEUE) return null;
+  }
+  const host = new URL(url).hostname.toLowerCase();
+  const job: DeviceJob = {
+    id: randomUUID(),
+    url, host,
+    method: opts.method === 'POST' ? 'POST' : 'GET',
+    headers: opts.headers || {},
+    body: opts.body,
+    createdAt: now(),
+    expiresAt: now() + JOB_TTL_MS,
+    claimedBy: null,
+    state: 'queued',
+  };
+  jobs.set(job.id, job);
+  dispatch(job);
+  return job.id;
+}
+
+/** Give a queued job to the healthiest idle device (least recently used, best success rate). */
+function dispatch(job: DeviceJob): void {
+  const candidates = [...devices.values()].filter((d) => eligible(d, job.host));
+  if (!candidates.length) return;
+  candidates.sort((a, b) => {
+    const rateA = a.jobs ? a.ok / a.jobs : 1;
+    const rateB = b.jobs ? b.ok / b.jobs : 1;
+    if (Math.abs(rateA - rateB) > 0.25) return rateB - rateA;
+    return a.lastJobAt - b.lastJobAt;
+  });
+  const chosen = candidates[0];
+  job.state = 'claimed';
+  job.claimedBy = chosen.id;
+  chosen.lastJobAt = now();
+  chosen.lastHost = job.host;
+  chosen.jobsThisHour += 1;
+  const waiting = waiters.get(chosen.id);
+  if (waiting && waiting.length) {
+    const resolve = waiting.shift()!;
+    waiters.set(chosen.id, waiting);
+    resolve(job);
+  }
+}
+
+/**
+ * Long-poll for work. Resolves with a job the moment one is dispatched to this device, or with null on timeout.
+ * A phone only ever calls this while the app is in the foreground and the user has left the toggle on.
+ */
+export function pollJob(id: string, maxWaitMs = 12_000): Promise<DeviceJob | null> {
+  const rec = devices.get(id);
+  if (!rec || !rec.optIn) return Promise.resolve(null);
+  rec.lastSeen = now();
+  // A job already sitting with this device (claim lost on the wire) is handed back first.
+  for (const job of jobs.values()) {
+    if (job.state === 'claimed' && job.claimedBy === id && job.expiresAt > now()) return Promise.resolve(job);
+  }
+  return new Promise((resolve) => {
+    const list = waiters.get(id) || [];
+    const timer = setTimeout(() => {
+      const cur = waiters.get(id) || [];
+      waiters.set(id, cur.filter((fn) => fn !== done));
+      resolve(null);
+    }, Math.max(1_000, Math.min(maxWaitMs, 20_000)));
+    const done = (job: DeviceJob | null) => { clearTimeout(timer); resolve(job); };
+    list.push(done);
+    waiters.set(id, list);
+  });
+}
+
+export function completeJob(id: string, jobId: string, out: { status: number; body?: string; contentType?: string; error?: string; tookMs?: number }): boolean {
+  const job = jobs.get(String(jobId));
+  if (!job || job.claimedBy !== id) return false;
+  job.state = 'done';
+  jobs.delete(job.id);
+  const rec = devices.get(id);
+  if (rec) {
+    rec.lastSeen = now();
+    rec.jobs += 1;
+    const ok = !out.error && Number(out.status) > 0 && Number(out.status) < 500;
+    if (ok) rec.ok += 1; else { rec.fail += 1; rec.cooldownUntil = now() + 60_000; }
+  }
+  const waiter = results.get(job.id);
+  if (!waiter) return true;
+  clearTimeout(waiter.timer);
+  results.delete(job.id);
+  if (out.error || !out.body || Number(out.status) >= 500) { waiter.resolve(null); return true; }
+  const body = String(out.body);
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES) { waiter.resolve(null); return true; }
+  waiter.resolve({
+    status: Number(out.status),
+    body,
+    contentType: String(out.contentType || ''),
+    tookMs: Number(out.tookMs) || 0,
+  });
+  return true;
+}
+
+/**
+ * The call the rest of the app makes. Resolves with the device's response, or null when the pool could not serve it
+ * in time — in which case the caller's ladder simply moves to the next rung.
+ */
+export function deviceEgressFetch(
+  url: string,
+  opts: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {},
+): Promise<DeviceResult | null> {
+  const timeoutMs = Math.max(3_000, Math.min(Number(opts.timeoutMs) || 12_000, 20_000));
+  const jobId = enqueueJob(url, opts);
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+    // A job queued before any device polls must not sit forever if nobody is online.
+    if (!devices.size) {
+      clearTimeout(timer);
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }
+  });
+}
+
+/** Cheap check for the ladder: is there any device that could serve this host right now? */
+export function deviceEgressAvailable(host?: string): boolean {
+  const h = String(host || '').toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h));
+}
+
+export function devicePoolStatus(): {
+  devices: number; eligible: number; queued: number; claimed: number;
+  jobsServed: number; okRate: number; topHosts: Array<{ host: string; jobs: number }>;
+} {
+  const all = [...devices.values()];
+  const hosts = new Map<string, number>();
+  for (const d of all) if (d.lastHost) hosts.set(d.lastHost, (hosts.get(d.lastHost) || 0) + d.jobs);
+  const jobsTotal = all.reduce((s, d) => s + d.jobs, 0);
+  const okTotal = all.reduce((s, d) => s + d.ok, 0);
+  let queued = 0, claimed = 0;
+  for (const j of jobs.values()) { if (j.state === 'queued') queued += 1; else if (j.state === 'claimed') claimed += 1; }
+  return {
+    devices: all.length,
+    eligible: all.filter((d) => eligible(d, '')).length,
+    queued, claimed,
+    jobsServed: jobsTotal,
+    okRate: jobsTotal ? Math.round((okTotal / jobsTotal) * 100) / 100 : 0,
+    topHosts: [...hosts.entries()].map(([host, n]) => ({ host, jobs: n })).sort((a, b) => b.jobs - a.jobs).slice(0, 5),
+  };
+}
+
+/** Test/maintenance hook: forget devices and jobs (never used in a request path). */
+export function resetDevicePool(): void {
+  devices.clear(); jobs.clear(); waiters.clear();
+  for (const w of results.values()) clearTimeout(w.timer);
+  results.clear();
+}

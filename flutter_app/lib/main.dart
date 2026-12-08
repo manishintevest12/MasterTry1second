@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/device_egress.dart';
 import 'core/app_state.dart';
 import 'core/grocery_cart.dart';
 import 'core/deep_links.dart';
@@ -49,7 +50,7 @@ class Try1SecondApp extends StatefulWidget {
   State<Try1SecondApp> createState() => _Try1SecondAppState();
 }
 
-class _Try1SecondAppState extends State<Try1SecondApp> {
+class _Try1SecondAppState extends State<Try1SecondApp> with WidgetsBindingObserver {
   final _state = AppState.instance;
   bool _dark = false;
   bool _ready = false;
@@ -58,11 +59,25 @@ class _Try1SecondAppState extends State<Try1SecondApp> {
   void initState() {
     super.initState();
     _state.store.darkModeNotifier.addListener(_onDarkFromStore);
+    // OWNER 8 Dec: our own residential egress. A phone only helps while the app is open, on Wi-Fi, and only if the
+    // person left the switch on; it never runs in the background and never touches their own traffic.
+    WidgetsBinding.instance.addObserver(this);
+    DeviceEgress.setForeground(true);
+    unawaited(DeviceEgress.start());
     _boot();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    DeviceEgress.setForeground(foreground);
+    if (foreground) unawaited(DeviceEgress.start());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    DeviceEgress.stop();
     _state.store.darkModeNotifier.removeListener(_onDarkFromStore);
     super.dispose();
   }

@@ -16,6 +16,7 @@ import { fillMoviePricesFromBand, movieAnswerIsUnpricedSnapshot } from '../searc
 import { cachedRead } from './readPathCache';
 import { enforceAccountKind, requestedAccountKind } from '../search/accountTypeGate';
 import { proxyPoolStatus } from '../common/proxyRotator';
+import { registerDevice, pollJob, completeJob, devicePoolStatus, verifyDeviceToken } from '../egress/devicePool';
 import { runProxyDiscovery, listStoredProxies } from '../common/proxyDiscovery';
 import { resolveEcomDepartment } from '../lens/ecomDepartments';
 import { recallGood, recallGoodForVertical, rememberGood } from '../search/lastKnownGood';
@@ -5845,6 +5846,64 @@ apiRouter.post('/auth/otp/recovery', async (req, res) => {
   const u = rows[0];
   const token = await issueSessionToken(Number(u.id));
   res.json({ success: true, token, user: { id: Number(u.id), email: u.email, role: u.role, displayName: u.display_name || undefined } });
+});
+
+// ============ Device egress pool (our users' phones as residential egress) ============
+/**
+ * OWNER 8 Dec 2026: "residential proxy hai ni apne paas ... humere paas 500 user hai android mai real user".
+ *
+ * These three endpoints are the whole client contract, and they sit BEFORE the auth wall on purpose: a phone must be
+ * able to help without signing in, and nothing here is tied to an account. Identity is an HMAC of the device key, so
+ * the pool can rotate and score without knowing who anyone is. A device only ever receives a URL from OUR partner
+ * allowlist, with headers WE wrote, and reports back the bytes it got.
+ *
+ * Public by design, safe by construction:
+ *   - `/egress/register` needs nothing but a device key; it returns the device's own bearer.
+ *   - `/egress/job` long-polls only while the app is open, on Wi-Fi, above the battery floor, under the hourly cap.
+ *   - `/egress/result` can only answer a job that same device was given.
+ */
+apiRouter.post('/egress/register', async (req, res) => {
+  try {
+    const out = registerDevice(req.body || {});
+    res.json({ success: true, ...out, pollMs: 8000, maxJobsPerHour: 60, note: 'Opt-in only. Wi-Fi only. Foreground only. No user data ever leaves the phone.' });
+  } catch (e: any) {
+    res.status(400).json({ success: false, error: String(e?.message || e) });
+  }
+});
+
+apiRouter.get('/egress/job', async (req, res) => {
+  const id = String(req.headers['x-device-id'] || req.query.deviceId || '');
+  const token = String(req.headers['x-device-token'] || req.query.token || '');
+  if (!id || !verifyDeviceToken(id, token)) return res.status(401).json({ success: false, error: 'device token invalid' });
+  try {
+    const job = await pollJob(id, Number(req.query.waitMs) || 10_000);
+    if (!job) return res.json({ success: true, job: null });
+    res.json({
+      success: true,
+      job: { id: job.id, url: job.url, method: job.method, headers: job.headers, body: job.body, expiresAt: job.expiresAt },
+    });
+  } catch (e: any) {
+    res.status(500).json({ success: false, error: String(e?.message || e) });
+  }
+});
+
+apiRouter.post('/egress/result', async (req, res) => {
+  const id = String(req.headers['x-device-id'] || req.body?.deviceId || '');
+  const token = String(req.headers['x-device-token'] || req.body?.token || '');
+  if (!id || !verifyDeviceToken(id, token)) return res.status(401).json({ success: false, error: 'device token invalid' });
+  const accepted = completeJob(id, String(req.body?.jobId || ''), {
+    status: Number(req.body?.status) || 0,
+    body: typeof req.body?.body === 'string' ? req.body.body : '',
+    contentType: String(req.body?.contentType || ''),
+    error: req.body?.error ? String(req.body.error).slice(0, 200) : undefined,
+    tookMs: Number(req.body?.tookMs) || 0,
+  });
+  res.json({ success: accepted });
+});
+
+// Owner-only view of the pool (no identities: devices are HMACs, never keys or numbers).
+apiRouter.get('/egress/stats', async (req, res) => {
+  res.json({ success: true, ...devicePoolStatus() });
 });
 
 // ============ Rewards: referrals & spins (Section 18) ============

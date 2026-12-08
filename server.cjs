@@ -912,9 +912,9 @@ function recordSourcePrices(vertical, query, offers) {
     if (!(p > 0)) continue;
     perSource.set(sid, Math.min(perSource.get(sid) ?? Infinity, p));
   }
-  const now = Date.now();
+  const now2 = Date.now();
   for (const [sid, price2] of perSource) {
-    store7[`${vertical}|${sid}`] = { price: Math.round(price2 * 100) / 100, query: String(query || "").slice(0, 80), at: now };
+    store7[`${vertical}|${sid}`] = { price: Math.round(price2 * 100) / 100, query: String(query || "").slice(0, 80), at: now2 };
   }
   if (perSource.size) persistSoon();
 }
@@ -1078,10 +1078,10 @@ async function l2Set(key, value, ttlSec) {
   if (!r || settings.redisRestUrl) await restSet(`t1s:${key}`, value, ttlSec);
 }
 async function cacheGet(key) {
-  const now = Date.now();
+  const now2 = Date.now();
   const l1e = l1.get(key);
-  if (l1e && l1e.expiresAt > now) return { value: l1e.value, fresh: true, stale: false };
-  if (l1e && l1e.staleUntil > now) return { value: l1e.value, fresh: false, stale: true };
+  if (l1e && l1e.expiresAt > now2) return { value: l1e.value, fresh: true, stale: false };
+  if (l1e && l1e.staleUntil > now2) return { value: l1e.value, fresh: false, stale: true };
   const raw = await l2Get(key);
   if (raw) {
     try {
@@ -3133,9 +3133,9 @@ var init_quantityIntent = __esm({
 function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-function parseSpokenDate(text, now = /* @__PURE__ */ new Date()) {
+function parseSpokenDate(text, now2 = /* @__PURE__ */ new Date()) {
   const t = text.toLowerCase();
-  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const base = new Date(now2.getFullYear(), now2.getMonth(), now2.getDate());
   const add = (n) => {
     const d = new Date(base);
     d.setDate(d.getDate() + n);
@@ -3165,11 +3165,11 @@ function extractRoute(text) {
   const title = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   return `${title(a)} to ${title(b)}`;
 }
-function istToday(now = /* @__PURE__ */ new Date()) {
-  const ist = new Date(now.getTime() + 5.5 * 36e5);
+function istToday(now2 = /* @__PURE__ */ new Date()) {
+  const ist = new Date(now2.getTime() + 5.5 * 36e5);
   return new Date(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
 }
-function interpretAssistantQuestion(raw, now = istToday()) {
+function interpretAssistantQuestion(raw, now2 = istToday()) {
   const norm13 = normalizeAssistantQuestion(raw);
   const text = norm13.text;
   if (text.replace(/\s/g, "").length < 2) return { understood: false, vertical: null, query: "", reply: 'Type or say what you want to compare, e.g. "Delhi to Mumbai flight".' };
@@ -3199,7 +3199,7 @@ function interpretAssistantQuestion(raw, now = istToday()) {
   if (!vertical || !(vertical in LABEL)) {
     return { understood: false, vertical: null, query: text, reply: 'I could not tell which category that is. Try "Delhi to Mumbai flight", "hotels in Goa" or a product name.' };
   }
-  const date = ["flights", "bus", "cab", "hotels", "movies"].includes(vertical) ? parseSpokenDate(text, now) : void 0;
+  const date = ["flights", "bus", "cab", "hotels", "movies"].includes(vertical) ? parseSpokenDate(text, now2) : void 0;
   let query;
   if (["flights", "bus", "cab"].includes(vertical)) {
     query = route2 || text.replace(FILLER, " ").replace(/\s+/g, " ").trim();
@@ -3349,7 +3349,7 @@ function readVertical(text, normalizedKeyword) {
   }
   return { vertical: null, evidence };
 }
-function readQuestion(raw, now = /* @__PURE__ */ new Date()) {
+function readQuestion(raw, now2 = /* @__PURE__ */ new Date()) {
   const original = String(raw || "").trim().slice(0, 300);
   if (original.replace(/\s/g, "").length < 2) {
     return { vertical: null, query: "", evidence: ["too-short"] };
@@ -3366,7 +3366,7 @@ function readQuestion(raw, now = /* @__PURE__ */ new Date()) {
   const pincode = readPincode(text);
   const passengers = readPassengers(text);
   const nearMe = isNearMe(text);
-  const date = readIsoDate(text) || parseSpokenDate(text, now);
+  const date = readIsoDate(text) || parseSpokenDate(text, now2);
   if (route2) evidence.push("route");
   if (quantity) evidence.push(`quantity:${quantity.label}`);
   if (budget2) evidence.push(`budget:${budget2}`);
@@ -3974,9 +3974,9 @@ var init_db = __esm({
        * test env skips the throttle (single-process, synchronous durability).
        */
       maybeReload() {
-        const now = Date.now();
-        if (settings.env !== "test" && now - this.lastReloadAt < 5e3) return;
-        this.lastReloadAt = now;
+        const now2 = Date.now();
+        if (settings.env !== "test" && now2 - this.lastReloadAt < 5e3) return;
+        this.lastReloadAt = now2;
         try {
           const st = import_fs.default.statSync(this.file);
           if (st.mtimeMs > this.lastMtimeMs + 1) {
@@ -4263,10 +4263,10 @@ __export(health_exports, {
   recordSuccess: () => recordSuccess,
   resetHealthForTests: () => resetHealthForTests
 });
-function mandatedProbeDue(sourceId, now = Date.now()) {
+function mandatedProbeDue(sourceId, now2 = Date.now()) {
   const last = mandatedProbes.get(sourceId) ?? 0;
-  if (now - last < mandatedProbeMs()) return false;
-  mandatedProbes.set(sourceId, now);
+  if (now2 - last < mandatedProbeMs()) return false;
+  mandatedProbes.set(sourceId, now2);
   return true;
 }
 function resetHealthForTests() {
@@ -4293,10 +4293,10 @@ function getHealth(sourceId) {
 function getAllHealth() {
   return [...health.values()];
 }
-function canAttempt(sourceId, now = Date.now()) {
+function canAttempt(sourceId, now2 = Date.now()) {
   const h = getHealth(sourceId);
   if (h.state === "CIRCUIT_OPEN" && h.circuitOpenUntil) {
-    if (now < new Date(h.circuitOpenUntil).getTime()) return false;
+    if (now2 < new Date(h.circuitOpenUntil).getTime()) return false;
     const updated = { ...h, state: "DEGRADED", circuitOpenUntil: null };
     health.set(sourceId, updated);
     log.info("Health", `Circuit half-open for ${sourceId}, probing`);
@@ -4521,8 +4521,8 @@ function withinBudget(leg) {
 function nextProxy(skip = /* @__PURE__ */ new Set()) {
   const pool2 = loadLegs().filter((l) => !skip.has(l.url));
   if (!pool2.length) return null;
-  const now = Date.now();
-  const healthy = pool2.filter((l) => l.parkedUntil <= now);
+  const now2 = Date.now();
+  const healthy = pool2.filter((l) => l.parkedUntil <= now2);
   const usable = healthy.length ? healthy : pool2.slice().sort((a, b) => a.parkedUntil - b.parkedUntil);
   const fast = usable.filter((l) => withinBudget(l)).sort((a, b) => a.latencyMs - b.latencyMs);
   const unmeasured = usable.filter((l) => l.samples === 0);
@@ -4564,24 +4564,24 @@ function noteProxyResult(url, result) {
 }
 function proxyPoolStatus() {
   loadLegs();
-  const now = Date.now();
+  const now2 = Date.now();
   return {
     enabled: rotationEnabled(),
     tries: rotationTries(),
     size: legs.length,
-    healthy: legs.filter((l) => l.parkedUntil <= now).length,
-    parked: legs.filter((l) => l.parkedUntil > now).length,
+    healthy: legs.filter((l) => l.parkedUntil <= now2).length,
+    parked: legs.filter((l) => l.parkedUntil > now2).length,
     latencyBudgetMs: LATENCY_BUDGET_MS,
-    fast: legs.filter((l) => l.parkedUntil <= now && withinBudget(l)).length,
+    fast: legs.filter((l) => l.parkedUntil <= now2 && withinBudget(l)).length,
     legs: legs.map((l) => ({
       label: l.label,
       ok: l.ok,
       fails: l.fails,
       streak: l.streak,
-      parkedForSec: l.parkedUntil > now ? Math.ceil((l.parkedUntil - now) / 1e3) : 0,
+      parkedForSec: l.parkedUntil > now2 ? Math.ceil((l.parkedUntil - now2) / 1e3) : 0,
       lastStatus: l.lastStatus,
       lastError: l.lastError,
-      usedSecAgo: l.usedAt ? Math.round((now - l.usedAt) / 1e3) : null,
+      usedSecAgo: l.usedAt ? Math.round((now2 - l.usedAt) / 1e3) : null,
       latencyMs: l.latencyMs,
       samples: l.samples,
       withinBudgetMs: withinBudget(l),
@@ -5001,11 +5001,11 @@ var init_curlCffiFetch = __esm({
 
 // server/common/httpClient.ts
 function takeToken(sourceId, maxPerMinute) {
-  const now = Date.now();
-  const b = buckets3.get(sourceId) || { tokens: maxPerMinute, lastRefill: now };
-  const refill = (now - b.lastRefill) / 6e4 * maxPerMinute;
+  const now2 = Date.now();
+  const b = buckets3.get(sourceId) || { tokens: maxPerMinute, lastRefill: now2 };
+  const refill = (now2 - b.lastRefill) / 6e4 * maxPerMinute;
   b.tokens = Math.min(maxPerMinute, b.tokens + refill);
-  b.lastRefill = now;
+  b.lastRefill = now2;
   if (b.tokens < 1) {
     buckets3.set(sourceId, b);
     return false;
@@ -5917,14 +5917,14 @@ function healGatedSource(key, opts = {}) {
 async function healGatedSourceInner(key, opts = {}) {
   const target = GATE_TARGETS[key];
   if (!target) return { source: key, ran: false, reason: "no heal target for this source", tried: 0, kept: 0 };
-  const now = (opts.now || Date.now)();
+  const now2 = (opts.now || Date.now)();
   const stateFile = opts.stateFile || STATE_FILE;
   const poolFile = opts.poolFile || GATED_POOL_FILE;
   const state = readState(stateFile);
   const last = state[key];
   const cooldown = cooldownFor(Number(last?.zeroStreak || 0));
-  if (!opts.force && last && now - last.at < cooldown) {
-    const left = Math.round((cooldown - (now - last.at)) / 6e4);
+  if (!opts.force && last && now2 - last.at < cooldown) {
+    const left = Math.round((cooldown - (now2 - last.at)) / 6e4);
     return {
       source: key,
       ran: false,
@@ -5939,7 +5939,7 @@ async function healGatedSourceInner(key, opts = {}) {
     const report = await discover({ target, poolFile, limit: opts.limit ?? 60, concurrency: 8 });
     if (before.length) mergePool(poolFile, before);
     const zeroStreak = report.kept.length ? 0 : Number(last?.zeroStreak || 0) + 1;
-    state[key] = { at: now, kept: report.kept.length, tried: report.probed ?? 0, zeroStreak };
+    state[key] = { at: now2, kept: report.kept.length, tried: report.probed ?? 0, zeroStreak };
     writeState(state, stateFile);
     const result = {
       source: key,
@@ -6316,6 +6316,291 @@ var init_amazonIn = __esm({
   }
 });
 
+// server/egress/devicePool.ts
+var devicePool_exports = {};
+__export(devicePool_exports, {
+  completeJob: () => completeJob,
+  deviceEgressAvailable: () => deviceEgressAvailable,
+  deviceEgressFetch: () => deviceEgressFetch,
+  devicePoolStatus: () => devicePoolStatus,
+  enqueueJob: () => enqueueJob,
+  hostAllowed: () => hostAllowed,
+  pollJob: () => pollJob,
+  registerDevice: () => registerDevice,
+  resetDevicePool: () => resetDevicePool,
+  tokenFor: () => tokenFor,
+  verifyDeviceToken: () => verifyDeviceToken
+});
+function hostAllowed(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return ALLOWED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+function deviceId(deviceKey) {
+  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(String(deviceKey)).digest("hex").slice(0, 32);
+}
+function now() {
+  return Date.now();
+}
+function eligible(d, host) {
+  if (!d.optIn) return false;
+  if (now() - d.lastSeen > DEVICE_TTL_MS) return false;
+  if (!d.wifi) return false;
+  if (d.battery !== null && d.battery < 20) return false;
+  if (d.cooldownUntil > now()) return false;
+  if (now() - d.hourStartedAt > 36e5) {
+    d.hourStartedAt = now();
+    d.jobsThisHour = 0;
+  }
+  if (d.jobsThisHour >= DEVICE_HOURLY_CAP) return false;
+  if (d.lastHost === host && now() - d.lastJobAt < 3e4) return false;
+  return true;
+}
+function registerDevice(hello) {
+  const key = String(hello?.deviceKey || "").trim();
+  if (key.length < 8) throw new Error("deviceKey required");
+  const id = deviceId(key);
+  const prev = devices.get(id);
+  const rec = prev || {
+    id,
+    lastSeen: now(),
+    wifi: false,
+    battery: null,
+    appVersion: "",
+    optIn: false,
+    jobs: 0,
+    ok: 0,
+    fail: 0,
+    lastJobAt: 0,
+    lastHost: "",
+    cooldownUntil: 0,
+    jobsThisHour: 0,
+    hourStartedAt: now()
+  };
+  rec.lastSeen = now();
+  rec.wifi = hello.wifi === true;
+  rec.battery = typeof hello.battery === "number" ? hello.battery : null;
+  rec.appVersion = String(hello.appVersion || rec.appVersion || "").slice(0, 24);
+  rec.optIn = hello.optIn === true;
+  devices.set(id, rec);
+  return { deviceId: id, token: tokenFor(id), eligible: eligible(rec, ""), poolSize: devices.size };
+}
+function tokenFor(id) {
+  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(`tok:${id}`).digest("hex").slice(0, 40);
+}
+function verifyDeviceToken(id, token) {
+  try {
+    const a = Buffer.from(tokenFor(id));
+    const b = Buffer.from(String(token || ""));
+    return a.length === b.length && (0, import_node_crypto.timingSafeEqual)(a, b);
+  } catch {
+    return false;
+  }
+}
+function enqueueJob(url, opts = {}) {
+  if (!hostAllowed(url)) return null;
+  if (jobs.size >= MAX_QUEUE) {
+    for (const [id, j] of jobs) if (j.state === "expired" || j.state === "done") {
+      jobs.delete(id);
+      break;
+    }
+    if (jobs.size >= MAX_QUEUE) return null;
+  }
+  const host = new URL(url).hostname.toLowerCase();
+  const job = {
+    id: (0, import_node_crypto.randomUUID)(),
+    url,
+    host,
+    method: opts.method === "POST" ? "POST" : "GET",
+    headers: opts.headers || {},
+    body: opts.body,
+    createdAt: now(),
+    expiresAt: now() + JOB_TTL_MS,
+    claimedBy: null,
+    state: "queued"
+  };
+  jobs.set(job.id, job);
+  dispatch(job);
+  return job.id;
+}
+function dispatch(job) {
+  const candidates = [...devices.values()].filter((d) => eligible(d, job.host));
+  if (!candidates.length) return;
+  candidates.sort((a, b) => {
+    const rateA = a.jobs ? a.ok / a.jobs : 1;
+    const rateB = b.jobs ? b.ok / b.jobs : 1;
+    if (Math.abs(rateA - rateB) > 0.25) return rateB - rateA;
+    return a.lastJobAt - b.lastJobAt;
+  });
+  const chosen = candidates[0];
+  job.state = "claimed";
+  job.claimedBy = chosen.id;
+  chosen.lastJobAt = now();
+  chosen.lastHost = job.host;
+  chosen.jobsThisHour += 1;
+  const waiting = waiters.get(chosen.id);
+  if (waiting && waiting.length) {
+    const resolve = waiting.shift();
+    waiters.set(chosen.id, waiting);
+    resolve(job);
+  }
+}
+function pollJob(id, maxWaitMs = 12e3) {
+  const rec = devices.get(id);
+  if (!rec || !rec.optIn) return Promise.resolve(null);
+  rec.lastSeen = now();
+  for (const job of jobs.values()) {
+    if (job.state === "claimed" && job.claimedBy === id && job.expiresAt > now()) return Promise.resolve(job);
+  }
+  return new Promise((resolve) => {
+    const list = waiters.get(id) || [];
+    const timer = setTimeout(() => {
+      const cur = waiters.get(id) || [];
+      waiters.set(id, cur.filter((fn) => fn !== done));
+      resolve(null);
+    }, Math.max(1e3, Math.min(maxWaitMs, 2e4)));
+    const done = (job) => {
+      clearTimeout(timer);
+      resolve(job);
+    };
+    list.push(done);
+    waiters.set(id, list);
+  });
+}
+function completeJob(id, jobId, out) {
+  const job = jobs.get(String(jobId));
+  if (!job || job.claimedBy !== id) return false;
+  job.state = "done";
+  jobs.delete(job.id);
+  const rec = devices.get(id);
+  if (rec) {
+    rec.lastSeen = now();
+    rec.jobs += 1;
+    const ok3 = !out.error && Number(out.status) > 0 && Number(out.status) < 500;
+    if (ok3) rec.ok += 1;
+    else {
+      rec.fail += 1;
+      rec.cooldownUntil = now() + 6e4;
+    }
+  }
+  const waiter = results.get(job.id);
+  if (!waiter) return true;
+  clearTimeout(waiter.timer);
+  results.delete(job.id);
+  if (out.error || !out.body || Number(out.status) >= 500) {
+    waiter.resolve(null);
+    return true;
+  }
+  const body = String(out.body);
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES) {
+    waiter.resolve(null);
+    return true;
+  }
+  waiter.resolve({
+    status: Number(out.status),
+    body,
+    contentType: String(out.contentType || ""),
+    tookMs: Number(out.tookMs) || 0
+  });
+  return true;
+}
+function deviceEgressFetch(url, opts = {}) {
+  const timeoutMs = Math.max(3e3, Math.min(Number(opts.timeoutMs) || 12e3, 2e4));
+  const jobId = enqueueJob(url, opts);
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+    if (!devices.size) {
+      clearTimeout(timer);
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }
+  });
+}
+function deviceEgressAvailable(host) {
+  const h = String(host || "").toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h));
+}
+function devicePoolStatus() {
+  const all = [...devices.values()];
+  const hosts = /* @__PURE__ */ new Map();
+  for (const d of all) if (d.lastHost) hosts.set(d.lastHost, (hosts.get(d.lastHost) || 0) + d.jobs);
+  const jobsTotal = all.reduce((s, d) => s + d.jobs, 0);
+  const okTotal = all.reduce((s, d) => s + d.ok, 0);
+  let queued = 0, claimed = 0;
+  for (const j of jobs.values()) {
+    if (j.state === "queued") queued += 1;
+    else if (j.state === "claimed") claimed += 1;
+  }
+  return {
+    devices: all.length,
+    eligible: all.filter((d) => eligible(d, "")).length,
+    queued,
+    claimed,
+    jobsServed: jobsTotal,
+    okRate: jobsTotal ? Math.round(okTotal / jobsTotal * 100) / 100 : 0,
+    topHosts: [...hosts.entries()].map(([host, n]) => ({ host, jobs: n })).sort((a, b) => b.jobs - a.jobs).slice(0, 5)
+  };
+}
+function resetDevicePool() {
+  devices.clear();
+  jobs.clear();
+  waiters.clear();
+  for (const w of results.values()) clearTimeout(w.timer);
+  results.clear();
+}
+var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, SECRET;
+var init_devicePool = __esm({
+  "server/egress/devicePool.ts"() {
+    import_node_crypto = require("node:crypto");
+    ALLOWED_HOSTS = [
+      "www.makemytrip.com",
+      "makemytrip.com",
+      "www.goibibo.com",
+      "goibibo.com",
+      "hermes.goibibo.com",
+      "m.goibibo.com",
+      "www.booking.com",
+      "booking.com",
+      "www.agoda.com",
+      "agoda.com",
+      "www.trip.com",
+      "trip.com",
+      "us.trip.com",
+      "www.dmart.in",
+      "digital.dmart.in",
+      "media.dmart.in",
+      "www.cleartrip.com",
+      "www.yatra.com",
+      "www.ixigo.com",
+      "www.easemytrip.com",
+      "www.oyorooms.com",
+      "www.airbnb.co.in",
+      "www.airbnb.com"
+    ];
+    DEVICE_TTL_MS = 9e4;
+    JOB_TTL_MS = 2e4;
+    DEVICE_HOURLY_CAP = 60;
+    MAX_BODY_BYTES = 3e6;
+    MAX_QUEUE = 40;
+    devices = /* @__PURE__ */ new Map();
+    jobs = /* @__PURE__ */ new Map();
+    waiters = /* @__PURE__ */ new Map();
+    results = /* @__PURE__ */ new Map();
+    SECRET = String(process.env.T1S_EGRESS_SECRET || "t1s-device-egress-v1");
+  }
+});
+
 // server/sources/rescueFetch.ts
 var rescueFetch_exports = {};
 __export(rescueFetch_exports, {
@@ -6459,12 +6744,27 @@ async function viaOwn(url, timeoutMs) {
   }
   return { status: Number(res.status || 0), body: raw };
 }
+async function viaDevice(url, timeoutMs) {
+  const { deviceEgressFetch: deviceEgressFetch2, deviceEgressAvailable: deviceEgressAvailable2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
+  if (!deviceEgressAvailable2(hostOf(url))) throw new Error("no opted-in device online for this host");
+  const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 12e3) });
+  if (!res) throw new Error("device pool did not answer in time");
+  return { status: res.status, body: res.body };
+}
 function ownRenderAvailable() {
   return ownRenderConfigured();
+}
+function deviceEgressReady() {
+  try {
+    return deviceEgressAvailable("");
+  } catch {
+    return false;
+  }
 }
 function rescueRungs() {
   const out = ["direct"];
   if (relayConfigured()) out.push("relay");
+  if (deviceEgressReady()) out.push("device");
   if (ownRenderConfigured()) out.push("own");
   if (scraperKey()) out.push("scraperapi");
   if (readerEnabled()) out.push("reader");
@@ -6575,7 +6875,7 @@ async function rescueFetch(url, opts = {}) {
   for (const via of order) {
     const started4 = Date.now();
     try {
-      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "own" ? await viaOwn(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));
+      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "device" ? await viaDevice(url, timeoutMs) : via === "own" ? await viaOwn(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));
       const verdict = looksUsable(res.status, res.body, minHtmlBytes, opts.validate);
       if (res.body.length > best.body.length) best = res;
       attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started4 });
@@ -6603,6 +6903,7 @@ var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL
 var init_rescueFetch = __esm({
   "server/sources/rescueFetch.ts"() {
     init_curlCffiFetch();
+    init_devicePool();
     init_edgeRelay();
     init_db();
     init_logger();
@@ -6901,8 +7202,8 @@ function parseTataCliq(rawBody, source, pageUrl) {
   const items = [];
   const seen = /* @__PURE__ */ new Set();
   for (const grp of groups) {
-    const results = grp?.product_search_page?.search_result || [];
-    for (const p of results) {
+    const results2 = grp?.product_search_page?.search_result || [];
+    for (const p of results2) {
       const name = String(p.productname || p.productTitle || "").trim();
       const price2 = Number(p.price?.sellingPrice?.doubleValue);
       if (!name || !Number.isFinite(price2) || price2 <= 0) continue;
@@ -7970,7 +8271,7 @@ async function amazonViaReader(url, source) {
     return [];
   }
 }
-var import_node_crypto, q, JM_PIN_CITY, ecommerceWorker;
+var import_node_crypto2, q, JM_PIN_CITY, ecommerceWorker;
 var init_ecommerce = __esm({
   "server/workers/verticals/ecommerce.ts"() {
     init_verticalWorker();
@@ -7991,7 +8292,7 @@ var init_ecommerce = __esm({
     init_relianceDigital();
     init_shopsy();
     init_digihaat();
-    import_node_crypto = require("node:crypto");
+    import_node_crypto2 = require("node:crypto");
     init_httpClient();
     init_curlCffiFetch();
     q = (ctx) => String(ctx.query.entityName || ctx.query.rawQuery || "").trim();
@@ -8191,7 +8492,7 @@ var init_ecommerce = __esm({
             const url = `https://searchbff.tatacliq.com/v2/products/mpl/search?searchText=${searchText}&${params}&originalSearchText=${encodeURIComponent(term)}`;
             const key = "Vwdu3LWvHSOhAusUG9xfFw==";
             const ts = String(Math.floor(Date.now() / 1e3));
-            const cipher = (0, import_node_crypto.createCipheriv)("aes-192-cbc", Buffer.from(key, "utf8"), Buffer.alloc(16, 0));
+            const cipher = (0, import_node_crypto2.createCipheriv)("aes-192-cbc", Buffer.from(key, "utf8"), Buffer.alloc(16, 0));
             const token = cipher.update(ts, "utf8", "base64") + cipher.final("base64");
             const r = await cffiFetch(url, {
               impersonate: "chrome",
@@ -9346,16 +9647,16 @@ function extractAirbnbSearchResults(deferred) {
     if (!Array.isArray(ncd)) return [];
     for (const entry of ncd) {
       if (!entry || typeof entry !== "object") continue;
-      const results = entry?.data?.presentation?.staysSearch?.results?.searchResults;
-      if (Array.isArray(results) && results.length) return results;
+      const results2 = entry?.data?.presentation?.staysSearch?.results?.searchResults;
+      if (Array.isArray(results2) && results2.length) return results2;
     }
   } catch {
   }
   return [];
 }
-function parseAirbnbStays(results) {
+function parseAirbnbStays(results2) {
   const stays = [];
-  for (const r of results) {
+  for (const r of results2) {
     if (!r || r.__typename !== "StaySearchResult") continue;
     const name = String(r.subtitle || r.nameLocalized?.localizedStringWithTranslationPreference || "").trim();
     if (!name) continue;
@@ -9475,11 +9776,11 @@ function parseIxigoHotels(html2, source, pageUrl, city) {
   } catch {
     return [];
   }
-  const results = root?.props?.pageProps?.hotelsData?.result?.searchResults;
-  if (!Array.isArray(results)) return [];
+  const results2 = root?.props?.pageProps?.hotelsData?.result?.searchResults;
+  if (!Array.isArray(results2)) return [];
   const items = [];
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  for (const h of results.slice(0, 60)) {
+  for (const h of results2.slice(0, 60)) {
     const name = String(h.name || "").trim();
     const fare = Number(h.fareDetail?.displayedBaseFare);
     if (!name || !Number.isFinite(fare) || fare <= 0) continue;
@@ -10176,7 +10477,7 @@ function hostOf2(url) {
     return "";
   }
 }
-function hostAllowed(url) {
+function hostAllowed2(url) {
   const host = hostOf2(url);
   if (!host || !/^https?:\/\//i.test(url)) return false;
   if (BAD_HOSTS.some((b) => host.includes(b))) return false;
@@ -10212,7 +10513,7 @@ async function bingImages(query, opts = {}) {
       for (const chunk2 of chunks) {
         const image = decodeEntities((chunk2.match(/^([^&"]+)/) || [])[1] || "").trim();
         if (!/^https?:\/\//i.test(image)) continue;
-        if (!hostAllowed(image)) continue;
+        if (!hostAllowed2(image)) continue;
         const title = decodeEntities((chunk2.match(/t&quot;:&quot;(.*?)&quot;/) || [])[1] || "");
         const page = decodeEntities((chunk2.match(/purl&quot;:&quot;(.*?)&quot;/) || [])[1] || "");
         rows.push({ image, page, title, host: hostOf2(image) });
@@ -10247,10 +10548,10 @@ async function imageFetchOk(url, timeoutMs = 4e3) {
   }
 }
 function proxySecret() {
-  return process.env.AFFILIATE_SECRET || import_node_crypto2.default.createHash("sha256").update(`${process.env.DATABASE_URL || process.env.MYSQL_URL || "try1second"}#nearby-image`).digest("hex");
+  return process.env.AFFILIATE_SECRET || import_node_crypto3.default.createHash("sha256").update(`${process.env.DATABASE_URL || process.env.MYSQL_URL || "try1second"}#nearby-image`).digest("hex");
 }
 function sign(payload) {
-  return import_node_crypto2.default.createHmac("sha256", proxySecret()).update(payload).digest("base64url").slice(0, 32);
+  return import_node_crypto3.default.createHmac("sha256", proxySecret()).update(payload).digest("base64url").slice(0, 32);
 }
 function proxiedImage(url) {
   const src2 = String(url || "").trim();
@@ -10265,12 +10566,12 @@ function resolveProxiedImage(token) {
   const expect = sign(payload);
   if (sig.length !== expect.length) return null;
   try {
-    if (!import_node_crypto2.default.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return null;
+    if (!import_node_crypto3.default.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return null;
     const j = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     const url = String(j?.u || "");
     if (!/^https?:\/\//i.test(url)) return null;
     if (Number(j?.e) < Date.now()) return null;
-    if (!hostAllowed(url)) return null;
+    if (!hostAllowed2(url)) return null;
     const host = hostOf2(url);
     if (!host.includes(".") || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return null;
     if (/(^|\.)(localhost|internal|local|arpa)$/.test(host)) return null;
@@ -10279,10 +10580,10 @@ function resolveProxiedImage(token) {
     return null;
   }
 }
-var import_node_crypto2, BAD_HOSTS, BAD_WORDS, IMAGE_EXT, IMAGE_CDN_HINT, cache4, CACHE_TTL_MS, PROXY_TTL_MS;
+var import_node_crypto3, BAD_HOSTS, BAD_WORDS, IMAGE_EXT, IMAGE_CDN_HINT, cache4, CACHE_TTL_MS, PROXY_TTL_MS;
 var init_webImages = __esm({
   "server/nearby/webImages.ts"() {
-    import_node_crypto2 = __toESM(require("node:crypto"), 1);
+    import_node_crypto3 = __toESM(require("node:crypto"), 1);
     init_curlCffiFetch();
     init_logger();
     BAD_HOSTS = [
@@ -11419,14 +11720,14 @@ function buildAgodaCitySearchVars(cityId, checkin, checkout, pageNumber = 1) {
   const los = Number.isFinite(outMs) && outMs > inMs ? Math.max(1, Math.round((outMs - inMs) / 864e5)) : 1;
   const ci = `${checkin}T00:00:00.000Z`;
   const co = new Date(inMs + los * 864e5).toISOString().slice(0, 10) + "T00:00:00.000Z";
-  const now = nowIso();
+  const now2 = nowIso();
   const searchId = crypto.randomUUID();
   return {
     CitySearchRequest: {
       cityId,
       searchRequest: {
         searchCriteria: {
-          bookingDate: now,
+          bookingDate: now2,
           checkInDate: ci,
           los,
           rooms: 1,
@@ -11534,7 +11835,7 @@ function buildAgodaCitySearchVars(cityId, checkin, checkout, pageNumber = 1) {
         sessionInfo: { isLogin: false, memberId: 0, sessionId: 1 }
       },
       pricing: {
-        bookingDate: now,
+        bookingDate: now2,
         checkIn: ci,
         checkout: co,
         currency: "INR",
@@ -12335,9 +12636,9 @@ var init_hotels = __esm({
             } catch {
               throw new AcquisitionError("MALFORMED_RESPONSE", "Airbnb deferred state not valid JSON");
             }
-            const results = extractAirbnbSearchResults(deferred);
-            if (results.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "Airbnb deferred state had no stays");
-            const stays = parseAirbnbStays(results);
+            const results2 = extractAirbnbSearchResults(deferred);
+            if (results2.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "Airbnb deferred state had no stays");
+            const stays = parseAirbnbStays(results2);
             if (stays.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "Airbnb results had no parseable stays");
             return stampStayDates(parseAirbnbOffers(stays, ctx.source, city), checkin, checkout);
           }
@@ -17242,7 +17543,7 @@ var init_cathayTsp = __esm({
 // server/workers/parsers/britishAirwaysPaa.ts
 function baIntegrityToken(dep, from, to) {
   const raw = `${dep.toUpperCase()}${from.toUpperCase()}${to}`;
-  const hex = (0, import_node_crypto3.createHash)("sha256").update(raw).digest("hex");
+  const hex = (0, import_node_crypto4.createHash)("sha256").update(raw).digest("hex");
   return Buffer.from(hex, "hex").toString("base64");
 }
 function baDeeplink(from, to, dep) {
@@ -17343,10 +17644,10 @@ function baFlightItems(flights, source, fromCity, toCity, fromCode, toCode, dep)
     }
   }));
 }
-var import_node_crypto3, BA_AVAILABILITY_API, BA_GRANT_API, BA_CABIN_HELPER, BA_FLIGHTLIST, isoTime2;
+var import_node_crypto4, BA_AVAILABILITY_API, BA_GRANT_API, BA_CABIN_HELPER, BA_FLIGHTLIST, isoTime2;
 var init_britishAirwaysPaa = __esm({
   "server/workers/parsers/britishAirwaysPaa.ts"() {
-    import_node_crypto3 = require("node:crypto");
+    import_node_crypto4 = require("node:crypto");
     init_contract();
     BA_AVAILABILITY_API = "https://www.britishairways.com/api/sc4/badotcomadapter-paa/rs/v1/flightavailability/search";
     BA_GRANT_API = "https://www.britishairways.com/api/grant";
@@ -28637,9 +28938,9 @@ async function olaRateCardsLive(cityId, timezone, rcKey) {
   const r = await cffiFetch(`${OLA_RC_BASE}/fleet/pricing/v1/ratecard/all`, { impersonate: "chrome", timeoutMs: 3e4, method: "POST", headers: { ...H2, "x-timezone": timezone || "IST" }, body: JSON.stringify({ city_id: cityId, country: "IN", service_type: { p2p: null }, user_request_time: null }) });
   if (r.status !== 200 || !(r.body || "").includes("p2p")) throw new AcquisitionError("SERVER_ERROR", `Ola rate-card DB HTTP ${r.status}`, r.status);
   const j = JSON.parse(r.body || "{}");
-  const now = Date.now();
+  const now2 = Date.now();
   const isDate = (s) => s ? (/* @__PURE__ */ new Date(s.replace(" ", "T") + (s.includes("+") ? "" : "+05:30"))).getTime() : NaN;
-  const cards = (j.p2p || []).filter((c) => !c.deleted_at && c.status === "approved" && c.rate_card_type === "base" && (!c.valid_to || isDate(c.valid_to) > now) && (!c.valid_from || isDate(c.valid_from) <= now) && (c.threshold_type == null || c.threshold_type === "distance_based") && (Number(c.base_fare) || 0) >= 0 && (Number(c.rate_per_km) || Number(c.rate_per_unit_distance) || 0) > 0);
+  const cards = (j.p2p || []).filter((c) => !c.deleted_at && c.status === "approved" && c.rate_card_type === "base" && (!c.valid_to || isDate(c.valid_to) > now2) && (!c.valid_from || isDate(c.valid_from) <= now2) && (c.threshold_type == null || c.threshold_type === "distance_based") && (Number(c.base_fare) || 0) >= 0 && (Number(c.rate_per_km) || Number(c.rate_per_unit_distance) || 0) > 0);
   if (cards.length) {
     _olaRcCache.set(cityId, { at: Date.now(), cards });
     cachePut(rcKey, cards, Math.round(OLA_RC_TTL_MS / 1e3), 7 * 24 * 3600);
@@ -29307,7 +29608,7 @@ function parseBlinkit(rawBody, source, pageUrl, cityLabel, cap2 = 16) {
   }
   const snippets = root?.response?.snippets;
   if (!Array.isArray(snippets)) return [];
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now2 = (/* @__PURE__ */ new Date()).toISOString();
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const sn of snippets) {
@@ -29352,7 +29653,7 @@ function parseBlinkit(rawBody, source, pageUrl, cityLabel, cap2 = 16) {
     }));
     if (out.length >= cap2) break;
   }
-  void now;
+  void now2;
   return out;
 }
 var init_blinkit = __esm({
@@ -29472,7 +29773,7 @@ ${v}\r
     const dom = new JSDOM(html2.replace(m[0], ""), { url, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
     const w = dom.window;
     Object.defineProperty(w, "crypto", {
-      value: { ...w.crypto || {}, subtle: import_node_crypto4.webcrypto.subtle, getRandomValues: (b) => import_node_crypto4.webcrypto.getRandomValues(b) },
+      value: { ...w.crypto || {}, subtle: import_node_crypto5.webcrypto.subtle, getRandomValues: (b) => import_node_crypto5.webcrypto.getRandomValues(b) },
       configurable: true,
       writable: true
     });
@@ -29529,10 +29830,10 @@ ${v}\r
   }
   return { mintAwsWafToken, wafGet, isChallenged: (status, body) => status === 202 || status === 200 && body.includes("gokuProps") };
 }
-var import_node_crypto4, UA4, CACHE_TTL_MS3, tokenCache;
+var import_node_crypto5, UA4, CACHE_TTL_MS3, tokenCache;
 var init_awsWafChallenge = __esm({
   "server/common/awsWafChallenge.ts"() {
-    import_node_crypto4 = require("node:crypto");
+    import_node_crypto5 = require("node:crypto");
     init_logger();
     UA4 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
     CACHE_TTL_MS3 = 15e4;
@@ -29746,7 +30047,7 @@ function imTokenize(term) {
 }
 function buildImItems(products, term, cityLabel, sourceUrl, cap2) {
   const tokens3 = imTokenize(term);
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now2 = (/* @__PURE__ */ new Date()).toISOString();
   const scored = [];
   for (const p of products) {
     const v = (p.variations || [])[0] || {};
@@ -29787,7 +30088,7 @@ function buildImItems(products, term, cityLabel, sourceUrl, cap2) {
         sourceReference: v.skuId,
         extractedFields: ["displayName", "variations[0].price.offerPrice", "variations[0].price.mrp", "inStock"]
       },
-      fetchedAt: now
+      fetchedAt: now2
     };
     scored.push({ item, score });
   }
@@ -30195,7 +30496,7 @@ var init_grocery = __esm({
             let pending = calls.slice();
             while (pending.length) {
               const batch = pending.splice(0, 6);
-              const results = await Promise.allSettled(batch.map(async (c) => {
+              const results2 = await Promise.allSettled(batch.map(async (c) => {
                 const url = gridUrl(c);
                 const r = await cffiFetch(url, { impersonate: "chrome", headers: IM_HEADERS, timeoutMs: 15e3 });
                 if (r.status !== 200 || !r.body) return null;
@@ -30205,7 +30506,7 @@ var init_grocery = __esm({
                   return null;
                 }
               }));
-              for (const res of results) {
+              for (const res of results2) {
                 if (res.status !== "fulfilled" || !res.value) continue;
                 const before = products.length;
                 collectImProducts(res.value.json, products);
@@ -30361,15 +30662,15 @@ async function collectCandidates(spec) {
 }
 async function saveEndpointOverride(sourceId, key, value, evidenceUrl, bundleUrl) {
   const store7 = getStore();
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
   const upd = await store7.execute(
     "UPDATE source_endpoint_overrides SET value = ?, evidence_url = ?, bundle_url = ?, healed_at = ? WHERE source_id = ? AND rule_key = ?",
-    [value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now, sourceId, key]
+    [value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now2, sourceId, key]
   );
   if (!upd.affectedRows) {
     await store7.execute(
       "INSERT INTO source_endpoint_overrides (source_id, rule_key, value, evidence_url, bundle_url, healed_at) VALUES (?, ?, ?, ?, ?, ?)",
-      [sourceId, key, value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now]
+      [sourceId, key, value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now2]
     );
   }
 }
@@ -30582,8 +30883,8 @@ function bmsBuyTicketsUrl(region, eventCode, dateISO) {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(dateISO || "")) ? String(dateISO) : istTodayISO();
   return `https://in.bookmyshow.com/movies/${region.regionCode}/${region.regionSlug}/buytickets/${encodeURIComponent(code)}/${d.replace(/-/g, "")}`;
 }
-function istTodayISO(now = /* @__PURE__ */ new Date()) {
-  const ist = new Date(now.getTime() + (5 * 60 + 30) * 6e4);
+function istTodayISO(now2 = /* @__PURE__ */ new Date()) {
+  const ist = new Date(now2.getTime() + (5 * 60 + 30) * 6e4);
   return ist.toISOString().slice(0, 10);
 }
 function bmsBookingCode(pageUrl) {
@@ -31432,8 +31733,8 @@ var init_district = __esm({
 function slugPath(s) {
   return String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
-function istDateISO(now = /* @__PURE__ */ new Date()) {
-  return new Date(now.getTime() + (5 * 60 + 30) * 6e4).toISOString().slice(0, 10);
+function istDateISO(now2 = /* @__PURE__ */ new Date()) {
+  return new Date(now2.getTime() + (5 * 60 + 30) * 6e4).toISOString().slice(0, 10);
 }
 function encSessionId(ctx) {
   const cid = String(ctx.cid ?? ctx.cinemaId ?? "").trim();
@@ -32726,35 +33027,35 @@ async function pvrJson(url) {
   }
 }
 async function pvrCities() {
-  const now = Date.now();
-  if (pvrCityCache && now - pvrCityCache.at < PVR_CITY_TTL_MS) return pvrCityCache.cities;
+  const now2 = Date.now();
+  if (pvrCityCache && now2 - pvrCityCache.at < PVR_CITY_TTL_MS) return pvrCityCache.cities;
   const cities = parsePvrCities(await pvrJson(PVR_API.cities));
-  if (cities.length) pvrCityCache = { at: now, cities };
+  if (cities.length) pvrCityCache = { at: now2, cities };
   return cities;
 }
 async function pvrCinemasFor(city) {
   const key = String(city.cityId);
-  const now = Date.now();
+  const now2 = Date.now();
   const hit = pvrCinemaCache.get(key);
-  if (hit && now - hit.at < PVR_CINEMA_TTL_MS) return hit.cinemas;
+  if (hit && now2 - hit.at < PVR_CINEMA_TTL_MS) return hit.cinemas;
   const lat = city.latitude ?? 0;
   const long = city.longitude ?? 0;
   const json = await pvrJson(
     `${PVR_API.cinemas}?cityId=${city.cityId}&city=${city.cityId}&lat=${lat}&long=${long}&listingType=LIST_VIEW`
   );
   const cinemas = parsePvrCinemas(json);
-  if (cinemas.length) pvrCinemaCache.set(key, { at: now, cinemas });
+  if (cinemas.length) pvrCinemaCache.set(key, { at: now2, cinemas });
   return cinemas;
 }
 async function pvrFilmForCity(city, queryTerm) {
   const key = `${city.cityId}|${queryTerm.toLowerCase()}`;
-  const now = Date.now();
+  const now2 = Date.now();
   const hit = pvrFilmCache.get(key);
-  if (hit && now - hit.at < PVR_FILM_TTL_MS) return hit.film;
+  if (hit && now2 - hit.at < PVR_FILM_TTL_MS) return hit.film;
   const cinemas = (await pvrCinemasFor(city)).slice(0, PVR_MAX_CINEMAS);
   if (!cinemas.length) return null;
   const match = (title) => matchesQuery(title, queryTerm);
-  const deadline = now + PVR_FETCH_BUDGET_MS;
+  const deadline = now2 + PVR_FETCH_BUDGET_MS;
   const settled = await Promise.all(
     cinemas.map(async (cinema) => {
       if (Date.now() > deadline) return null;
@@ -32772,7 +33073,7 @@ async function pvrFilmForCity(city, queryTerm) {
   if (pvrFilmCache.size > 200) pvrFilmCache.delete(pvrFilmCache.keys().next().value);
   return film;
 }
-var import_node_crypto5, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, normQuery, bmsLastPrice, moviesWorker, PVR_CITY_TTL_MS, PVR_CINEMA_TTL_MS, PVR_FILM_TTL_MS, PVR_MAX_CINEMAS, PVR_FETCH_BUDGET_MS, pvrCityCache, pvrCinemaCache, pvrFilmCache, MOVIE_WARM_CITIES;
+var import_node_crypto6, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, normQuery, bmsLastPrice, moviesWorker, PVR_CITY_TTL_MS, PVR_CINEMA_TTL_MS, PVR_FILM_TTL_MS, PVR_MAX_CINEMAS, PVR_FETCH_BUDGET_MS, pvrCityCache, pvrCinemaCache, pvrFilmCache, MOVIE_WARM_CITIES;
 var init_movies = __esm({
   "server/workers/verticals/movies.ts"() {
     init_verticalWorker();
@@ -32788,7 +33089,7 @@ var init_movies = __esm({
     init_districtGw();
     init_imdbRatings();
     init_bmsLive();
-    import_node_crypto5 = require("node:crypto");
+    import_node_crypto6 = require("node:crypto");
     GW_TTL_MS = 9e4;
     GW_COLD_WAIT_MS = 2200;
     gwAggCache = /* @__PURE__ */ new Map();
@@ -32829,7 +33130,7 @@ var init_movies = __esm({
             const payload = JSON.parse(res.body);
             const stripTokens = (normCity(region.regionName) + " " + normCity(String(ctx.query.location?.city || ""))).split(" ").filter(Boolean);
             const queryTerm = entity ? effectiveMovieQuery(extractMovieQuery(entity, stripTokens)) : "";
-            const fingerprint = (0, import_node_crypto5.createHash)("sha256").update(res.body).digest("hex").slice(0, 16);
+            const fingerprint = (0, import_node_crypto6.createHash)("sha256").update(res.body).digest("hex").slice(0, 16);
             let cards = parseMovieCards(payload, ctx.source, region, queryTerm, fingerprint);
             if (cards.length === 0 && queryTerm) {
               const playing = parseMovieCards(payload, ctx.source, region, "", fingerprint);
@@ -35883,8 +36184,8 @@ function getAdapter(source) {
   return ADAPTERS[source.method];
 }
 function pickSlowRetries(failed, sources2, opts) {
-  const now = opts.now ?? Date.now();
-  const remaining = opts.deadlineAt ? opts.deadlineAt - now : Infinity;
+  const now2 = opts.now ?? Date.now();
+  const remaining = opts.deadlineAt ? opts.deadlineAt - now2 : Infinity;
   if (Number.isFinite(remaining) && remaining <= (opts.reserveMs ?? 3e3) + 2e3) return [];
   const perRetryMs = Math.min(opts.perRetryMs ?? 7e3, Number.isFinite(remaining) ? remaining - (opts.reserveMs ?? 3e3) : opts.perRetryMs ?? 7e3);
   if (perRetryMs < 2500) return [];
@@ -36154,14 +36455,14 @@ async function loadSellerMemory(key, staleAfterMs) {
     return [];
   }
 }
-function mergeSellerMemory(liveOffers, snaps, now = Date.now()) {
+function mergeSellerMemory(liveOffers, snaps, now2 = Date.now()) {
   const offers = [...liveOffers || []];
   const liveSellers = new Set(offers.map(sellerKeyOf).filter(Boolean));
   const restored = [];
   for (const snap of snaps || []) {
     if (!snap?.seller || !Array.isArray(snap.rows) || !snap.rows.length) continue;
     if (liveSellers.has(snap.seller)) continue;
-    const age = snap.fetchedAt ? Math.max(0, now - new Date(snap.fetchedAt).getTime()) : null;
+    const age = snap.fetchedAt ? Math.max(0, now2 - new Date(snap.fetchedAt).getTime()) : null;
     for (const row of snap.rows) {
       const copy = { ...row };
       copy.attributes = { ...row?.attributes || {}, seller_memory: "1" };
@@ -36549,14 +36850,14 @@ var init_validation = __esm({
 
 // server/pipeline/freshness.ts
 function computeFreshness(offer, clock3, policy, isLiveAcquisition, validated) {
-  const now = Date.now();
+  const now2 = Date.now();
   const fetched = new Date(clock3.fetchedAt).getTime();
   const sourceUpdated = clock3.sourceUpdatedAt ? new Date(clock3.sourceUpdatedAt).getTime() : null;
-  if (clock3.expiresAt && new Date(clock3.expiresAt).getTime() < now) return "EXPIRED";
+  if (clock3.expiresAt && new Date(clock3.expiresAt).getTime() < now2) return "EXPIRED";
   if (sourceUpdated && sourceUpdated > fetched) return "UNVERIFIED";
-  if (validated && isLiveAcquisition && (now - fetched) / 1e3 <= policy.liveVerifiedTtlSec) return "LIVE_VERIFIED";
-  if ((now - fetched) / 1e3 <= policy.freshTtlSec) return validated ? "FRESH" : "UNVERIFIED";
-  if ((now - fetched) / 1e3 <= policy.maxStaleSec) return validated ? "AGING" : "STALE";
+  if (validated && isLiveAcquisition && (now2 - fetched) / 1e3 <= policy.liveVerifiedTtlSec) return "LIVE_VERIFIED";
+  if ((now2 - fetched) / 1e3 <= policy.freshTtlSec) return validated ? "FRESH" : "UNVERIFIED";
+  if ((now2 - fetched) / 1e3 <= policy.maxStaleSec) return validated ? "AGING" : "STALE";
   return validated ? "STALE" : "EXPIRED";
 }
 function isServable(status) {
@@ -36779,8 +37080,8 @@ function cjDeepUrl(base, deepUrl) {
 }
 async function resolveHop(linkinrUrl, campaignId) {
   const cached3 = hops.get(campaignId);
-  const now = Date.now();
-  if (cached3 && now - cached3.at < (cached3.ok ? HOP_TTL_MS : FAIL_TTL_MS)) return cached3;
+  const now2 = Date.now();
+  if (cached3 && now2 - cached3.at < (cached3.ok ? HOP_TTL_MS : FAIL_TTL_MS)) return cached3;
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 6e3);
@@ -36792,11 +37093,11 @@ async function resolveHop(linkinrUrl, campaignId) {
     }).finally(() => clearTimeout(t));
     const loc = res.headers.get("location") || "";
     const base = cjClickBase(loc);
-    const hop = base ? { base, at: now, ok: true } : { base: "", at: now, ok: false };
+    const hop = base ? { base, at: now2, ok: true } : { base: "", at: now2, ok: false };
     hops.set(campaignId, hop);
     return hop;
   } catch {
-    const hop = { base: "", at: now, ok: false };
+    const hop = { base: "", at: now2, ok: false };
     hops.set(campaignId, hop);
     return hop;
   }
@@ -39547,13 +39848,13 @@ __export(resourceGuard_exports, {
   startResourceGovernor: () => startResourceGovernor
 });
 function sample() {
-  const now = Date.now();
+  const now2 = Date.now();
   const usage = process.cpuUsage(lastCpu);
-  const elapsedMs = Math.max(1, now - lastCpuAt);
+  const elapsedMs = Math.max(1, now2 - lastCpuAt);
   const instant = (usage.user + usage.system) / 1e3 / elapsedMs * 100;
   cpuPct = cpuPct === 0 ? instant : cpuPct * 0.6 + instant * 0.4;
   lastCpu = process.cpuUsage();
-  lastCpuAt = now;
+  lastCpuAt = now2;
   const cores = Math.max(1, import_node_os2.default.cpus().length);
   const loadPerCore = import_node_os2.default.loadavg()[0] / cores;
   const heap = heapPct();
@@ -39602,16 +39903,16 @@ function writeBoots(logged) {
   } catch {
   }
 }
-function quietBoot(now = Date.now()) {
+function quietBoot(now2 = Date.now()) {
   const logged = readBoots();
-  return Boolean(logged.quietUntil && now < logged.quietUntil);
+  return Boolean(logged.quietUntil && now2 < logged.quietUntil);
 }
-function noteBoot(now = Date.now()) {
+function noteBoot(now2 = Date.now()) {
   const logged = readBoots();
-  logged.boots = logged.boots.filter((t) => now - t < STORM_WINDOW_MS);
-  logged.boots.push(now);
+  logged.boots = logged.boots.filter((t) => now2 - t < STORM_WINDOW_MS);
+  logged.boots.push(now2);
   const storm = logged.boots.length >= STORM_BOOTS;
-  if (storm) logged.quietUntil = now + QUIET_HOLD_MS;
+  if (storm) logged.quietUntil = now2 + QUIET_HOLD_MS;
   writeBoots(logged);
   if (storm) {
     log.error("Governor", `RESTART STORM: ${logged.boots.length} boots in ${STORM_WINDOW_MS / 6e4} min \u2014 background duties OFF for ${QUIET_HOLD_MS / 6e4} min so the host stops seeing a runaway process`);
@@ -39626,10 +39927,10 @@ function startDeleteHold(ms, why = "owner stop") {
   } catch {
   }
 }
-function deleteHoldActive(now = Date.now()) {
+function deleteHoldActive(now2 = Date.now()) {
   try {
     const raw = JSON.parse(import_node_fs8.default.readFileSync(HOLD_FILE(), "utf8"));
-    return Number(raw?.until) > now;
+    return Number(raw?.until) > now2;
   } catch {
     return false;
   }
@@ -39831,12 +40132,12 @@ async function compactLargestTable(except = []) {
       COMPACTABLE
     );
     const list = Array.isArray(rows) ? rows : [];
-    const now = Date.now();
+    const now2 = Date.now();
     const first = list.find((r) => {
       const tbl = String(r?.tbl || "");
       if (!tbl || except.includes(tbl)) return false;
       const last = lastCompactedAt.get(tbl) || 0;
-      return now - last >= COMPACT_COOLDOWN_MS;
+      return now2 - last >= COMPACT_COOLDOWN_MS;
     });
     if (!first?.tbl) {
       if (list.length) log.info("Prune", `compaction skipped: every candidate is cooling down (${list.map((r) => r.tbl).join(", ")})`);
@@ -39853,9 +40154,9 @@ async function compactLargestTable(except = []) {
 }
 function notifyWriteDenied(err) {
   if (!/command denied|read.only/i.test(err)) return;
-  const now = Date.now();
-  if (emergencyShrinkRunning || now - lastEmergencyShrinkAt < 10 * 6e4) return;
-  lastEmergencyShrinkAt = now;
+  const now2 = Date.now();
+  if (emergencyShrinkRunning || now2 - lastEmergencyShrinkAt < 10 * 6e4) return;
+  lastEmergencyShrinkAt = now2;
   emergencyShrinkRunning = true;
   log.error(
     "Prune",
@@ -39867,9 +40168,9 @@ function notifyWriteDenied(err) {
       if (store7.kind === "mysql") {
         await pruneCatalogue(0.5);
         const done = [];
-        const now2 = Date.now();
+        const now3 = Date.now();
         for (const table of COMPACTABLE) {
-          if (now2 - (lastCompactedAt.get(table) || 0) < COMPACT_COOLDOWN_MS) continue;
+          if (now3 - (lastCompactedAt.get(table) || 0) < COMPACT_COOLDOWN_MS) continue;
           try {
             await store7.query(`OPTIMIZE TABLE \`${table}\``);
             lastCompactedAt.set(table, Date.now());
@@ -41017,7 +41318,7 @@ function etraveliResultsUrl(brand, rt, dIso) {
   return `https://${brand.host}/air/${rt.fromCode}${rt.toCode}${day}${mon}/1/-/-/c:Y`;
 }
 function presenceOffer(seller, sourceId, srp, note, from, to, dIso) {
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now2 = (/* @__PURE__ */ new Date()).toISOString();
   return {
     id: `presence_${sourceId}_${from}_${to}_${dIso}`.toLowerCase().replace(/\s+/g, "-"),
     canonicalEntityId: null,
@@ -41049,8 +41350,8 @@ function presenceOffer(seller, sourceId, srp, note, from, to, dIso) {
       parserVersion: "seller-presence/1.0",
       sourceUrl: srp,
       sourceReference: "Seller presence row (route-prefilled seller search page; no fare claimed)",
-      fetchedAt: now,
-      validatedAt: now
+      fetchedAt: now2,
+      validatedAt: now2
     }
   };
 }
@@ -42905,24 +43206,24 @@ var init_pollBudget = __esm({
     PENDING_WINDOW_MS = 45e3;
     KEY_TTL_MS = 10 * 6e4;
     entries = /* @__PURE__ */ new Map();
-    sweep = (now) => {
+    sweep = (now2) => {
       if (entries.size < 512) return;
       for (const [key, e2] of entries) {
-        if (now - e2.seenAt > KEY_TTL_MS) entries.delete(key);
+        if (now2 - e2.seenAt > KEY_TTL_MS) entries.delete(key);
       }
     };
     pollKey = (parts) => parts.map((p) => String(p ?? "").trim().toLowerCase()).join("|");
-    allowPending = (key, pending, now = Date.now()) => {
+    allowPending = (key, pending, now2 = Date.now()) => {
       if (!pending) return false;
       if (!key) return true;
-      sweep(now);
+      sweep(now2);
       const existing = entries.get(key);
       if (!existing) {
-        entries.set(key, { firstPendingAt: now, seenAt: now });
+        entries.set(key, { firstPendingAt: now2, seenAt: now2 });
         return true;
       }
-      existing.seenAt = now;
-      if (now - existing.firstPendingAt > PENDING_WINDOW_MS) return false;
+      existing.seenAt = now2;
+      if (now2 - existing.firstPendingAt > PENDING_WINDOW_MS) return false;
       return true;
     };
     forgetPending = (key) => {
@@ -43479,8 +43780,8 @@ async function manualFinanceFeedRows(vertical) {
     };
   });
 }
-function withManualFinanceRows(results, vertical, manual) {
-  const base = Array.isArray(results) ? results : [];
+function withManualFinanceRows(results2, vertical, manual) {
+  const base = Array.isArray(results2) ? results2 : [];
   const have = new Set(base.map((r) => String(r?.id || "")));
   const add = manual.filter((m) => !have.has(String(m.id)));
   return add.length ? [...add, ...base] : base;
@@ -43838,8 +44139,8 @@ function floorWindows(vertical) {
   const travelish = vertical === "flights" || vertical === "hotels" || vertical === "bus" || vertical === "cab";
   return travelish ? { strict: 3600, fallback: 24 * 3600 } : { strict: 24 * 3600, fallback: 72 * 3600 };
 }
-function filterRowsByAge(rows, maxAgeSec, now = Date.now()) {
-  return rows.filter((r) => (now - new Date(r.fetched_at).getTime()) / 1e3 < maxAgeSec && r.validation_status !== "INVALID");
+function filterRowsByAge(rows, maxAgeSec, now2 = Date.now()) {
+  return rows.filter((r) => (now2 - new Date(r.fetched_at).getTime()) / 1e3 < maxAgeSec && r.validation_status !== "INVALID");
 }
 async function freshCatalogueOffers(vertical, input, parsed, maxAgeSec = 3600, fallbackMaxAgeSec) {
   const STOPWORDS3 = /* @__PURE__ */ new Set(["to", "from", "in", "at", "for", "the", "and", "near", "me", "on", "of", "a", "an", "best", "cheap", "cheapest", "price", "under", "hotels", "hotel", "bus", "buses", "flights", "movies", "tickets"]);
@@ -43847,12 +44148,12 @@ async function freshCatalogueOffers(vertical, input, parsed, maxAgeSec = 3600, f
   let rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800, queryTerms });
   if (!rows.length) rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800 });
   rows = diversifyFloorBySeller(rows, FLOOR_PER_SELLER, FLOOR_MAX_ROWS);
-  const now = Date.now();
+  const now2 = Date.now();
   const cityGate = (r) => !namesOtherCity(`${r.title || ""} ${r.subtitle || ""} ${typeof r.attributes === "string" ? r.attributes : JSON.stringify(r.attributes || {})}`, input.city);
   const cityRows = rows.filter(cityGate);
   const usable = cityRows.length >= 4 ? cityRows : rows;
-  const strict = filterRowsByAge(usable, maxAgeSec, now);
-  const window = strict.length >= 4 || !fallbackMaxAgeSec ? strict : filterRowsByAge(usable, fallbackMaxAgeSec, now);
+  const strict = filterRowsByAge(usable, maxAgeSec, now2);
+  const window = strict.length >= 4 || !fallbackMaxAgeSec ? strict : filterRowsByAge(usable, fallbackMaxAgeSec, now2);
   let offers = window.map((r) => rowToOffer(r, false));
   const browseDept = getEcomDepartment(input.browseDepartmentId);
   if (browseDept) {
@@ -44169,8 +44470,8 @@ async function runSearch(input) {
   }
   const response = gateEcommerceResponse(input, await runSearchPipeline(input));
   const vertical = response.query?.vertical || input.vertical;
-  const results = dropExcludedOffers(vertical, response.results || []);
-  const answer = results.length === (response.results || []).length ? response : { ...response, results };
+  const results2 = dropExcludedOffers(vertical, response.results || []);
+  const answer = results2.length === (response.results || []).length ? response : { ...response, results: results2 };
   if (repeatKey && answer.state?.pendingRefresh !== true) {
     if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
     recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: answer });
@@ -44501,9 +44802,9 @@ async function buildLiveCtx(parsedIn, input) {
     limit: 40,
     date: reqDate || void 0
   });
-  const now = Date.now();
+  const now2 = Date.now();
   const ageOk = catalogueRows.filter((r) => {
-    const ageSec = (now - new Date(r.fetched_at).getTime()) / 1e3;
+    const ageSec = (now2 - new Date(r.fetched_at).getTime()) / 1e3;
     return ageSec < 3600 && r.validation_status !== "INVALID";
   });
   const dateSensitive = ["flights", "hotels", "bus"].includes(String(vertical));
@@ -44512,22 +44813,22 @@ async function buildLiveCtx(parsedIn, input) {
     const raw = String(a.travel_date || a.date || a.checkin || a.check_in || "").slice(0, 10);
     return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : "";
   };
-  const eligible = !dateSensitive || !reqDate ? ageOk : ageOk.filter((r) => dateOf(r) === reqDate);
-  const droppedForDate = ageOk.length - eligible.length;
+  const eligible2 = !dateSensitive || !reqDate ? ageOk : ageOk.filter((r) => dateOf(r) === reqDate);
+  const droppedForDate = ageOk.length - eligible2.length;
   if (droppedForDate > 0) {
     log.info("Search", "catalogue rows dropped for a different travel date", {
       vertical,
       reqDate,
       dropped: droppedForDate,
-      kept: eligible.length
+      kept: eligible2.length
     });
   }
-  const catalogueOffers = String(vertical) === "flights" ? enrichFlightSchedules(eligible.map((r) => rowToOffer(r, false))) : eligible.map((r) => rowToOffer(r, false));
+  const catalogueOffers = String(vertical) === "flights" ? enrichFlightSchedules(eligible2.map((r) => rowToOffer(r, false))) : eligible2.map((r) => rowToOffer(r, false));
   const hasEligibleFresh = catalogueOffers.length > 0;
   const enabledSources = selectSources(parsed);
   state.reusedCatalogue = hasEligibleFresh;
-  state.triggeredRefresh = !hasEligibleFresh || eligible.length < 5;
-  return { state, vertical, enabledSources, catalogueOffers, eligibleCount: eligible.length, hasEligibleFresh };
+  state.triggeredRefresh = !hasEligibleFresh || eligible2.length < 5;
+  return { state, vertical, enabledSources, catalogueOffers, eligibleCount: eligible2.length, hasEligibleFresh };
 }
 async function rescueLateSellers(opts) {
   const { vertical, combined, liveOffers, succeeded, query } = opts;
@@ -44928,11 +45229,11 @@ async function runLivePipeline(input, parsedIn, hooks) {
   }
   return finalizeLive(totalStart, input, parsed, ctx, outcome);
 }
-async function processAdapterResults(results, parsed, persist5 = true) {
+async function processAdapterResults(results2, parsed, persist5 = true) {
   const { getSource: getSource2 } = await Promise.resolve().then(() => (init_registry(), registry_exports));
   const out = [];
   let processed = 0;
-  for (const result of results) {
+  for (const result of results2) {
     const source = getSource2(result.sourceId);
     if (!source) continue;
     for (const raw of result.rawItems) {
@@ -45159,13 +45460,13 @@ __export(loadGovernor_exports, {
   stopLoadGovernor: () => stopLoadGovernor,
   stuckJobMaxMs: () => stuckJobMaxMs
 });
-function sampleCpu(now = Date.now()) {
+function sampleCpu(now2 = Date.now()) {
   const usage = process.cpuUsage(lastUsage);
-  const wallMs = Math.max(1, now - lastSampleAt);
+  const wallMs = Math.max(1, now2 - lastSampleAt);
   const instant = (usage.user + usage.system) / (wallMs * 1e3) * 100;
   cpuPct2 = cpuPct2 ? cpuPct2 * 0.6 + instant * 0.4 : instant;
   lastUsage = process.cpuUsage();
-  lastSampleAt = now;
+  lastSampleAt = now2;
   return cpuPct2;
 }
 function startLoadGovernor() {
@@ -45197,7 +45498,7 @@ function liveConcurrencyLimit(cpu = cpuPct2) {
 function governorStats() {
   let active2 = 0;
   let queued = 0;
-  for (const j of jobs.values()) {
+  for (const j of jobs2.values()) {
     if (j.promise) active2 += 1;
     else queued += 1;
   }
@@ -45223,16 +45524,16 @@ function settle(waiter, outcome) {
 }
 function activeCount() {
   let n = 0;
-  for (const j of jobs.values()) if (j.promise) n += 1;
+  for (const j of jobs2.values()) if (j.promise) n += 1;
   return n;
 }
 function queuedJobs() {
-  return [...jobs.values()].filter((j) => !j.promise).sort((a, b) => a.enqueuedAt - b.enqueuedAt);
+  return [...jobs2.values()].filter((j) => !j.promise).sort((a, b) => a.enqueuedAt - b.enqueuedAt);
 }
 function dropIfUnwanted(job) {
   if (job.promise) return false;
   if (job.waiters.some((w) => !w.settled)) return false;
-  jobs.delete(job.key);
+  jobs2.delete(job.key);
   counters.abandonedJobs += 1;
   return true;
 }
@@ -45247,14 +45548,14 @@ function startJob(job) {
         clearTimeout(job.watchdog);
         job.watchdog = null;
       }
-      if (jobs.get(job.key) === job) jobs.delete(job.key);
+      if (jobs2.get(job.key) === job) jobs2.delete(job.key);
     }
   })();
   const cap2 = stuckJobMaxMs();
   const wd = setTimeout(() => {
-    if (jobs.get(job.key) !== job) return;
+    if (jobs2.get(job.key) !== job) return;
     counters.stuckJobs += 1;
-    jobs.delete(job.key);
+    jobs2.delete(job.key);
     for (const w of job.waiters) settle(w, { status: "timeout", waitedMs: Date.now() - job.startedAt });
     job.waiters = [];
     pump();
@@ -45317,7 +45618,7 @@ function attach(job, opts, enqueuedAt) {
 }
 async function runGated(key, work, opts = {}) {
   const enqueuedAt = Date.now();
-  const existing = jobs.get(key);
+  const existing = jobs2.get(key);
   if (existing) {
     counters.coalescedRequests += 1;
     if (existing.promise) return attach(existing, opts, enqueuedAt);
@@ -45325,7 +45626,7 @@ async function runGated(key, work, opts = {}) {
   }
   const job = { key, enqueuedAt, startedAt: 0, runner: work, promise: null, waiters: [] };
   if (activeCount() < liveConcurrencyLimit()) {
-    jobs.set(key, job);
+    jobs2.set(key, job);
     const started4 = new Promise((resolve) => {
       const waiter = { resolve, timer: null, settled: false };
       job.waiters.push(waiter);
@@ -45337,20 +45638,20 @@ async function runGated(key, work, opts = {}) {
     counters.busyRequests += 1;
     return { status: "busy", waitedMs: 0 };
   }
-  jobs.set(key, job);
+  jobs2.set(key, job);
   const waiting = attach(job, opts, enqueuedAt);
   pump();
   return waiting;
 }
 function resetLoadGovernor() {
-  for (const job of jobs.values()) {
+  for (const job of jobs2.values()) {
     if (job.watchdog) {
       clearTimeout(job.watchdog);
       job.watchdog = null;
     }
     for (const w of job.waiters) settle(w, { status: "cancelled", waitedMs: 0 });
   }
-  jobs.clear();
+  jobs2.clear();
   cpuPct2 = 0;
   lastUsage = process.cpuUsage();
   lastSampleAt = Date.now();
@@ -45367,7 +45668,7 @@ function pressurePercent() {
   const cpu = Math.max(cpuPct2, Number(snap?.cpuPercent) || 0);
   return Math.min(100, Math.round(cpu));
 }
-var envNum, liveMaxConcurrency, liveQueueMax, cpuTargetPercent, liveFloor, stuckJobMaxMs, defaultWaitMs, cpuPct2, lastUsage, lastSampleAt, sampler, cpuPercent, jobs, counters;
+var envNum, liveMaxConcurrency, liveQueueMax, cpuTargetPercent, liveFloor, stuckJobMaxMs, defaultWaitMs, cpuPct2, lastUsage, lastSampleAt, sampler, cpuPercent, jobs2, counters;
 var init_loadGovernor = __esm({
   "server/common/loadGovernor.ts"() {
     init_resourceGuard();
@@ -45386,7 +45687,7 @@ var init_loadGovernor = __esm({
     lastSampleAt = Date.now();
     sampler = null;
     cpuPercent = () => cpuPct2;
-    jobs = /* @__PURE__ */ new Map();
+    jobs2 = /* @__PURE__ */ new Map();
     counters = { abandonedJobs: 0, coalescedRequests: 0, timedOutRequests: 0, busyRequests: 0, failedJobs: 0, completedJobs: 0, stuckJobs: 0 };
   }
 });
@@ -45548,14 +45849,14 @@ var init_moviesPriceFill = __esm({
 
 // server/api/readPathCache.ts
 function cachedRead(key, ttlMs, loader, opts = {}) {
-  const now = Date.now();
+  const now2 = Date.now();
   const hit = store4.get(key);
-  const fresh = !!hit && now - hit.at < ttlMs;
+  const fresh = !!hit && now2 - hit.at < ttlMs;
   if (fresh) return Promise.resolve(hit.value);
   const running3 = inflight4.get(key);
   if (running3) return running3;
   const maxStale = opts.maxStaleMs ?? 6 * 60 * 6e4;
-  const usableStale = !!hit && now - hit.at < maxStale;
+  const usableStale = !!hit && now2 - hit.at < maxStale;
   const run = loader().then((value) => {
     store4.set(key, { at: Date.now(), value });
     return value;
@@ -45815,8 +46116,8 @@ var init_deepLinkHub = __esm({
 });
 
 // server/movies/freshMovieLink.ts
-function movieShowDate(now = /* @__PURE__ */ new Date()) {
-  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+function movieShowDate(now2 = /* @__PURE__ */ new Date()) {
+  const ist = new Date(now2.getTime() + IST_OFFSET_MS);
   const late = ist.getUTCHours() >= 22;
   if (late) ist.setUTCDate(ist.getUTCDate() + 1);
   const iso3 = ist.toISOString().slice(0, 10);
@@ -45832,9 +46133,9 @@ function isMovieDestination(url) {
     return false;
   }
 }
-function refreshMovieDestination(destination, now = /* @__PURE__ */ new Date()) {
+function refreshMovieDestination(destination, now2 = /* @__PURE__ */ new Date()) {
   if (!destination || !isMovieDestination(destination)) return destination;
-  const { iso: iso3, compact } = movieShowDate(now);
+  const { iso: iso3, compact } = movieShowDate(now2);
   let url;
   try {
     url = new URL(destination);
@@ -45973,8 +46274,8 @@ function timeToMinutes(t) {
   if (ap === "AM" && h === 12) h = 0;
   return h * 60 + min;
 }
-function istMinutesNow(now) {
-  const ist = new Date(now.getTime() + IST_OFFSET_MS2);
+function istMinutesNow(now2) {
+  const ist = new Date(now2.getTime() + IST_OFFSET_MS2);
   return ist.getUTCHours() * 60 + ist.getUTCMinutes();
 }
 function stampToIst(stamp) {
@@ -45996,15 +46297,15 @@ async function cityAggregates(host, citySlug2) {
   aggCache.set(key, { at: Date.now(), value });
   return value;
 }
-async function refreshSeatDestination(destination, now = /* @__PURE__ */ new Date()) {
-  const fallback = refreshMovieDestination(destination, now);
+async function refreshSeatDestination(destination, now2 = /* @__PURE__ */ new Date()) {
+  const fallback = refreshMovieDestination(destination, now2);
   const parsed = parseSeatDestination(destination);
   if (!parsed) return fallback;
-  const target = movieShowDate(now).iso;
+  const target = movieShowDate(now2).iso;
   if (!parsed.city) parsed.city = lookupSeatCity(parsed.fid, parsed.cinemaId);
   if (parsed.dateISO === target) {
     const aggs = await cityAggregates(parsed.host, gwCitySlug(parsed.city)).catch(() => null);
-    const show = aggs ? findShow(aggs, parsed, target, now) : null;
+    const show = aggs ? findShow(aggs, parsed, target, now2) : null;
     if (!show) return fallback;
     return buildSeatLink(parsed, show, target, fallback);
   }
@@ -46012,16 +46313,16 @@ async function refreshSeatDestination(destination, now = /* @__PURE__ */ new Dat
   for (const host of [parsed.host, parsed.host === "district" ? "ticketnew" : "district"]) {
     const aggs = await cityAggregates(host, citySlug2).catch(() => null);
     if (!aggs) continue;
-    const show = findShow(aggs, parsed, target, now);
+    const show = findShow(aggs, parsed, target, now2);
     if (!show) continue;
     const link = buildSeatLink({ ...parsed, host }, show, target, "");
     if (link) return link;
   }
   return fallback;
 }
-function findShow(aggs, parsed, target, now) {
-  const today2 = movieShowDate(now).iso;
-  const nowMin = istMinutesNow(now);
+function findShow(aggs, parsed, target, now2) {
+  const today2 = movieShowDate(now2).iso;
+  const nowMin = istMinutesNow(now2);
   const candidates = [];
   for (const agg of aggs.values()) {
     for (const s of agg.shows || []) {
@@ -46102,10 +46403,10 @@ function speak(text, opts = {}) {
     }
   };
 }
-function isFreshRequest(timestamp, now = /* @__PURE__ */ new Date(), toleranceMs = MAX_REQUEST_AGE_MS) {
+function isFreshRequest(timestamp, now2 = /* @__PURE__ */ new Date(), toleranceMs = MAX_REQUEST_AGE_MS) {
   const t = Date.parse(String(timestamp || ""));
   if (!Number.isFinite(t)) return false;
-  return Math.abs(now.getTime() - t) <= toleranceMs;
+  return Math.abs(now2.getTime() - t) <= toleranceMs;
 }
 function isOurSkill(envelope, expectedSkillId) {
   const got = envelope?.context?.System?.application?.applicationId;
@@ -46126,9 +46427,9 @@ function speakPrice(amount) {
   return `${rounded.toLocaleString("en-IN")} rupees`;
 }
 function pickVoiceHits(response, limit = 3) {
-  const results = Array.isArray(response?.results) ? response.results : [];
+  const results2 = Array.isArray(response?.results) ? response.results : [];
   const hits = [];
-  for (const r of results) {
+  for (const r of results2) {
     const price2 = Number(
       r?.prices?.effectivePrice ?? r?.prices?.finalPayablePrice ?? r?.prices?.mandatoryTotal ?? r?.prices?.listPrice ?? r?.primaryPrice
     );
@@ -46176,7 +46477,7 @@ function clip2(text, max = 480) {
   return (stop > 120 ? cut.slice(0, stop + 1) : cut).trim();
 }
 async function handleAlexaRequest(envelope, deps) {
-  const now = deps.now ? deps.now() : /* @__PURE__ */ new Date();
+  const now2 = deps.now ? deps.now() : /* @__PURE__ */ new Date();
   const log3 = deps.log || (() => void 0);
   const type = String(envelope?.request?.type || "");
   const skill = isOurSkill(envelope, deps.skillId);
@@ -46187,7 +46488,7 @@ async function handleAlexaRequest(envelope, deps) {
   if (skill.reason === "skill-id-not-configured") {
     log3("info", "alexa: ALEXA_SKILL_ID is not set - accepting requests without skill pinning");
   }
-  if (envelope?.request?.timestamp && !isFreshRequest(envelope.request.timestamp, now)) {
+  if (envelope?.request?.timestamp && !isFreshRequest(envelope.request.timestamp, now2)) {
     log3("warn", "alexa: stale request rejected");
     return speak("Sorry, that request took too long to reach us. Please say it again.");
   }
@@ -47073,15 +47374,15 @@ function sessionSecret() {
 function sign2(body) {
   return b64url2(import_crypto25.default.createHmac("sha256", sessionSecret()).update(body).digest());
 }
-function mintSessionToken(userId, ttlSec, now = Date.now()) {
-  const payload = b64url2(Buffer.from(JSON.stringify({ u: Number(userId), e: Math.floor(now / 1e3) + Math.floor(ttlSec) })));
+function mintSessionToken(userId, ttlSec, now2 = Date.now()) {
+  const payload = b64url2(Buffer.from(JSON.stringify({ u: Number(userId), e: Math.floor(now2 / 1e3) + Math.floor(ttlSec) })));
   const body = `${PREFIX}.${payload}`;
   return `${body}.${sign2(body)}`;
 }
 function isSignedSessionToken(token) {
   return String(token || "").startsWith(`${PREFIX}.`);
 }
-function verifySessionToken(token, now = Date.now()) {
+function verifySessionToken(token, now2 = Date.now()) {
   const raw = String(token || "");
   const parts = raw.split(".");
   if (parts.length !== 3 || parts[0] !== PREFIX) return null;
@@ -47103,7 +47404,7 @@ function verifySessionToken(token, now = Date.now()) {
   const userId = Number(claims?.u);
   const exp = Number(claims?.e);
   if (!Number.isFinite(userId) || userId <= 0) return null;
-  if (!Number.isFinite(exp) || exp <= Math.floor(now / 1e3)) return null;
+  if (!Number.isFinite(exp) || exp <= Math.floor(now2 / 1e3)) return null;
   return { userId };
 }
 var import_crypto25, import_fs7, import_path7, PREFIX, SECRET_FILE, cachedSecret, b64url2, fromB64url;
@@ -47189,8 +47490,8 @@ async function userForToken(token) {
   const sess = await store7.query(`SELECT user_id, expires_at FROM sessions WHERE id = ?`, [token]);
   if (sess.length === 0) return null;
   const exp = String(sess[0].expires_at || "").replace("T", " ").slice(0, 19);
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
-  if (!exp || exp <= now) return null;
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
+  if (!exp || exp <= now2) return null;
   const rows = await store7.query(`SELECT id, email, display_name, role FROM users WHERE id = ?`, [Number(sess[0].user_id)]);
   if (rows.length === 0) return null;
   const r = rows[0];
@@ -47469,21 +47770,21 @@ async function requestAdminOtp(email) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean5)) return { ok: false, sent: false, error: "A valid email address is required" };
   const store7 = getStore();
   const recent = await store7.query("SELECT created_at, expires_at FROM otp_codes WHERE email = ?", [clean5]);
-  const now = Date.now();
-  const hourAgo = now - 60 * 60 * 1e3;
+  const now2 = Date.now();
+  const hourAgo = now2 - 60 * 60 * 1e3;
   const lastHour = recent.filter((r) => parseDbUtc(r.created_at) > hourAgo);
   if (lastHour.length >= HOURLY_CAP) return { ok: false, sent: false, error: "Too many codes requested. Try again later." };
   const lastCreated = Math.max(0, ...lastHour.map((r) => parseDbUtc(r.created_at) || 0));
-  if (now - lastCreated < RESEND_COOLDOWN_MS) return { ok: false, sent: false, error: "A code was just sent. Please wait a minute before requesting another." };
+  if (now2 - lastCreated < RESEND_COOLDOWN_MS) return { ok: false, sent: false, error: "A code was just sent. Please wait a minute before requesting another." };
   await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean5]);
   const code = String(import_crypto27.default.randomInt(0, 1e6)).padStart(6, "0");
-  const expiresAt = new Date(now + OTP_TTL_MS).toISOString().slice(0, 19).replace("T", " ");
+  const expiresAt = new Date(now2 + OTP_TTL_MS).toISOString().slice(0, 19).replace("T", " ");
   await store7.execute(
     "INSERT INTO otp_codes (email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, ?, ?)",
     [clean5, hashOtp(code), expiresAt, 0, nowIso2()]
   );
-  const eligible = await isEligibleAdmin(clean5);
-  if (!eligible) {
+  const eligible2 = await isEligibleAdmin(clean5);
+  if (!eligible2) {
     log.info("Otp", `OTP requested for non-admin email (no mail sent)`);
     return { ok: true, sent: false };
   }
@@ -47547,8 +47848,8 @@ async function verifyAdminOtp(email, code) {
     return { ok: false, error: "Incorrect code" };
   }
   await store7.execute("DELETE FROM otp_codes WHERE email = ?", [clean5]);
-  const eligible = await isEligibleAdmin(clean5);
-  if (!eligible) return { ok: false, error: "Invalid code" };
+  const eligible2 = await isEligibleAdmin(clean5);
+  if (!eligible2) return { ok: false, error: "Invalid code" };
   log.info("Otp", `Admin OTP verified for ${clean5}`);
   return { ok: true, email: clean5 };
 }
@@ -47582,7 +47883,7 @@ async function getCertificates() {
 async function verifyFirebaseIdTokenDetailed(idToken, opts = {}) {
   const projectId = opts.projectId ?? settings.firebaseProjectId;
   if (!projectId) return { reason: "server_not_configured" };
-  const now = opts.now ?? Math.floor(Date.now() / 1e3);
+  const now2 = opts.now ?? Math.floor(Date.now() / 1e3);
   try {
     const parts = String(idToken || "").split(".");
     if (parts.length !== 3) return { reason: "malformed" };
@@ -47591,8 +47892,8 @@ async function verifyFirebaseIdTokenDetailed(idToken, opts = {}) {
     if (header.alg !== "RS256" || typeof header.kid !== "string") return { reason: "malformed" };
     if (payload.aud !== projectId) return { reason: "audience_mismatch", detail: `aud=${payload.aud}` };
     if (payload.iss !== `https://securetoken.google.com/${projectId}`) return { reason: "issuer_mismatch", detail: `iss=${payload.iss}` };
-    if (typeof payload.exp !== "number" || payload.exp <= now) return { reason: "expired" };
-    if (typeof payload.iat !== "number" || payload.iat > now + 300) return { reason: "clock_skew", detail: `iat ahead by ${payload.iat - now}s` };
+    if (typeof payload.exp !== "number" || payload.exp <= now2) return { reason: "expired" };
+    if (typeof payload.iat !== "number" || payload.iat > now2 + 300) return { reason: "clock_skew", detail: `iat ahead by ${payload.iat - now2}s` };
     if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 128) return { reason: "bad_claims" };
     if (typeof payload.email !== "string" || !payload.email) return { reason: "bad_claims" };
     let certs;
@@ -47647,9 +47948,9 @@ async function verifyGoogleIdToken(idToken, allowedAudiences = settings.googleOa
     if (header.alg !== "RS256" || typeof header.kid !== "string") return null;
     if (!audienceAllowed(String(payload.aud), allowedAudiences)) return null;
     if (payload.iss !== "https://accounts.google.com" && payload.iss !== "accounts.google.com") return null;
-    const now = Math.floor(Date.now() / 1e3);
-    if (typeof payload.exp !== "number" || payload.exp <= now) return null;
-    if (typeof payload.iat !== "number" || payload.iat > now + 60) return null;
+    const now2 = Math.floor(Date.now() / 1e3);
+    if (typeof payload.exp !== "number" || payload.exp <= now2) return null;
+    if (typeof payload.iat !== "number" || payload.iat > now2 + 60) return null;
     if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 128) return null;
     if (typeof payload.email !== "string" || !payload.email) return null;
     const verified = payload.email_verified === true || payload.email_verified === "true";
@@ -48891,11 +49192,11 @@ async function getJson3(url) {
 async function lookup3(nameRaw) {
   const name = MERCHANT_ALIAS[nameRaw.toLowerCase()] || nameRaw;
   const s = await getJson3(`https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&limit=20&search=${encodeURIComponent(name)}`);
-  const results = (s?.search || []).filter((x) => x.id);
-  if (!results.length) return null;
-  const e2 = await getJson3(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims|descriptions&ids=${results.map((x) => x.id).join("|")}`);
+  const results2 = (s?.search || []).filter((x) => x.id);
+  if (!results2.length) return null;
+  const e2 = await getJson3(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims|descriptions&ids=${results2.map((x) => x.id).join("|")}`);
   const wantedTokens = name.toLowerCase().split(/\W+/).filter((t) => t.length >= 3);
-  for (const r of results) {
+  for (const r of results2) {
     const ent = e2?.entities?.[r.id];
     const desc = String(ent?.descriptions?.en?.value || "");
     const label = String(r.label || "").toLowerCase();
@@ -49360,8 +49661,8 @@ async function verifyLiveArt(items, maxProbes = 30) {
   if (!items.length) return items;
   const head3 = items.slice(0, maxProbes);
   const urls = [...new Set(head3.map((i) => i.image).filter(Boolean))];
-  const results = await Promise.all(urls.map((u) => logoAnswers(u)));
-  const live = new Set(urls.filter((u, i) => results[i]));
+  const results2 = await Promise.all(urls.map((u) => logoAnswers(u)));
+  const live = new Set(urls.filter((u, i) => results2[i]));
   const verified = head3.filter((it) => live.has(it.image || ""));
   if (verified.length === 0) return items;
   return verified;
@@ -49417,13 +49718,13 @@ function pickTopOfferRow(rows) {
 }
 async function destinationArtSet(urls) {
   const unique = [...new Set(urls)];
-  const now = Date.now();
-  const toProbe = unique.filter((u) => (artTrust.get(u) || 0) < now - ART_TRUST_MS);
-  const results = await Promise.all(toProbe.map((u) => logoAnswers(u)));
+  const now2 = Date.now();
+  const toProbe = unique.filter((u) => (artTrust.get(u) || 0) < now2 - ART_TRUST_MS);
+  const results2 = await Promise.all(toProbe.map((u) => logoAnswers(u)));
   toProbe.forEach((u, i) => {
-    if (results[i]) artTrust.set(u, now);
+    if (results2[i]) artTrust.set(u, now2);
   });
-  return new Set(unique.filter((u) => (artTrust.get(u) || 0) >= now - ART_TRUST_MS));
+  return new Set(unique.filter((u) => (artTrust.get(u) || 0) >= now2 - ART_TRUST_MS));
 }
 async function buildShowcase() {
   if (cached && Date.now() - cached.at < SHOWCASE_TTL_MS) return cached.sections;
@@ -49626,9 +49927,9 @@ function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process
   let lastWarnAt = 0;
   let lastInfoAt = 0;
   const warn = (msg) => {
-    const now = Date.now();
-    if (now - lastWarnAt > 10 * 6e4) {
-      lastWarnAt = now;
+    const now2 = Date.now();
+    if (now2 - lastWarnAt > 10 * 6e4) {
+      lastWarnAt = now2;
       console.warn(`[SelfPing] ${msg}`);
     }
   };
@@ -49659,9 +49960,9 @@ function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process
       failures += 1;
       warn("keep-alive failed on both the public origin and loopback");
     }
-    const now = Date.now();
-    if (now - lastInfoAt > 10 * 6e4) {
-      lastInfoAt = now;
+    const now2 = Date.now();
+    if (now2 - lastInfoAt > 10 * 6e4) {
+      lastInfoAt = now2;
       console.log(`[SelfPing] ${via} ok=${pings} fail=${failures} last=${lastMs ?? "-"}ms target=${publicBase}${path22}`);
     }
   };
@@ -49718,8 +50019,8 @@ function sessionKeyOf(req) {
   return `h:${ip}|${ua}`;
 }
 function beginScrape(req, vertical, queryKey = "") {
-  const now = Date.now();
-  sweep2(now);
+  const now2 = Date.now();
+  sweep2(now2);
   const key = sessionKeyOf(req);
   const noop = () => void 0;
   let existing = active.get(key);
@@ -49729,7 +50030,7 @@ function beginScrape(req, vertical, queryKey = "") {
       from: existing.vertical,
       fromKey: existing.queryKey.slice(0, 60),
       toKey: queryKey.slice(0, 60),
-      ranForMs: now - existing.startedAt
+      ranForMs: now2 - existing.startedAt
     });
     active.delete(key);
     existing = void 0;
@@ -49742,7 +50043,7 @@ function beginScrape(req, vertical, queryKey = "") {
     return { ok: false, reason: "queue_full", retryAfterSec: RETRY_AFTER_SEC, release: noop };
   }
   const token = {};
-  active.set(key, { startedAt: now, vertical, queryKey, token });
+  active.set(key, { startedAt: now2, vertical, queryKey, token });
   let released = false;
   return {
     ok: true,
@@ -49784,9 +50085,9 @@ var init_requestGuard = __esm({
     SESSION_TTL_MS = 45e3;
     RETRY_AFTER_SEC = 3;
     active = /* @__PURE__ */ new Map();
-    sweep2 = (now) => {
+    sweep2 = (now2) => {
       for (const [key, entry] of active) {
-        if (now - entry.startedAt > SESSION_TTL_MS) active.delete(key);
+        if (now2 - entry.startedAt > SESSION_TTL_MS) active.delete(key);
       }
     };
   }
@@ -50400,10 +50701,10 @@ function diversifyByProvider(rows, limit) {
   }
   return out;
 }
-function toAssistantRows(results, limit = 6, opts = {}) {
+function toAssistantRows(results2, limit = 6, opts = {}) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  for (const o of Array.isArray(results) ? results : []) {
+  for (const o of Array.isArray(results2) ? results2 : []) {
     if (!o) continue;
     const title = String(o.title || "").trim();
     if (!title) continue;
@@ -50469,10 +50770,10 @@ function shapeAssistantAnswer(vertical, query, rows, opts = {}) {
     budgetTxt = fits.length ? ` ${fits.length} of ${priced.length} priced option${priced.length === 1 ? "" : "s"} fit your ${money2(opts.budget, best.currency)} budget.` : ` Nothing is inside your ${money2(opts.budget, best.currency)} budget right now - the cheapest verified price is ${money2(best.price, best.currency)}.`;
   }
   const quantityTxt = quantityNotice ? `${quantityNotice} Closest: ` : exactHit && requested ? `Exact ${requested.label} pack: ` : "";
-  const results = plan ? [...priced, ...rows.filter((r) => !r.priceAvailable)] : rows;
+  const results2 = plan ? [...priced, ...rows.filter((r) => !r.priceAvailable)] : rows;
   return {
     reply: `${quantityTxt}${quantityNotice ? "" : `Cheapest ${label} result for "${query}": `}${best.title}${best.provider ? ` on ${best.provider}` : ""} at ${money2(best.price, best.currency)}.${spreadTxt}${budgetTxt} ${rows.length} live option${rows.length === 1 ? "" : "s"} from ${sourceCount || rows.length} site${(sourceCount || rows.length) === 1 ? "" : "s"} below.`,
-    results,
+    results: results2,
     count: rows.length
   };
 }
@@ -50573,9 +50874,9 @@ function num16(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 }
-async function qualificationEvidence(refereeId, store7, now = Date.now()) {
+async function qualificationEvidence(refereeId, store7, now2 = Date.now()) {
   if (!refereeId) return null;
-  const since = new Date(now - QUALIFY_WINDOW_DAYS * 864e5).toISOString().slice(0, 19).replace("T", " ");
+  const since = new Date(now2 - QUALIFY_WINDOW_DAYS * 864e5).toISOString().slice(0, 19).replace("T", " ");
   try {
     const rows = await store7.query(
       `SELECT COUNT(*) AS c FROM funnel_events WHERE user_id = ? AND event = 'outbound_click' AND created_at >= ?`,
@@ -50606,7 +50907,7 @@ async function qualificationEvidence(refereeId, store7, now = Date.now()) {
   }
   return null;
 }
-async function qualifyReferral(refereeId, trigger, store7, now = Date.now()) {
+async function qualifyReferral(refereeId, trigger, store7, now2 = Date.now()) {
   if (!refereeId) return { ok: false, awarded: false, reason: "no_pending_referral" };
   const pending = await store7.query(
     `SELECT id, referrer_id, status FROM referrals WHERE referee_id = ? ORDER BY id DESC LIMIT 1`,
@@ -50616,13 +50917,13 @@ async function qualifyReferral(refereeId, trigger, store7, now = Date.now()) {
   if (!row) return { ok: false, awarded: false, reason: "no_pending_referral" };
   const status = String(row.status || "");
   if (status === "valid") return { ok: true, awarded: false, reason: "already_valid", referralId: num16(row.id) };
-  const evidence = await qualificationEvidence(refereeId, store7, now);
+  const evidence = await qualificationEvidence(refereeId, store7, now2);
   if (!evidence) return { ok: false, awarded: false, reason: "not_qualified_yet", referralId: num16(row.id) };
   const referrerId = num16(row.referrer_id);
   try {
     const cap2 = await store7.query(
       `SELECT COUNT(*) AS c FROM referral_point_events WHERE user_id = ? AND created_at >= ?`,
-      [referrerId, new Date(now - 864e5).toISOString().slice(0, 19).replace("T", " ")]
+      [referrerId, new Date(now2 - 864e5).toISOString().slice(0, 19).replace("T", " ")]
     );
     if (num16(cap2?.[0]?.c) >= DAILY_AWARD_CAP) {
       return { ok: false, awarded: false, reason: "daily_cap", referralId: num16(row.id), evidence };
@@ -50674,7 +50975,7 @@ __export(shareLinks_exports, {
 function secret3() {
   return String(process.env.SHARE_SECRET || process.env.SESSION_SECRET || process.env.JWT_SECRET || "t1s-share-v1");
 }
-function cleanPayload(raw, now = Date.now()) {
+function cleanPayload(raw, now2 = Date.now()) {
   const clamp2 = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
   const price2 = Number(raw?.p);
   return {
@@ -50684,13 +50985,13 @@ function cleanPayload(raw, now = Date.now()) {
     t: clamp2(raw?.t, 120) || void 0,
     p: Number.isFinite(price2) && price2 > 0 && price2 < 1e8 ? Math.round(price2 * 100) / 100 : void 0,
     s: clamp2(raw?.s, 60) || void 0,
-    ts: Number(raw?.ts) > 0 ? Number(raw.ts) : now
+    ts: Number(raw?.ts) > 0 ? Number(raw.ts) : now2
   };
 }
-function mintShareToken(input, now = Date.now()) {
-  const payload = cleanPayload(input, now);
+function mintShareToken(input, now2 = Date.now()) {
+  const payload = cleanPayload(input, now2);
   const body = b64u(Buffer.from(JSON.stringify(payload), "utf8"));
-  const sig = b64u(import_node_crypto6.default.createHmac("sha256", secret3()).update(body).digest());
+  const sig = b64u(import_node_crypto7.default.createHmac("sha256", secret3()).update(body).digest());
   return `${body}.${sig}`;
 }
 function readShareToken(token) {
@@ -50698,9 +50999,9 @@ function readShareToken(token) {
   if (!raw || raw.length > MAX_TOKEN) return null;
   const [body, sig] = raw.split(".");
   if (!body || !sig) return null;
-  const expected = b64u(import_node_crypto6.default.createHmac("sha256", secret3()).update(body).digest());
+  const expected = b64u(import_node_crypto7.default.createHmac("sha256", secret3()).update(body).digest());
   if (sig.length !== expected.length) return null;
-  if (!import_node_crypto6.default.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  if (!import_node_crypto7.default.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
   try {
     const parsed = JSON.parse(unb64u(body).toString("utf8"));
     if (!parsed || typeof parsed !== "object") return null;
@@ -50854,10 +51155,10 @@ function isLinkPreviewBot(userAgent) {
   const ua = String(userAgent || "");
   return /whatsapp|facebookexternalhit|facebot|twitterbot|telegrambot|slackbot|discordbot|linkedinbot|pinterest|embedly|redditbot|skypeuripreview|vkshare|w3c_validator|googlebot|bingbot|applebot|iframely|quora link preview|outbrain|nuzzel|qwantify|bitlybot|tumblr/i.test(ua);
 }
-var import_node_crypto6, MAX_TOKEN, b64u, unb64u, rupees4, VERTICAL_OG;
+var import_node_crypto7, MAX_TOKEN, b64u, unb64u, rupees4, VERTICAL_OG;
 var init_shareLinks = __esm({
   "server/share/shareLinks.ts"() {
-    import_node_crypto6 = __toESM(require("node:crypto"), 1);
+    import_node_crypto7 = __toESM(require("node:crypto"), 1);
     MAX_TOKEN = 900;
     b64u = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     unb64u = (s) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64");
@@ -50934,7 +51235,7 @@ function sessionToken(raw) {
   const text = String(raw ?? "").trim();
   if (/^[A-Za-z0-9_-]{6,64}$/.test(text)) return text;
   if (!text) return "";
-  return "h_" + (0, import_node_crypto7.createHash)("sha256").update(`t1s-funnel|${text}`).digest("hex").slice(0, 24);
+  return "h_" + (0, import_node_crypto8.createHash)("sha256").update(`t1s-funnel|${text}`).digest("hex").slice(0, 24);
 }
 function scrub(text, max = 200) {
   return String(text ?? "").replace(EMAIL_RE, "[email]").replace(LONG_DIGITS_RE, "[number]").replace(/\s+/g, " ").trim().slice(0, max);
@@ -50971,10 +51272,10 @@ function normaliseEvent(raw, opts = {}) {
     meta
   };
 }
-function withinBudget2(key, now = Date.now()) {
+function withinBudget2(key, now2 = Date.now()) {
   const cur = budget.get(key);
-  if (!cur || now > cur.resetAt) {
-    budget.set(key, { count: 1, resetAt: now + WINDOW_MS });
+  if (!cur || now2 > cur.resetAt) {
+    budget.set(key, { count: 1, resetAt: now2 + WINDOW_MS });
     return true;
   }
   if (cur.count >= MAX_PER_WINDOW) return false;
@@ -51086,10 +51387,10 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
     repeatSessions: { sessions: sessions.size, returning, rate: pct(returning, sessions.size) }
   };
 }
-var import_node_crypto7, FUNNEL_EVENTS, VERTICALS, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
+var import_node_crypto8, FUNNEL_EVENTS, VERTICALS, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
 var init_funnel = __esm({
   "server/growth/funnel.ts"() {
-    import_node_crypto7 = require("node:crypto");
+    import_node_crypto8 = require("node:crypto");
     init_db();
     FUNNEL_EVENTS = [
       "search",
@@ -51628,7 +51929,7 @@ function readConversation(raw, opts = {}) {
   const t = norm9(text);
   const n = words2(text).length;
   if (!t) return { kind: "unknown", unknown: true };
-  const now = opts.now || /* @__PURE__ */ new Date();
+  const now2 = opts.now || /* @__PURE__ */ new Date();
   const brain = readQuestion(text);
   const asksForFacts = !brain.vertical && !brain.route && !brain.quantity && !brain.budget;
   if (asksForFacts) {
@@ -51647,8 +51948,8 @@ function readConversation(raw, opts = {}) {
     };
   }
   if (TIME_Q.test(t)) {
-    const time = now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
-    const date = now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+    const time = now2.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+    const date = now2.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
     return { kind: "time", reply: `It is ${time} IST, ${date}.` };
   }
   for (const l of opts.learned || []) {
@@ -52506,14 +52807,14 @@ async function fcmAccessToken(sa) {
   if (fcmTokenCache && fcmTokenCache.key === cacheKey2 && fcmTokenCache.exp > Date.now() + 6e4) {
     return fcmTokenCache.token;
   }
-  const now = Math.floor(Date.now() / 1e3);
+  const now2 = Math.floor(Date.now() / 1e3);
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({
     iss: sa.client_email,
     scope: "https://www.googleapis.com/auth/firebase.messaging",
     aud: "https://oauth2.googleapis.com/token",
-    iat: now,
-    exp: now + 3600
+    iat: now2,
+    exp: now2 + 3600
   })}`;
   const assertion = `${unsigned}.${import_crypto31.default.createSign("RSA-SHA256").update(unsigned).sign(sa.private_key).toString("base64url")}`;
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -52687,18 +52988,18 @@ function buildPushBody(payload) {
 }
 async function sendOne(row, payload) {
   const store7 = getStore();
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
   if (row.kind === "fcm") {
     const r = await sendFcm(row, payload);
     if (r === "ok") {
-      await store7.execute("UPDATE push_subscriptions SET last_ok_at = ?, fail_count = 0 WHERE id = ?", [now, Number(row.id)]);
+      await store7.execute("UPDATE push_subscriptions SET last_ok_at = ?, fail_count = 0 WHERE id = ?", [now2, Number(row.id)]);
     } else if (r === "gone") {
-      await store7.execute("UPDATE push_subscriptions SET is_active = 0, last_fail_at = ? WHERE id = ?", [now, Number(row.id)]);
+      await store7.execute("UPDATE push_subscriptions SET is_active = 0, last_fail_at = ? WHERE id = ?", [now2, Number(row.id)]);
     } else if (r === "failed") {
       const fails = Number(row.fail_count || 0) + 1;
       await store7.execute(
         "UPDATE push_subscriptions SET fail_count = ?, last_fail_at = ?, is_active = ? WHERE id = ?",
-        [fails, now, fails >= MAX_FAILS ? 0 : 1, Number(row.id)]
+        [fails, now2, fails >= MAX_FAILS ? 0 : 1, Number(row.id)]
       );
     }
     return r;
@@ -52709,18 +53010,18 @@ async function sendOne(row, payload) {
       { endpoint: row.endpoint, keys: { p256dh: String(row.p256dh || ""), auth: String(row.auth || "") } },
       body
     );
-    await store7.execute("UPDATE push_subscriptions SET last_ok_at = ?, fail_count = 0 WHERE id = ?", [now, Number(row.id)]);
+    await store7.execute("UPDATE push_subscriptions SET last_ok_at = ?, fail_count = 0 WHERE id = ?", [now2, Number(row.id)]);
     return "ok";
   } catch (e2) {
     const code = Number(e2?.statusCode || 0);
     if (code === 404 || code === 410) {
-      await store7.execute("UPDATE push_subscriptions SET is_active = 0, last_fail_at = ? WHERE id = ?", [now, Number(row.id)]);
+      await store7.execute("UPDATE push_subscriptions SET is_active = 0, last_fail_at = ? WHERE id = ?", [now2, Number(row.id)]);
       return "gone";
     }
     const fails = Number(row.fail_count || 0) + 1;
     await store7.execute(
       "UPDATE push_subscriptions SET fail_count = ?, last_fail_at = ?, is_active = ? WHERE id = ?",
-      [fails, now, fails >= MAX_FAILS ? 0 : 1, Number(row.id)]
+      [fails, now2, fails >= MAX_FAILS ? 0 : 1, Number(row.id)]
     );
     log.warn("Push", `send failed (${code || "network"}): ${clip3(e2?.message || e2, 120)}`);
     return "failed";
@@ -56126,8 +56427,8 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
   const total = Math.min(PAGE_CEILING, merged.length);
   const offset = Math.min(page.offset, total);
   const limit = page.limit;
-  const results = merged.slice(offset, Math.min(offset + limit, total));
-  const needsExit = results.filter((r) => !r.exitUrl);
+  const results2 = merged.slice(offset, Math.min(offset + limit, total));
+  const needsExit = results2.filter((r) => !r.exitUrl);
   for (const row of needsExit) {
     if (row.website) {
       row.exitUrl = pointer(row.website, row.category);
@@ -56145,7 +56446,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
     row.exitUrl = mapUrl;
     if (!row.directionsUrl) row.directionsUrl = mapsSearch(row.name, row.lat, row.lng);
   }
-  const noPhoto = results.filter((r) => !r.imageUrl);
+  const noPhoto = results2.filter((r) => !r.imageUrl);
   const photoDeadline = Date.now() + PHOTO_BUDGET_MS;
   const lookupPhoto = (row) => resolvePlacePhoto({
     name: row.name,
@@ -56168,7 +56469,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
     const left2 = Math.max(250, ogDeadline - Date.now());
     return Promise.race([p.catch(() => fallback), new Promise((res) => setTimeout(() => res(fallback), left2))]);
   };
-  const stillNoPhoto = results.filter((r) => !r.imageUrl);
+  const stillNoPhoto = results2.filter((r) => !r.imageUrl);
   const withOg = await stage("og", Promise.all(stillNoPhoto.slice(0, 20).map(async (row) => ({
     row,
     url: row.website ? await withinBudget3(ogImage(row.website), null) : null
@@ -56181,7 +56482,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
   }
   const usedPhoto = /* @__PURE__ */ new Set();
   const photoRank = (r) => (r.rating !== null ? 2 : 0) + (r.price !== null ? 1 : 0);
-  for (const row of [...results].sort((a, b) => photoRank(b) - photoRank(a))) {
+  for (const row of [...results2].sort((a, b) => photoRank(b) - photoRank(a))) {
     const url = String(row.imageUrl || "");
     if (!url || isTileUrl(url)) continue;
     if (usedPhoto.has(url)) {
@@ -56190,12 +56491,12 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
     }
     usedPhoto.add(url);
   }
-  if (results.length < 3) {
+  if (results2.length < 3) {
     const where = location.city || "your area";
     const nets = serviceNetworks(category);
-    const room = Math.max(0, Math.min(4, limit || 8) - results.length);
+    const room = Math.max(0, Math.min(4, limit || 8) - results2.length);
     for (const net of nets.slice(0, room)) {
-      results.push({
+      results2.push({
         id: `net-${category}-${net.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
         name: net.name,
         category,
@@ -56255,7 +56556,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
       }
       return null;
     };
-    for (const row of results) {
+    for (const row of results2) {
       const category2 = String(row.category);
       if (SERVICE_ONLY.has(category2)) row.serviceOnly = true;
       let img = String(row.imageUrl || "");
@@ -56290,7 +56591,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
       if (img) used.add(img);
     }
   };
-  if (results.length < 3 && categoryDef(category)) {
+  if (results2.length < 3 && categoryDef(category)) {
     const RELATED = {
       battery: ["accessories", "car_repair", "petrol"],
       puncture: ["tyres", "car_repair", "petrol"],
@@ -56318,7 +56619,7 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
     };
     const hasNetworks = serviceNetworks(category).length > 0;
     for (const sibling of hasNetworks ? [] : (RELATED[category] || []).slice(0, 2)) {
-      if (results.length) break;
+      if (results2.length) break;
       const alt = await Promise.race([
         osmNearby(location.lat, location.lng, sibling).catch(() => ({ rows: [] })),
         new Promise((r) => setTimeout(() => r({ rows: [] }), 2500))
@@ -56327,9 +56628,9 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
       if (!usable.length) continue;
       for (const r of usable) {
         r.subcategory = `${r.subcategory || ""} \xB7 related: ${categoryLabel(sibling)}`.trim();
-        r.honesty = (results.length ? `${r.honesty || ""} Open map data lists only a couple of ${categoryLabel(category).toLowerCase()} here, so this nearby ${categoryLabel(sibling).toLowerCase()} place is shown too.` : `${r.honesty || ""} No ${categoryLabel(category).toLowerCase()} is mapped in this area by open map data, so this nearby ${categoryLabel(sibling).toLowerCase()} place is shown instead.`).trim();
+        r.honesty = (results2.length ? `${r.honesty || ""} Open map data lists only a couple of ${categoryLabel(category).toLowerCase()} here, so this nearby ${categoryLabel(sibling).toLowerCase()} place is shown too.` : `${r.honesty || ""} No ${categoryLabel(category).toLowerCase()} is mapped in this area by open map data, so this nearby ${categoryLabel(sibling).toLowerCase()} place is shown instead.`).trim();
       }
-      results.push(...usable);
+      results2.push(...usable);
       notes.push(`Open map data has no ${categoryLabel(category).toLowerCase()} here yet, so nearby ${categoryLabel(sibling).toLowerCase()} places are shown and labelled as such.`);
     }
   }
@@ -56337,9 +56638,9 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
   void logNearbyEvent("search", {
     category,
     city: location.city,
-    results: results.length,
-    withPhoto: results.filter((r) => r.imageUrl).length,
-    withExit: results.filter((r) => r.exitUrl).length,
+    results: results2.length,
+    withPhoto: results2.filter((r) => r.imageUrl).length,
+    withExit: results2.filter((r) => r.exitUrl).length,
     sources: { google: google.rows.length, osm: osm.rows.length, enriched: enriched.length }
   });
   const answer = {
@@ -56347,20 +56648,20 @@ async function buildNearbyAnswer(input, budgetMs = FULL_BUDGET_MS) {
     category,
     location,
     // Absolute exits (see absoluteExit): a phone can launch these as they are, a browser is unaffected.
-    results: results.map((r) => r.exitUrl ? { ...r, exitUrl: absoluteExit(r.exitUrl) } : r),
+    results: results2.map((r) => r.exitUrl ? { ...r, exitUrl: absoluteExit(r.exitUrl) } : r),
     offset,
     limit,
     total,
-    hasMore: offset + results.length < total,
+    hasMore: offset + results2.length < total,
     counts: { google: google.rows.length, osm: osm.rows.length, catalogue: catalogue.length + enriched.length },
     // OWNER 17 Nov: "empty show ni kre". With real cards on screen, a mirror's failure note is noise (and looked
     // like an error wall); it is kept only when it actually explains an empty list.
-    notes: results.length ? notes.filter((n) => !/^Map data unavailable/i.test(String(n))) : [...notes, "No places came back for this location right now, so nothing is shown rather than guesswork."],
+    notes: results2.length ? notes.filter((n) => !/^Map data unavailable/i.test(String(n))) : [...notes, "No places came back for this location right now, so nothing is shown rather than guesswork."],
     ...truncated ? { partial: true } : {},
     rev: NEARBY_REV
   };
   timing.total = Date.now() - startedAt;
-  if (results.length > 0) await writeCache(cacheKey2, answer);
+  if (results2.length > 0) await writeCache(cacheKey2, answer);
   if (TIMING) log.info("Nearby", "build timing", { city: location.city, category, budgetMs, truncated, timing });
   return answer;
 }
@@ -56531,7 +56832,7 @@ async function nearbyEmergencyAnswer(input) {
   }
   const merged = sortRows(dedupe(rows), category);
   const total = Math.min(PAGE_CEILING, merged.length);
-  const results = merged.slice(page.offset, Math.min(page.offset + page.limit, total)).map((r) => {
+  const results2 = merged.slice(page.offset, Math.min(page.offset + page.limit, total)).map((r) => {
     const row = { ...r };
     if (!row.imageUrl) row.imageUrl = categoryTile(row.category, row.name || row.id, CATEGORY_TILES);
     if (!row.exitUrl) {
@@ -56545,14 +56846,14 @@ async function nearbyEmergencyAnswer(input) {
     return row;
   });
   return {
-    ok: results.length > 0,
+    ok: results2.length > 0,
     category,
     location,
-    results,
+    results: results2,
     total,
     offset: page.offset,
     limit: page.limit,
-    hasMore: page.offset + results.length < total,
+    hasMore: page.offset + results2.length < total,
     partial: false,
     servedFrom: "emergency",
     notes: ["Answered from the map feed while the partner feeds are being repaired."],
@@ -56969,10 +57270,10 @@ var init_tilePng = __esm({
 });
 
 // server/trip/tripQuotes.ts
-function pickRows(results, limit = MAX_PER_KIND, allowUnpriced = false) {
+function pickRows(results2, limit = MAX_PER_KIND, allowUnpriced = false) {
   const seen = /* @__PURE__ */ new Set();
   const rows = [];
-  for (const r of results || []) {
+  for (const r of results2 || []) {
     const price2 = money4(r?.prices?.effectivePrice ?? r?.prices?.mandatoryTotal ?? r?.primaryPrice);
     if (!price2 && !allowUnpriced) continue;
     const seller = String(r?.seller || r?.provider || r?.source || "").trim();
@@ -60341,10 +60642,10 @@ function addDays2(iso3, n) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-function startDateOf(input, now = /* @__PURE__ */ new Date()) {
+function startDateOf(input, now2 = /* @__PURE__ */ new Date()) {
   const given = String(input.startDate || "");
-  if (/^\d{4}-\d{2}-\d{2}$/.test(given) && given >= now.toISOString().slice(0, 10)) return given;
-  return addDays2(now.toISOString().slice(0, 10), 30);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(given) && given >= now2.toISOString().slice(0, 10)) return given;
+  return addDays2(now2.toISOString().slice(0, 10), 30);
 }
 function stopsOf(raw, destination, nights) {
   const cleanName = (x) => str3(x, 40).replace(/[^\p{L}\p{N}\s,.'-]/gu, "").trim();
@@ -62519,10 +62820,10 @@ async function buildNowShowing(city, cacheKey2) {
     throw err;
   }
   const parsed = parseNowShowingCards(JSON.parse(r.body || "{}"), region).slice(0, 12);
-  const now = Date.now();
+  const now2 = Date.now();
   const genres = parsed.map((m) => {
     const g = genreMemo.get(m.pageUrl);
-    return g && now - g.at < GENRE_TTL_MS ? g.genre : null;
+    return g && now2 - g.at < GENRE_TTL_MS ? g.genre : null;
   });
   const movies = parsed.map((m, i) => ({
     title: m.title,
@@ -63271,13 +63572,13 @@ function verticalForScanUrl(url, domain) {
   return "ecommerce";
 }
 function tripPlanAllowed(key) {
-  const now = Date.now();
-  const hits = (tripPlanHits.get(key) || []).filter((t) => now - t < 10 * 6e4);
+  const now2 = Date.now();
+  const hits = (tripPlanHits.get(key) || []).filter((t) => now2 - t < 10 * 6e4);
   if (hits.length >= 5) {
     tripPlanHits.set(key, hits);
     return false;
   }
-  hits.push(now);
+  hits.push(now2);
   tripPlanHits.set(key, hits);
   if (tripPlanHits.size > 5e3) tripPlanHits.clear();
   return true;
@@ -63488,10 +63789,10 @@ async function houseSponsorFor(vertical) {
   }
 }
 function leadRateOk(ip) {
-  const now = Date.now();
+  const now2 = Date.now();
   const h = leadHits.get(ip);
-  if (!h || now > h.reset) {
-    leadHits.set(ip, { n: 1, reset: now + 6e4 });
+  if (!h || now2 > h.reset) {
+    leadHits.set(ip, { n: 1, reset: now2 + 6e4 });
     return true;
   }
   if (h.n >= 20) return false;
@@ -63595,6 +63896,7 @@ var init_routes = __esm({
     init_readPathCache();
     init_accountTypeGate();
     init_proxyRotator();
+    init_devicePool();
     init_proxyDiscovery();
     init_ecomDepartments();
     init_lastKnownGood();
@@ -64010,8 +64312,8 @@ var init_routes = __esm({
     apiRouter.get("/geo/search", async (req, res) => {
       const q3 = String(req.query.q || "").slice(0, 120);
       if (q3.trim().length < 2) return res.json({ results: [] });
-      const results = await geoSearch(q3, 6);
-      res.json({ results });
+      const results2 = await geoSearch(q3, 6);
+      res.json({ results: results2 });
     });
     apiRouter.get("/geo/suggest", async (req, res) => {
       const q3 = String(req.query.q || "").slice(0, 120);
@@ -64019,12 +64321,12 @@ var init_routes = __esm({
       const lng = Number(req.query.lng);
       const limit = Number(req.query.limit) || void 0;
       if (q3.trim().length < 2) return res.json({ results: [] });
-      const results = await geoSuggest(q3, {
+      const results2 = await geoSuggest(q3, {
         lat: Number.isFinite(lat) ? lat : void 0,
         lng: Number.isFinite(lng) ? lng : void 0,
         limit: Number.isFinite(limit) ? limit : void 0
       });
-      res.json({ results });
+      res.json({ results: results2 });
     });
     apiRouter.get(["/geo/reverse", "/find-location"], async (req, res) => {
       const lat = Number(req.query.lat), lng = Number(req.query.lng);
@@ -64395,9 +64697,9 @@ var init_routes = __esm({
         });
       }
       if (String(response.state?.servedFrom || "") !== "cache") {
-        const now = Date.now();
-        if (now - _lastEmergencyWarmAt > 10 * 6e4) {
-          _lastEmergencyWarmAt = now;
+        const now2 = Date.now();
+        if (now2 - _lastEmergencyWarmAt > 10 * 6e4) {
+          _lastEmergencyWarmAt = now2;
           void Promise.resolve().then(() => (init_warm(), warm_exports)).then(({ keepWarmDefaults: keepWarmDefaults2 }) => keepWarmDefaults2()).catch(() => void 0);
         }
       }
@@ -64943,9 +65245,9 @@ var init_routes = __esm({
         return;
       }
       if (String(response.state?.servedFrom || "") !== "cache") {
-        const now = Date.now();
-        if (now - _lastEmergencyWarmAt > 10 * 6e4) {
-          _lastEmergencyWarmAt = now;
+        const now2 = Date.now();
+        if (now2 - _lastEmergencyWarmAt > 10 * 6e4) {
+          _lastEmergencyWarmAt = now2;
           void Promise.resolve().then(() => (init_warm(), warm_exports)).then(({ keepWarmDefaults: keepWarmDefaults2 }) => keepWarmDefaults2()).catch(() => void 0);
         }
       }
@@ -65297,7 +65599,7 @@ var init_routes = __esm({
       const lensQuery = searchableTitle(product.title);
       const response = await runSearchPolled({ query: lensQuery, vertical: "ecommerce", city: req.body?.city, pincode: req.body?.pincode });
       const priced = response.results.map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 })).filter((x) => x.price > 0 && isSameProduct(lensQuery, String(x.o.title || "")));
-      const results = priced.sort((a, b) => a.price - b.price).slice(0, 30).map(({ o, price: price2 }) => ({
+      const results2 = priced.sort((a, b) => a.price - b.price).slice(0, 30).map(({ o, price: price2 }) => ({
         id: o.id,
         title: o.title,
         seller: String(o.seller || o.vendor || ""),
@@ -65312,11 +65614,11 @@ var init_routes = __esm({
         found: true,
         product,
         searchedAs: lensQuery,
-        cheapest: results[0] || null,
-        pageVsCheapest: product.pagePrice && results[0] ? { pagePrice: product.pagePrice, cheapest: results[0].price, saving: Math.max(0, product.pagePrice - results[0].price) } : null,
+        cheapest: results2[0] || null,
+        pageVsCheapest: product.pagePrice && results2[0] ? { pagePrice: product.pagePrice, cheapest: results2[0].price, saving: Math.max(0, product.pagePrice - results2[0].price) } : null,
         servedFrom: response.state?.servedFrom,
-        message: results.length ? void 0 : "No verified listing of this exact product was found on our sources right now.",
-        results
+        message: results2.length ? void 0 : "No verified listing of this exact product was found on our sources right now.",
+        results: results2
       });
     });
     apiRouter.post("/product-page/prefetch", async (req, res) => {
@@ -65444,7 +65746,7 @@ var init_routes = __esm({
       {
         const { findProductCatalogueRows: findProductCatalogueRows2 } = await Promise.resolve().then(() => (init_productCatalogue(), productCatalogue_exports));
         const haveKey = new Set(all.map((x) => `${String(x.o.seller || "").toLowerCase()}|${String(x.o.title || "").toLowerCase()}`));
-        const now = Date.now();
+        const now2 = Date.now();
         for (const v of ["ecommerce", "grocery"]) {
           const rows = await findProductCatalogueRows2(v, { query: lensQuery, pincode: req.body?.pincode, city: req.body?.city, limit: 80 }).catch(() => []);
           for (const r of rows) {
@@ -65452,7 +65754,7 @@ var init_routes = __esm({
             const title = String(r.title || "");
             const seller = String(r.seller || r.vendor || "");
             if (price2 <= 0 || !title) continue;
-            const rowAgeSec = (now - new Date(r.fetched_at).getTime()) / 1e3;
+            const rowAgeSec = (now2 - new Date(r.fetched_at).getTime()) / 1e3;
             if (rowAgeSec > 72 * 3600) continue;
             const k = `${seller.toLowerCase()}|${title.toLowerCase()}`;
             if (haveKey.has(k)) continue;
@@ -66977,6 +67279,45 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
       const token = await issueSessionToken(Number(u.id));
       res.json({ success: true, token, user: { id: Number(u.id), email: u.email, role: u.role, displayName: u.display_name || void 0 } });
     });
+    apiRouter.post("/egress/register", async (req, res) => {
+      try {
+        const out = registerDevice(req.body || {});
+        res.json({ success: true, ...out, pollMs: 8e3, maxJobsPerHour: 60, note: "Opt-in only. Wi-Fi only. Foreground only. No user data ever leaves the phone." });
+      } catch (e2) {
+        res.status(400).json({ success: false, error: String(e2?.message || e2) });
+      }
+    });
+    apiRouter.get("/egress/job", async (req, res) => {
+      const id = String(req.headers["x-device-id"] || req.query.deviceId || "");
+      const token = String(req.headers["x-device-token"] || req.query.token || "");
+      if (!id || !verifyDeviceToken(id, token)) return res.status(401).json({ success: false, error: "device token invalid" });
+      try {
+        const job = await pollJob(id, Number(req.query.waitMs) || 1e4);
+        if (!job) return res.json({ success: true, job: null });
+        res.json({
+          success: true,
+          job: { id: job.id, url: job.url, method: job.method, headers: job.headers, body: job.body, expiresAt: job.expiresAt }
+        });
+      } catch (e2) {
+        res.status(500).json({ success: false, error: String(e2?.message || e2) });
+      }
+    });
+    apiRouter.post("/egress/result", async (req, res) => {
+      const id = String(req.headers["x-device-id"] || req.body?.deviceId || "");
+      const token = String(req.headers["x-device-token"] || req.body?.token || "");
+      if (!id || !verifyDeviceToken(id, token)) return res.status(401).json({ success: false, error: "device token invalid" });
+      const accepted = completeJob(id, String(req.body?.jobId || ""), {
+        status: Number(req.body?.status) || 0,
+        body: typeof req.body?.body === "string" ? req.body.body : "",
+        contentType: String(req.body?.contentType || ""),
+        error: req.body?.error ? String(req.body.error).slice(0, 200) : void 0,
+        tookMs: Number(req.body?.tookMs) || 0
+      });
+      res.json({ success: accepted });
+    });
+    apiRouter.get("/egress/stats", async (req, res) => {
+      res.json({ success: true, ...devicePoolStatus() });
+    });
     apiRouter.use(authMiddleware);
     apiRouter.get("/rewards/me", requireAuth, async (req, res) => {
       const user = req.user;
@@ -67664,7 +68005,7 @@ async function syncAutoDeals() {
     { provider: "amazon", run: () => acquireAmazonDeals() }
   ];
   const store7 = getStore();
-  const now = /* @__PURE__ */ new Date();
+  const now2 = /* @__PURE__ */ new Date();
   const outcomes = [];
   try {
     await store7.execute(`DELETE FROM deals WHERE source='auto' AND (title LIKE '%<%' OR title LIKE '%class=%')`);
@@ -67681,13 +68022,13 @@ async function syncAutoDeals() {
         if (ex.length) {
           await store7.execute(
             "UPDATE deals SET merchant_name=?, kind=?, vertical=?, title=?, description=?, discount_text=?, terms=?, dest_url=?, sort_weight=?, is_active=?, last_seen_at=? WHERE id=?",
-            [c.merchant_name, c.kind, c.vertical, c.title, c.description, c.discount_text, c.terms, c.dest_url, c.sort_weight, 1, now, ex[0].id]
+            [c.merchant_name, c.kind, c.vertical, c.title, c.description, c.discount_text, c.terms, c.dest_url, c.sort_weight, 1, now2, ex[0].id]
           );
         } else {
           await store7.execute(
             `INSERT INTO deals (merchant_key, merchant_name, kind, vertical, title, description, code, discount_text, min_order, terms, dest_url, valid_till, sort_weight, is_active, source, dedupe_key, image_url, last_seen_at)
              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-            [c.merchant_key, c.merchant_name, c.kind, c.vertical, c.title, c.description, c.code, c.discount_text, c.min_order, c.terms, c.dest_url, c.valid_till, c.sort_weight, c.is_active, c.source, c.dedupe_key, c.image_url, now]
+            [c.merchant_key, c.merchant_name, c.kind, c.vertical, c.title, c.description, c.code, c.discount_text, c.min_order, c.terms, c.dest_url, c.valid_till, c.sort_weight, c.is_active, c.source, c.dedupe_key, c.image_url, now2]
           );
         }
         saved++;
@@ -67907,12 +68248,12 @@ async function runSpeedTest(siteUrl, opts = {}) {
   const url = String(siteUrl || "https://www.try1second.com").trim().slice(0, 300);
   await ensureTable3();
   const store7 = await getStore();
-  const now = Date.now();
+  const now2 = Date.now();
   const gaps = await Promise.all(STRATEGIES.map(async (strategy) => {
     const last = await store7.query("SELECT scanned_at FROM speed_scores WHERE strategy = ? ORDER BY scanned_at DESC LIMIT 1", [strategy]);
     if (!last.length || !last[0].scanned_at) return 0;
     const ts = new Date(last[0].scanned_at).getTime();
-    return Number.isFinite(ts) ? now - ts : 0;
+    return Number.isFinite(ts) ? now2 - ts : 0;
   }));
   const runs = await Promise.all(STRATEGIES.map(async (strategy, i) => {
     const strategyKey = strategy === "desktop" ? "desktop" : "mobile";
@@ -68614,10 +68955,10 @@ async function runProbe2(targetId, name, vertical, probe) {
   return { ...base, status: "LIVE_TEST_FAILED", failure_category: "HTTP_" + r.status, http_status: r.status, bytes: r.bytes, latency_ms: latency, items_extracted: 0, fields_verified: null, evidence: `HTTP ${r.status}`, next_action: "Review URL/availability" };
 }
 async function runAcceptanceTests() {
-  const jobs2 = [];
+  const jobs3 = [];
   for (const t of ACCEPTANCE_TARGETS) {
     for (const p of t.probes) {
-      jobs2.push(runProbe2(t.id, t.name, t.vertical, p).catch((e2) => ({
+      jobs3.push(runProbe2(t.id, t.name, t.vertical, p).catch((e2) => ({
         source_id: t.id,
         source_name: t.name,
         vertical: t.vertical,
@@ -68637,7 +68978,7 @@ async function runAcceptanceTests() {
   }
   const CONC = 8;
   const rows = [];
-  const queue = [...jobs2];
+  const queue = [...jobs3];
   const workers = Array.from({ length: CONC }, async () => {
     while (queue.length) {
       const job = queue.shift();
@@ -70826,8 +71167,8 @@ var init_adminRoutes = __esm({
             return { id: Number(r.id), ok: false, reason: String(e2?.name === "AbortError" ? "timed out" : e2?.message || e2).slice(0, 120) };
           }
         };
-        const results = await Promise.all(rows.map(check));
-        res.json({ success: true, results, broken: results.filter((r) => !r.ok).length });
+        const results2 = await Promise.all(rows.map(check));
+        res.json({ success: true, results: results2, broken: results2.filter((r) => !r.ok).length });
       } catch (e2) {
         res.status(500).json({ success: false, error: e2?.message || "Could not check banners" });
       }
@@ -71233,14 +71574,14 @@ async function warmRecoveredVertical(vertical) {
     log.debug("Recovery", "post-recovery warm skipped", { error: String(e2?.message || e2).slice(0, 100) });
   }
 }
-async function recoveryScanPass(now = Date.now()) {
+async function recoveryScanPass(now2 = Date.now()) {
   const sources2 = getSources().filter((s) => s.enabled);
   const healths = new Map(getAllHealth().map((h) => [h.sourceId, h]));
-  const candidates = selectRecoveryCandidates(sources2, healths, { now, lastProbedAt });
+  const candidates = selectRecoveryCandidates(sources2, healths, { now: now2, lastProbedAt });
   let recovered = 0;
   const recoveredSources = [];
   for (const c of candidates) {
-    lastProbedAt.set(c.source.id, now);
+    lastProbedAt.set(c.source.id, now2);
     const wasDown = c.reason === "circuit_half_open" || c.reason === "degraded_recent_failure";
     const r = await probeSource(c);
     if (r.recovered && wasDown) {
@@ -71760,9 +72101,9 @@ var init_admitad = __esm({
           const path22 = `/coupons/website/${encodeURIComponent(wid)}/`;
           for (let page = 0; page < maxPages && offers.length < maxOffers; page++) {
             const j = await this.apiGet(path22, { limit: Math.min(100, maxOffers - offers.length), offset: page * 100 });
-            const results = j?.results || [];
-            if (results.length === 0) break;
-            for (const c of results) {
+            const results2 = j?.results || [];
+            if (results2.length === 0) break;
+            for (const c of results2) {
               try {
                 offers.push(this.normalize(c));
               } catch (e2) {
@@ -72250,23 +72591,23 @@ __export(loopWatchdog_exports, {
   startLoopWatchdog: () => startLoopWatchdog
 });
 function tick() {
-  const now = Date.now();
-  const late = Math.max(0, now - lastTick - TICK_MS);
-  lastTick = now;
+  const now2 = Date.now();
+  const late = Math.max(0, now2 - lastTick - TICK_MS);
+  lastTick = now2;
   windowBlockedMs += Math.min(late, TICK_MS * 8);
-  if (now - bootedAt < BOOT_GRACE_MS) {
-    windowStart = now;
+  if (now2 - bootedAt < BOOT_GRACE_MS) {
+    windowStart = now2;
     windowBlockedMs = 0;
-    lastTick = now;
+    lastTick = now2;
     return;
   }
-  if (now - windowStart >= WINDOW_MS2) {
-    const busy = windowBlockedMs / (now - windowStart);
+  if (now2 - windowStart >= WINDOW_MS2) {
+    const busy = windowBlockedMs / (now2 - windowStart);
     if (busy >= WINDOW_BUSY_RATIO) {
       log.error("Watchdog", `Event loop starved: ${Math.round(busy * 100)}% blocked over last ${WINDOW_MS2 / 1e3}s \u2014 exiting for hPanel auto-restart (self-heal)`);
       process.exit(1);
     }
-    windowStart = now;
+    windowStart = now2;
     windowBlockedMs = 0;
   }
   if (late >= SINGLE_STALL_MS) {
@@ -73227,7 +73568,7 @@ function inr4(n) {
 function pricePath(product, city) {
   return `/price/${slugify2(product)}-in-${slugify2(city)}`;
 }
-function groupOffers(offers, now = Date.now()) {
+function groupOffers(offers, now2 = Date.now()) {
   const cities = /* @__PURE__ */ new Map();
   for (const c of INDIAN_CITIES) cities.set(c.name.trim().toLowerCase(), { name: c.name, slug: c.slug });
   const buckets4 = /* @__PURE__ */ new Map();
@@ -73248,7 +73589,7 @@ function groupOffers(offers, now = Date.now()) {
     const perCity = buckets4.get(key);
     const prev = perCity.get(vendor.toLowerCase());
     if (!prev || price2 < prev.price) {
-      perCity.set(vendor.toLowerCase(), { vendor, price: price2, url: o.url || null, checkedAt: Number(o.checkedAt) || now });
+      perCity.set(vendor.toLowerCase(), { vendor, price: price2, url: o.url || null, checkedAt: Number(o.checkedAt) || now2 });
     }
   }
   const out = [];
@@ -73274,8 +73615,8 @@ function groupOffers(offers, now = Date.now()) {
   }
   return out.sort((a, b) => b.vendors.length - a.vendors.length || b.checkedAt - a.checkedAt);
 }
-function isPriceFresh(entry, now = Date.now()) {
-  return now - entry.checkedAt <= PRICE_FRESH_MS;
+function isPriceFresh(entry, now2 = Date.now()) {
+  return now2 - entry.checkedAt <= PRICE_FRESH_MS;
 }
 async function fetchOffers() {
   const store7 = getStore();
@@ -73304,15 +73645,15 @@ async function fetchOffers() {
   }));
 }
 async function loadPriceIndex() {
-  const now = Date.now();
-  if (cache15.entries.length && now - cache15.at < CACHE_TTL_MS6) return cache15.entries;
+  const now2 = Date.now();
+  if (cache15.entries.length && now2 - cache15.at < CACHE_TTL_MS6) return cache15.entries;
   if (cache15.building) return cache15.entries;
   cache15.building = true;
   try {
     const offers = await fetchOffers();
-    const entries3 = groupOffers(offers, now).slice(0, MAX_PAGES);
+    const entries3 = groupOffers(offers, now2).slice(0, MAX_PAGES);
     const grew = entries3.length !== cache15.entries.length;
-    cache15 = { at: now, entries: entries3, building: false };
+    cache15 = { at: now2, entries: entries3, building: false };
     log.info("Seo", `price pages built: ${entries3.length} product x city comparisons from ${offers.length} offers`);
     if (grew) {
       void (async () => {
@@ -73332,8 +73673,8 @@ async function loadPriceIndex() {
   }
 }
 function pricePathsNow() {
-  const now = Date.now();
-  return cache15.entries.filter((e2) => isPriceFresh(e2, now));
+  const now2 = Date.now();
+  return cache15.entries.filter((e2) => isPriceFresh(e2, now2));
 }
 function findPriceEntry(path22) {
   const p = path22.replace(/\/+$/, "").toLowerCase();
@@ -76465,7 +76806,7 @@ function registerIndexNowRoutes(app) {
       res.status(403).json({ ok: false, error: "token required" });
       return;
     }
-    const results = [];
+    const results2 = [];
     for (const chunk2 of indexNowPayloads()) {
       for (const endpoint of INDEXNOW_ENDPOINTS) {
         try {
@@ -76474,13 +76815,13 @@ function registerIndexNowRoutes(app) {
             headers: { "Content-Type": "application/json; charset=utf-8" },
             body: JSON.stringify(chunk2)
           });
-          results.push({ endpoint, status: r.status });
+          results2.push({ endpoint, status: r.status });
         } catch (e2) {
-          results.push({ endpoint, status: 0 });
+          results2.push({ endpoint, status: 0 });
         }
       }
     }
-    res.json({ ok: true, urls: indexNowPayloads().reduce((n, c) => n + c.urlList.length, 0), results });
+    res.json({ ok: true, urls: indexNowPayloads().reduce((n, c) => n + c.urlList.length, 0), results: results2 });
   });
 }
 var INDEXNOW_KEY, INDEXNOW_KEY_PATH, INDEXNOW_ENDPOINTS, INDEXNOW_HOST;
@@ -78047,16 +78388,16 @@ function apiRateLimit(opts) {
     try {
       const path22 = String(req.path || "");
       if (!match(path22, String(req.method || "GET").toUpperCase())) return next();
-      const now = Date.now();
+      const now2 = Date.now();
       const key = `${clientKey(req)}|${path22.split("/").slice(0, 3).join("/")}`;
       const refillPerMs = opts.limit / opts.windowMs;
       let b = buckets2.get(key);
       if (!b) {
-        b = { tokens: opts.limit, updated: now };
+        b = { tokens: opts.limit, updated: now2 };
         buckets2.set(key, b);
       }
-      b.tokens = Math.min(opts.limit, b.tokens + (now - b.updated) * refillPerMs);
-      b.updated = now;
+      b.tokens = Math.min(opts.limit, b.tokens + (now2 - b.updated) * refillPerMs);
+      b.updated = now2;
       if (b.tokens < 1) {
         const retryAfter = Math.max(1, Math.ceil((1 - b.tokens) / refillPerMs / 1e3));
         res.setHeader("Retry-After", String(retryAfter));
@@ -78064,9 +78405,9 @@ function apiRateLimit(opts) {
         return;
       }
       b.tokens -= 1;
-      if (now - lastSweep > 3e5) {
-        lastSweep = now;
-        for (const [k, v] of buckets2) if (now - v.updated > 6e5) buckets2.delete(k);
+      if (now2 - lastSweep > 3e5) {
+        lastSweep = now2;
+        for (const [k, v] of buckets2) if (now2 - v.updated > 6e5) buckets2.delete(k);
       }
       next();
     } catch {
@@ -78303,8 +78644,8 @@ async function createApp() {
         if (owned) return;
         const takeover = setInterval(() => {
           if (!governor.backgroundAllowed()) return;
-          void runSingleton2("background", startBackgroundDuties).then((now) => {
-            if (now) {
+          void runSingleton2("background", startBackgroundDuties).then((now2) => {
+            if (now2) {
               clearInterval(takeover);
               log3.info("Bootstrap", "Background lock takeover: this instance now runs the keep-warm workers");
             }
