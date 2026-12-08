@@ -43502,6 +43502,7 @@ var searchOrchestrator_exports = {};
 __export(searchOrchestrator_exports, {
   awaitSettledAnswer: () => awaitSettledAnswer,
   busSelfHealTtl: () => busSelfHealTtl,
+  catalogueFloorAnswer: () => catalogueFloorAnswer,
   diversifyFloorBySeller: () => diversifyFloorBySeller,
   filterRowsByAge: () => filterRowsByAge,
   floorWindows: () => floorWindows,
@@ -44073,6 +44074,26 @@ function gateEcommerceResponse(input, response, parsedVertical) {
   response.results = backfillRowImages(gated.kept);
   response.results = collapseSellerVariants(response.results, priceOf4);
   return response;
+}
+async function catalogueFloorAnswer(input, startMs = Date.now()) {
+  const vertical = String(input.vertical || "");
+  if (!vertical) return null;
+  let parsed = understandQuery(input.query, {
+    pincode: input.pincode,
+    city: queryCityOf(input),
+    lat: input.lat,
+    lng: input.lng
+  });
+  parsed.vertical = vertical;
+  if (input.from?.trim() && input.to?.trim()) parsed.pudo = { from: input.from.trim().slice(0, 120), to: input.to.trim().slice(0, 120) };
+  if (input.travelDates?.depart) parsed.travelDates = { ...parsed.travelDates, depart: input.travelDates.depart, ...input.travelDates.return ? { return: input.travelDates.return } : {} };
+  if (input.guests) parsed.parties = { ...parsed.parties, guests: input.guests };
+  if (input.locality) parsed.location = { ...parsed.location, locality: input.locality };
+  const w = floorWindows(vertical);
+  const offers = await freshCatalogueOffers(vertical, input, parsed, w.strict, w.fallback).catch(() => []);
+  if (!offers.length) return null;
+  const answer = await progressiveCatalogueResponse(vertical, parsed, offers, startMs, true);
+  return answer;
 }
 async function runSearch(input) {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : "";
@@ -64128,6 +64149,45 @@ var init_routes = __esm({
       });
       const searched = runLiveSearch(input, { signal: searchAbort.signal });
       searched.catch(() => void 0);
+      if (process.env.T1S_FAST_FLOOR !== "0") {
+        const sendFast = async (answer, from) => {
+          let fast = reconcileResponseSources(answer);
+          const fastGate = gateRowsForDate(fast.results || [], String(input.vertical), input.travelDates);
+          if (fastGate.dropped) {
+            log.info("Search", "fast answer gated", {
+              vertical: String(input.vertical),
+              from,
+              dropped: fastGate.dropped,
+              kept: fastGate.rows.length,
+              on: fastGate.droppedOn
+            });
+            fast.results = orderFlightRowsLast(fastGate.rows, String(input.vertical));
+          }
+          if (!(fast.results || []).length) return false;
+          fast = await withPartnerRow(fast, String(input.vertical));
+          fast.state = { ...fast.state || {}, servedFrom: from, pendingRefresh: true };
+          log.info("Search", "answered before the sweep settled", {
+            vertical: String(input.vertical),
+            from,
+            rows: (fast.results || []).length,
+            ms: Date.now() - searchStart
+          });
+          res.json({ ...fast, latencyMs: Date.now() - searchStart });
+          return true;
+        };
+        const remembered = recallGood(input);
+        if (remembered && (remembered.rows || []).length) {
+          if (await sendFast({
+            query: input,
+            results: remembered.rows,
+            state: { servedFrom: "last_verified", sourcesAttempted: [], sourcesSucceeded: [], sourcesFailed: [], pendingRefresh: true }
+          }, "last_verified")) return;
+        }
+        const floorAnswer = await catalogueFloorAnswer(input, searchStart).catch(() => null);
+        if (floorAnswer && (floorAnswer.results || []).length) {
+          if (await sendFast(floorAnswer, "catalogue")) return;
+        }
+      }
       const sweepVertical = String(input.vertical || "");
       const fastSweepMs = sweepVertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : Number(process.env.T1S_FAST_SWEEP_MS) || 2200;
       const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || fastSweepMs)));

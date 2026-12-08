@@ -1438,32 +1438,46 @@ apiRouter.post('/search', async (req, res) => {
   // loop, which restarted acquisition every 1.5s and starved the pipeline - measured live on
   // 3 Nov 12:0x: flights and hotels answered 0 rows after 20s while bus (already cached)
   // answered 69. Never poll here again.
-  // OWNER 8 Dec ("content ab pakka, timing baaki hai - 4 sec bhi theek par pehla answer fast ho"):
-  // the route used to hand the answer to awaitSettledAnswer, which DISCARDS a pendingRefresh floor answer and waits
-  // up to 2.2s for the sweep to settle - measured 3.4s (9.9s cold) while the floor itself already carried the whole
-  // seller set (466 rows / 14 sellers). The floor is now built here and sent immediately; the sweep that
-  // runLiveSearch() started just above keeps filling the cache, and the client's next poll reads the settled set.
-  // The floor passes the same date/city/price gates as every other answer path, and keeps pendingRefresh true.
-  // T1S_FAST_FLOOR=0 restores the old wait without a deploy.
+  // OWNER 8 Dec ("content ab pakka, timing thoda baaki hai - 4 sec bhi theek par pehla answer fast ho"):
+  // the first byte leaves from whichever complete answer we already hold, in this order:
+  //   1. last-known-good - the WHOLE finished sweep for this exact question, every seller that answered it;
+  //   2. the catalogue floor - real CACHED_VERIFIED rows, date/city/price gated, built right here.
+  // Only when neither exists does the request wait (awaitSettledAnswer below). The sweep that runLiveSearch()
+  // started just above keeps running in every case, and pendingRefresh tells the client to poll for fresh prices.
+  // Measured before this: 3.4s warm, because a pendingRefresh floor answer was discarded in favour of the settle
+  // wait. T1S_FAST_FLOOR=0 restores that wait without a deploy.
   if (process.env.T1S_FAST_FLOOR !== '0') {
-    const floorAnswer = await catalogueFloorAnswer(input, searchStart).catch(() => null);
-    if (floorAnswer && (floorAnswer.results || []).length) {
-      let fast: any = reconcileResponseSources(floorAnswer as any);
-      const fastGate = gateRowsForDate((fast as any).results || [], String(input.vertical), input.travelDates);
+    const sendFast = async (answer: any, from: string): Promise<boolean> => {
+      let fast: any = reconcileResponseSources(answer);
+      const fastGate = gateRowsForDate((fast.results || []) as any[], String(input.vertical), input.travelDates);
       if (fastGate.dropped) {
-        log.info('Search', 'fast floor gated', {
-          vertical: String(input.vertical), dropped: fastGate.dropped, kept: fastGate.rows.length, on: fastGate.droppedOn,
+        log.info('Search', 'fast answer gated', {
+          vertical: String(input.vertical), from, dropped: fastGate.dropped, kept: fastGate.rows.length, on: fastGate.droppedOn,
         });
         fast.results = orderFlightRowsLast(fastGate.rows as any[], String(input.vertical));
       }
-      if ((fast.results || []).length) {
-        fast = await withPartnerRow(fast, String(input.vertical));
-        fast.state = { ...(fast.state || {}), pendingRefresh: true };
-        log.info('Search', 'answered from the catalogue floor before the sweep settled', {
-          vertical: String(input.vertical), rows: (fast.results || []).length, ms: Date.now() - searchStart,
-        });
-        return res.json({ ...fast, latencyMs: Date.now() - searchStart });
-      }
+      if (!(fast.results || []).length) return false;
+      fast = await withPartnerRow(fast, String(input.vertical));
+      fast.state = { ...(fast.state || {}), servedFrom: from, pendingRefresh: true };
+      log.info('Search', 'answered before the sweep settled', {
+        vertical: String(input.vertical), from, rows: (fast.results || []).length, ms: Date.now() - searchStart,
+      });
+      res.json({ ...fast, latencyMs: Date.now() - searchStart });
+      return true;
+    };
+    // 1. A complete finished sweep for this exact question: instant and every seller.
+    const remembered = recallGood(input);
+    if (remembered && (remembered.rows || []).length) {
+      if (await sendFast({
+        query: input,
+        results: remembered.rows,
+        state: { servedFrom: 'last_verified', sourcesAttempted: [], sourcesSucceeded: [], sourcesFailed: [], pendingRefresh: true },
+      }, 'last_verified')) return;
+    }
+    // 2. The catalogue floor (cold question, catalogue already holds real rows for it).
+    const floorAnswer = await catalogueFloorAnswer(input, searchStart).catch(() => null);
+    if (floorAnswer && (floorAnswer.results || []).length) {
+      if (await sendFast(floorAnswer as any, 'catalogue')) return;
     }
   }
 
