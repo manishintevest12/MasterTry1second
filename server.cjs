@@ -64422,6 +64422,24 @@ var init_routes = __esm({
         };
       });
       gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results) };
+      if (String(input.vertical) === "flights") {
+        const rows = gatedResponse.results || [];
+        const sched = (r) => {
+          const a = r?.attributes || {};
+          return Boolean(a.flight_number) && Boolean(a.departure || r?.departureTime);
+        };
+        if (rows.some(sched)) {
+          const kept = rows.filter((r) => sched(r) || !((Number(r?.prices?.effectivePrice ?? r?.primaryPrice ?? 0) || 0) > 0));
+          if (kept.length !== rows.length) {
+            log.info("Search", "dropped route-level flight cards (owner 8 Dec)", {
+              dropped: rows.length - kept.length,
+              kept: kept.length,
+              sample: rows.filter((r) => !sched(r)).slice(0, 3).map((r) => String(r?.title || "").slice(0, 60))
+            });
+            gatedResponse = { ...gatedResponse, results: kept };
+          }
+        }
+      }
       const orderedResults = orderFlightRowsLast(gatedResponse.results, String(input.vertical));
       const searchUserId = await optionalUserId(req);
       void recordEvents([

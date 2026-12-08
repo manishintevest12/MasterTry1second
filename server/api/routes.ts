@@ -1739,6 +1739,28 @@ apiRouter.post('/search', async (req, res) => {
     };
   });
   gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results as any[]) } as any;
+  // OWNER 8 Dec (screenshot 1: MakeMyTrip / Goibibo / Yatra cards reading 'Bengaluru -> Mumbai from Rs 5132',
+  // no departure time, badged BEST PRICE, quoting a real Cleartrip fare): those rows arrive from the catalogue
+  // and the intent-hub attach AFTER the orchestrator's own no-time rule, so they were never filtered. Dropped here,
+  // at the response edge, only when the same answer carries real scheduled flights - a cold route with no
+  // per-flight data still keeps them (owner 23 Nov: Goibibo visible on every date).
+  if (String(input.vertical) === 'flights') {
+    const rows = (gatedResponse.results || []) as any[];
+    const sched = (r: any) => {
+      const a = r?.attributes || {};
+      return Boolean(a.flight_number) && Boolean(a.departure || r?.departureTime);
+    };
+    if (rows.some(sched)) {
+      const kept = rows.filter((r) => sched(r) || !((Number(r?.prices?.effectivePrice ?? r?.primaryPrice ?? 0) || 0) > 0));
+      if (kept.length !== rows.length) {
+        log.info('Search', 'dropped route-level flight cards (owner 8 Dec)', {
+          dropped: rows.length - kept.length, kept: kept.length,
+          sample: rows.filter((r) => !sched(r)).slice(0, 3).map((r) => String(r?.title || '').slice(0, 60)),
+        });
+        gatedResponse = { ...gatedResponse, results: kept } as any;
+      }
+    }
+  }
   const orderedResults = orderFlightRowsLast(gatedResponse.results as any[], String(input.vertical));
   // Funnel step 1 (owner 19 Nov): every submitted search, and every search that ended with nothing to
   // show. `zero_result` is the drop-off the product work targets, so it is recorded only when the pass is
