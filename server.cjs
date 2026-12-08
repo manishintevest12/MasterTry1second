@@ -44266,7 +44266,22 @@ async function rescueLateSellers(opts) {
         availability: row.availability || "unknown",
         freshnessStatus: row.freshness_status || "FRESH",
         validationStatus: row.validation_status || "PARTIAL",
-        provenance: { sourceId: row.source_id, fetchedAt: row.fetched_at, sourceUrl: row.seller_url || void 0 }
+        provenance: { sourceId: row.source_id, fetchedAt: row.fetched_at, sourceUrl: row.seller_url || void 0 },
+        // OWNER 8 Dec ("same date pr same airlines ka price alag bata raha hai makemytrip pr"): this catalogue row was
+        // captured earlier and the card still said "Available now". The card now receives WHEN it was checked, plus the
+        // price basis the source published, so a fare-calendar number is never read as that flight's exact quote.
+        specs: (() => {
+          const out = {};
+          const ms = row.fetched_at ? new Date(String(row.fetched_at)).getTime() : NaN;
+          if (Number.isFinite(ms) && ms > 0) {
+            const mins = Math.max(0, Math.round((Date.now() - ms) / 6e4));
+            out.checked = mins < 60 ? `checked ${mins} min ago` : `checked ${Math.round(mins / 60)}h ago`;
+            out["checked at"] = new Date(ms).toISOString();
+          }
+          const basis = attrs.price_basis || attrs.fare_detail || "";
+          if (basis) out["price basis"] = String(basis);
+          return out;
+        })()
       });
     }
     if (!sellersInAnswer.has("aertrip")) {
