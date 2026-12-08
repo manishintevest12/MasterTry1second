@@ -30135,16 +30135,17 @@ function matchScore(want, hit) {
   const indiaBonus = /india/.test(countries) ? 0.1 : 0;
   return Math.round(Math.min(1, 0.5 + ratio2 * 0.4 + indiaBonus) * 100) / 100;
 }
-function pickImage3(hit) {
+function pickImage3(hit, imageHost) {
   const url = String(hit.image_front_url || hit.image_url || "").trim();
-  if (!url.startsWith("https://images.openfoodfacts.org/")) return null;
+  if (!url.startsWith(imageHost)) return null;
   return url;
 }
 async function resolveOpenProductImage(want, opts = {}) {
   const key = `${String(want.brand || "").toLowerCase()}|${String(want.name || "").toLowerCase()}`;
   const hit = cache7.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS4) {
-    return hit.url ? { url: hit.url, source: "openfoodfacts", score: 1 } : null;
+  const ttl = hit?.url ? CACHE_TTL_MS4 : MISS_TTL_MS2;
+  if (hit && Date.now() - hit.at < ttl) {
+    return hit.url ? { url: hit.url, source: hit.source || CATALOGUES[0].id, score: 1 } : null;
   }
   if (opts.signalBudget !== false && lookupsThisSweep >= MAX_LOOKUPS_PER_SWEEP) return null;
   lookupsThisSweep += 1;
@@ -30154,44 +30155,53 @@ async function resolveOpenProductImage(want, opts = {}) {
     [want.brand, ...tokens3.slice(0, 2)].filter(Boolean).join(" "),
     [brandTokens[0] || want.brand, ...tokens3.slice(0, 1)].filter(Boolean).join(" ")
   ].filter((q3, i, arr) => q3.trim() && arr.indexOf(q3) === i);
-  const hits = [];
-  for (const q3 of queries) {
-    try {
-      const res = await fetch(`${SEARCH_URL}?q=${encodeURIComponent(q3)}&page_size=5`, {
-        headers: {
-          // Identify ourselves honestly; the catalogue is free but rate-limited.
-          "user-agent": "Try1Second/1.8.131 (price comparison; +https://try1second.com)",
-          accept: "application/json"
-        },
-        signal: AbortSignal.timeout(Math.max(1e3, Number(opts.timeoutMs) || 3500))
-      });
-      if (!res.ok) continue;
-      const body = await res.json();
-      for (const h of Array.isArray(body?.hits) ? body.hits : []) hits.push(h);
-    } catch {
-    }
-    if (hits.length) break;
-  }
   let best = null;
-  for (const h of hits) {
-    const score = matchScore(want, h);
-    if (score <= 0) continue;
-    const img = pickImage3(h);
-    if (!img) continue;
-    if (!best || score > best.score) best = { url: img, score };
+  for (const cat of CATALOGUES) {
+    const hits = [];
+    for (const q3 of queries) {
+      try {
+        const res = await fetch(`${cat.search}?q=${encodeURIComponent(q3)}&page_size=5`, {
+          headers: {
+            // Identify ourselves honestly; the catalogue is free but rate-limited.
+            "user-agent": "Try1Second/1.8.132 (price comparison; +https://try1second.com)",
+            accept: "application/json"
+          },
+          signal: AbortSignal.timeout(Math.max(1e3, Number(opts.timeoutMs) || 3500))
+        });
+        if (!res.ok) continue;
+        const body = await res.json();
+        for (const h of Array.isArray(body?.hits) ? body.hits : []) hits.push(h);
+      } catch {
+      }
+      if (hits.length) break;
+    }
+    for (const h of hits) {
+      const score = matchScore(want, h);
+      if (score <= 0) continue;
+      const img = pickImage3(h, cat.imageHost);
+      if (!img) continue;
+      if (!best || score > best.score) best = { url: img, score, source: cat.id };
+    }
+    if (best) break;
   }
-  cache7.set(key, { at: Date.now(), url: best?.url || null });
-  return best ? { url: best.url, source: "openfoodfacts", score: best.score } : null;
+  cache7.set(key, { at: Date.now(), url: best?.url || null, source: best?.source });
+  return best ? { url: best.url, source: best.source, score: best.score } : null;
 }
 function resetOpenImageBudget() {
   lookupsThisSweep = 0;
 }
-var SEARCH_URL, CACHE_TTL_MS4, MAX_LOOKUPS_PER_SWEEP, cache7, lookupsThisSweep, STOP;
+var SEARCH_URL, CATALOGUES, CACHE_TTL_MS4, MISS_TTL_MS2, MAX_LOOKUPS_PER_SWEEP, cache7, lookupsThisSweep, STOP;
 var init_openProductImage = __esm({
   "server/images/openProductImage.ts"() {
     SEARCH_URL = "https://search.openfoodfacts.org/search";
+    CATALOGUES = [
+      { id: "openfoodfacts", search: SEARCH_URL, imageHost: "https://images.openfoodfacts.org/" },
+      { id: "openbeautyfacts", search: "https://search.openbeautyfacts.org/search", imageHost: "https://images.openbeautyfacts.org/" },
+      { id: "openproductsfacts", search: "https://search.openproductsfacts.org/search", imageHost: "https://images.openproductsfacts.org/" }
+    ];
     CACHE_TTL_MS4 = 6 * 60 * 6e4;
-    MAX_LOOKUPS_PER_SWEEP = 12;
+    MISS_TTL_MS2 = 30 * 6e4;
+    MAX_LOOKUPS_PER_SWEEP = Math.max(12, Number(process.env.T1S_OPEN_IMAGE_LOOKUPS || 60));
     cache7 = /* @__PURE__ */ new Map();
     lookupsThisSweep = 0;
     STOP = /* @__PURE__ */ new Set([
@@ -37299,7 +37309,7 @@ function resolveLenderLogo(rawName) {
   const key = name.toLowerCase();
   const c = load7();
   const hit = c[key];
-  if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS2)) return Promise.resolve(hit.url);
+  if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS3)) return Promise.resolve(hit.url);
   const running3 = inflight3.get(key);
   if (running3) return running3;
   const p = lookup(name).catch(() => null).then((url) => {
@@ -37310,14 +37320,14 @@ function resolveLenderLogo(rawName) {
   inflight3.set(key, p);
   return p;
 }
-var import_node_fs7, import_node_path7, UA5, CACHE_FILE, MISS_TTL_MS2, FETCH_TIMEOUT_MS, cache8, inflight3, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
+var import_node_fs7, import_node_path7, UA5, CACHE_FILE, MISS_TTL_MS3, FETCH_TIMEOUT_MS, cache8, inflight3, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
 var init_lenderLogo = __esm({
   "server/pipeline/lenderLogo.ts"() {
     import_node_fs7 = __toESM(require("node:fs"), 1);
     import_node_path7 = __toESM(require("node:path"), 1);
     UA5 = "Try1Second/1.0 (contact: standardpetro.in@gmail.com)";
     CACHE_FILE = import_node_path7.default.join(process.cwd(), "data", "lender-logos-v2.json");
-    MISS_TTL_MS2 = 7 * 864e5;
+    MISS_TTL_MS3 = 7 * 864e5;
     FETCH_TIMEOUT_MS = 4e3;
     cache8 = null;
     inflight3 = /* @__PURE__ */ new Map();
@@ -49543,7 +49553,7 @@ function resolveMerchantCrispLogo(rawName) {
   const key = name.toLowerCase();
   const c = load8();
   const hit = c[key];
-  if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS3)) return Promise.resolve(hit.url);
+  if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS4)) return Promise.resolve(hit.url);
   const running3 = inflight5.get(key);
   if (running3) return running3;
   const p = lookup3(name).catch(() => null).then((url) => {
@@ -49554,14 +49564,14 @@ function resolveMerchantCrispLogo(rawName) {
   inflight5.set(key, p);
   return p;
 }
-var import_node_fs9, import_node_path9, UA6, CACHE_FILE2, MISS_TTL_MS3, FETCH_TIMEOUT_MS3, cache11, inflight5, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
+var import_node_fs9, import_node_path9, UA6, CACHE_FILE2, MISS_TTL_MS4, FETCH_TIMEOUT_MS3, cache11, inflight5, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
 var init_merchantCrispLogo = __esm({
   "server/pipeline/merchantCrispLogo.ts"() {
     import_node_fs9 = __toESM(require("node:fs"), 1);
     import_node_path9 = __toESM(require("node:path"), 1);
     UA6 = "Try1Second/1.0 (contact: standardpetro.in@gmail.com)";
     CACHE_FILE2 = import_node_path9.default.join(process.cwd(), "data", "merchant-crisp-logos.json");
-    MISS_TTL_MS3 = 7 * 864e5;
+    MISS_TTL_MS4 = 7 * 864e5;
     FETCH_TIMEOUT_MS3 = 4e3;
     cache11 = null;
     inflight5 = /* @__PURE__ */ new Map();
