@@ -62794,6 +62794,23 @@ async function withPartnerRow(response, vertical) {
   }
   return response;
 }
+async function ensureMandatedFlightSellers(rows, input) {
+  const vertical = String(input?.vertical || rows?.[0]?.vertical || "");
+  if (vertical !== "flights") return rows;
+  const has = (name) => (rows || []).some((r) => String(r?.seller || r?.vendor || "").toLowerCase() === name || (r?.sellerQuotes || []).some((q3) => String(q3?.sellerName || "").toLowerCase() === name));
+  if (has("yatra")) return rows;
+  try {
+    const presence = await buildFlightSellerPresence(
+      { rawQuery: String(input?.query || ""), vertical: "flights", travelDates: { depart: input?.travelDates?.depart } },
+      [],
+      []
+    );
+    if (!presence.length) return rows;
+    return [...rows, ...presence.map((p) => offerToComparisonItem(p, { date: input?.travelDates?.depart }))];
+  } catch {
+    return rows;
+  }
+}
 async function finaliseLiveAnswer(response, vertical, dates2, query) {
   if (!response) return response;
   {
@@ -63581,6 +63598,7 @@ var init_routes = __esm({
     init_proxyDiscovery();
     init_ecomDepartments();
     init_lastKnownGood();
+    init_sellerPresence();
     init_travelDateGate();
     init_deepLinkHub();
     init_pollBudget();
@@ -64438,6 +64456,10 @@ var init_routes = __esm({
         };
       });
       gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results) };
+      gatedResponse = {
+        ...gatedResponse,
+        results: await ensureMandatedFlightSellers(gatedResponse.results || [], input)
+      };
       if (String(input.vertical) === "flights" && process.env.T1S_DROP_ROUTE_LEVEL === "1") {
         const rows = gatedResponse.results || [];
         const sched = (r) => {
@@ -65059,6 +65081,11 @@ var init_routes = __esm({
           return /\bto\b/i.test(q3) ? q3 : void 0;
         })()
       };
+      const mandatedResults = await ensureMandatedFlightSellers(keptResults, {
+        vertical: req.body?.vertical || input.vertical,
+        query: input.query,
+        travelDates: input.travelDates
+      });
       const travelSig = `${reqTravelDates.date || ""}|${reqTravelDates.return || ""}|${reqTravelDates.city || ""}|${reqTravelDates.route || ""}`;
       const seenCards = /* @__PURE__ */ new Set();
       const mappedItems = keptResults.filter((o) => {

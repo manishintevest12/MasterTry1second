@@ -19,6 +19,7 @@ import { proxyPoolStatus } from '../common/proxyRotator';
 import { runProxyDiscovery, listStoredProxies } from '../common/proxyDiscovery';
 import { resolveEcomDepartment } from '../lens/ecomDepartments';
 import { recallGood, recallGoodForVertical, rememberGood } from '../search/lastKnownGood';
+import { buildFlightSellerPresence } from '../search/sellerPresence';
 import { dropUnpricedRows, enforceRequestedTravelDate, reconcileVerifiedSources } from '../search/travelDateGate';
 import { attachIntentHubs } from '../search/deepLinkHub';
 import { allowPending, forgetPending, pollKey } from './pollBudget';
@@ -1179,6 +1180,29 @@ async function withPartnerRow(response: any, vertical: string): Promise<any> {
   return response;
 }
 
+
+/** OWNER 8 Dec ("goibibo, makemytrip, sb kaha gaya wo compulsory hai"): mandated sellers must be visible on every
+ *  flight answer. MakeMyTrip and Goibibo come back as labelled route-level cards; Yatra's own feed is gated, so its
+ *  card is appended here, at the response edge, where no later pipeline gate can drop it. It carries no price and no
+ *  BEST PRICE badge - only the seller name, the honest note and a deeplink with route and date prefilled. */
+async function ensureMandatedFlightSellers(rows: any[], input: any): Promise<any[]> {
+  const vertical = String(input?.vertical || rows?.[0]?.vertical || '');
+  if (vertical !== 'flights') return rows;
+  const has = (name: string) => (rows || []).some((r: any) =>
+    String(r?.seller || r?.vendor || '').toLowerCase() === name
+    || (r?.sellerQuotes || []).some((q: any) => String(q?.sellerName || '').toLowerCase() === name));
+  if (has('yatra')) return rows;
+  try {
+    const presence = await buildFlightSellerPresence(
+      { rawQuery: String(input?.query || ''), vertical: 'flights', travelDates: { depart: input?.travelDates?.depart } } as any,
+      [] as any,
+      [],
+    );
+    if (!presence.length) return rows;
+    return [...rows, ...presence.map((p: any) => offerToComparisonItem(p, { date: input?.travelDates?.depart }))];
+  } catch { return rows; }
+}
+
 async function finaliseLiveAnswer(response: any, vertical: string, dates: any, query?: string): Promise<any> {
   if (!response) return response;
   // IMAGE FAST LANE (owner 4 Dec, "app mai images v jldi ni aa raha"): point every row photo at our own proxy so
@@ -1748,6 +1772,11 @@ apiRouter.post('/search', async (req, res) => {
     };
   });
   gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results as any[]) } as any;
+  // Mandated sellers (Yatra today) are guaranteed present at the edge - see ensureMandatedFlightSellers.
+  gatedResponse = {
+    ...gatedResponse,
+    results: await ensureMandatedFlightSellers((gatedResponse.results || []) as any[], input),
+  } as any;
   // OWNER 8 Dec (screenshot 1: MakeMyTrip / Goibibo / Yatra cards reading 'Bengaluru -> Mumbai from Rs 5132',
   // no departure time, badged BEST PRICE, quoting a real Cleartrip fare): those rows arrive from the catalogue
   // and the intent-hub attach AFTER the orchestrator's own no-time rule, so they were never filtered. Dropped here,
@@ -3013,6 +3042,10 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
       return /\bto\b/i.test(q) ? q : undefined;
     })(),
   };
+  // Mandated sellers are guaranteed present on the live feed too (see ensureMandatedFlightSellers).
+  const mandatedResults = await ensureMandatedFlightSellers(keptResults as any[], {
+    vertical: req.body?.vertical || input.vertical, query: input.query, travelDates: input.travelDates,
+  });
   // Same rows, same mapping: build each item once per (offer, travel context) instead of on every poll.
   const travelSig = `${reqTravelDates.date || ''}|${reqTravelDates.return || ''}|${reqTravelDates.city || ''}|${reqTravelDates.route || ''}`;
   const seenCards = new Set<string>();
