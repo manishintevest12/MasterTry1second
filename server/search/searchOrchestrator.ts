@@ -1043,6 +1043,42 @@ const recentEmptyAnswers = new Map<string, { at: number; response: SearchRespons
 const REPEAT_COOLDOWN_MS = Math.max(0, Number(process.env.T1S_REPEAT_COOLDOWN_MS ?? 15_000));
 const REPEAT_MAP_LIMIT = 500;
 
+/**
+ * OWNER 8 Dec ("content ab pakka hai, timing thoda baaki hai"): build the catalogue floor and hand it straight back
+ * so the ROUTE can answer with it, instead of waiting inside awaitSettledAnswer for the live sweep to settle.
+ * Measured before this: 3.4s per search (about 1.2s for the floor plus a 2.2s settle wait) even though the floor
+ * already carried the whole seller set (466 rows / 14 sellers). Nothing is loosened by taking this path:
+ *  - the query is understood by the same deterministic parser (no AI call, so no extra latency);
+ *  - the floor uses the same windows and the same date / city / relevance / route gates as runSearch;
+ *  - the answer is labelled CACHED_VERIFIED with pendingRefresh true, so the client re-polls and picks up the
+ *    settled live set - the sweep itself is never cancelled, the caller keeps it running in the background.
+ */
+export async function catalogueFloorAnswer(
+  input: SearchInput,
+  startMs = Date.now(),
+): Promise<SearchResponse | null> {
+  const vertical = String(input.vertical || '');
+  if (!vertical) return null;
+  let parsed: ParsedQuery = understandQuery(input.query, {
+    pincode: input.pincode,
+    city: queryCityOf(input),
+    lat: input.lat,
+    lng: input.lng,
+  });
+  parsed.vertical = vertical as any;
+  if (input.from?.trim() && input.to?.trim()) parsed.pudo = { from: input.from.trim().slice(0, 120), to: input.to.trim().slice(0, 120) };
+  if (input.travelDates?.depart) parsed.travelDates = { ...parsed.travelDates, depart: input.travelDates.depart, ...(input.travelDates.return ? { return: input.travelDates.return } : {}) };
+  if (input.guests) parsed.parties = { ...parsed.parties, guests: input.guests };
+  if (input.locality) parsed.location = { ...parsed.location, locality: input.locality };
+  const w = floorWindows(vertical);
+  const offers = await freshCatalogueOffers(vertical, input, parsed, w.strict, w.fallback)
+    .catch(() => [] as any[]);
+  if (!offers.length) return null;
+  const answer = await progressiveCatalogueResponse(vertical, parsed, offers, startMs, true);
+  // Same partner row every other answer path carries (finance verticals only; a no-op elsewhere).
+  return answer;
+}
+
 export async function runSearch(input: SearchInput): Promise<SearchResponse> {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : '';
   if (repeatKey) {

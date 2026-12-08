@@ -9,7 +9,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import type { VerticalId } from '../types';
 import { normalizeVerticalId } from '../search/verticalAlias';
-import { awaitSettledAnswer, runSearch, runSearchPolled, runSearchFast, type SearchInput } from '../search/searchOrchestrator';
+import { awaitSettledAnswer, catalogueFloorAnswer, runSearch, runSearchPolled, runSearchFast, type SearchInput } from '../search/searchOrchestrator';
 import { runLiveSearch, liveGateStats } from '../search/liveSearchGate';
 import { clampSweepMs, RESPONSE_WALL_MS } from '../common/wallBudget';
 import { fillMoviePricesFromBand, movieAnswerIsUnpricedSnapshot } from '../search/moviesPriceFill';
@@ -1438,6 +1438,35 @@ apiRouter.post('/search', async (req, res) => {
   // loop, which restarted acquisition every 1.5s and starved the pipeline - measured live on
   // 3 Nov 12:0x: flights and hotels answered 0 rows after 20s while bus (already cached)
   // answered 69. Never poll here again.
+  // OWNER 8 Dec ("content ab pakka, timing baaki hai - 4 sec bhi theek par pehla answer fast ho"):
+  // the route used to hand the answer to awaitSettledAnswer, which DISCARDS a pendingRefresh floor answer and waits
+  // up to 2.2s for the sweep to settle - measured 3.4s (9.9s cold) while the floor itself already carried the whole
+  // seller set (466 rows / 14 sellers). The floor is now built here and sent immediately; the sweep that
+  // runLiveSearch() started just above keeps filling the cache, and the client's next poll reads the settled set.
+  // The floor passes the same date/city/price gates as every other answer path, and keeps pendingRefresh true.
+  // T1S_FAST_FLOOR=0 restores the old wait without a deploy.
+  if (process.env.T1S_FAST_FLOOR !== '0') {
+    const floorAnswer = await catalogueFloorAnswer(input, searchStart).catch(() => null);
+    if (floorAnswer && (floorAnswer.results || []).length) {
+      let fast: any = reconcileResponseSources(floorAnswer as any);
+      const fastGate = gateRowsForDate((fast as any).results || [], String(input.vertical), input.travelDates);
+      if (fastGate.dropped) {
+        log.info('Search', 'fast floor gated', {
+          vertical: String(input.vertical), dropped: fastGate.dropped, kept: fastGate.rows.length, on: fastGate.droppedOn,
+        });
+        fast.results = orderFlightRowsLast(fastGate.rows as any[], String(input.vertical));
+      }
+      if ((fast.results || []).length) {
+        fast = await withPartnerRow(fast, String(input.vertical));
+        fast.state = { ...(fast.state || {}), pendingRefresh: true };
+        log.info('Search', 'answered from the catalogue floor before the sweep settled', {
+          vertical: String(input.vertical), rows: (fast.results || []).length, ms: Date.now() - searchStart,
+        });
+        return res.json({ ...fast, latencyMs: Date.now() - searchStart });
+      }
+    }
+  }
+
   const sweepVertical = String(input.vertical || '');
   // Ceilings measured, not guessed: flights land priced rows by ~15-22s from a cold start
   // (local run 3 Nov: 163 priced rows, 8 sellers), hotels' publishers (Yatra/EMT/OYO/Agoda) land
