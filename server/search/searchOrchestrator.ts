@@ -2058,11 +2058,21 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
     // catalogue rows from a single seller. Grocery therefore gets a real acquisition budget, exactly
     // like cab. The visitor still gets an instant first paint (catalogue floor + pendingRefresh) and
     // the next poll replays the completed seller set.
+    // OWNER 8 Dec ("goibibo, agoda aur baki sites v add kro ... humare mai abhi bahut partners ni hai"):
+    // flights and hotels were falling through to the 2 s fast budget, and with 28 flight sources racing it the
+    // MEASURED result was 24 of 27 cut as DEADLINE_CUT - only MakeMyTrip, Cleartrip and Ixigo ever answered, so the
+    // seller list looked like a three-partner app. The partners were all registered and working; they never got time.
+    // Flights and hotels therefore get their own acquisition budget again (their workers are built for ~20 s), and the
+    // visitor still gets the catalogue floor instantly plus the completed seller set on the next poll.
     const verticalBudget = parsed.vertical === 'cab'
       ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
       : parsed.vertical === 'grocery'
         ? (Number(process.env.T1S_GROCERY_SWEEP_MS) || 30_000)
-        : fastBudget;
+        : parsed.vertical === 'flights'
+          ? (Number(process.env.T1S_FLIGHTS_SWEEP_MS) || 15_000)
+          : parsed.vertical === 'hotels'
+            ? (Number(process.env.T1S_HOTELS_SWEEP_MS) || 12_000)
+            : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     // Owner 24 Oct OTA expansion: flights now carries 37 registered sources
     // (incl. 6 new OTA probes); the old cap of 20 silently cut the newest ones.

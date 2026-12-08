@@ -28,7 +28,7 @@ import {
   etraveliSearchUrl, etraveliSearchBody, parseEtraveliFlights, etraveliFlightsItems,
 } from '../parsers/etraveliFlights';
 import { flightsMojoSearchBody, FLIGHTSMOJO_SEARCH_URL, FLIGHTSMOJO_RESEARCH_URL, parseFlightsMojoResearch, flightsMojoItems } from '../parsers/flightsMojo';
-import { agodaSearchBody, AGODA_SEARCH_URL, parseAgodaFlights, agodaFlightsItems } from '../parsers/agodaFlights';
+import { agodaSearchBody, AGODA_SEARCH_URL, agodaFlightsSrpUrl, parseAgodaFlights, agodaFlightsItems } from '../parsers/agodaFlights';
 import { parseBookingFlights, bookingFlightsApiUrl, bookingFlightsSrpUrl } from '../parsers/bookingFlights';
 import { parseViaFareCalendar, viaFareCalendarUrl, viaDayFareItems, parseViaSearchJourneys, viaSearchItems, viaSearchApiUrl, viaSearchRequestBody } from '../parsers/viaFlights';
 import { parseYatraBatch, yatraTriggerUrl, yatraSrpUrl, yatraCalendarUrl, yatraCalendarItems, YATRA_SUPPLIERS } from '../parsers/yatraFlights';
@@ -2044,6 +2044,54 @@ export const flightsWorker: VerticalWorker = {
       // full SRP is a client-side shell, so this is the fare-calendar pattern
       // (Akasa/Via/AIX). Self-healing: transient 5xx/edge blocks raise the
       // normal acquisition error and the circuit backoff handles recovery.
+      // OWNER 8 Dec ("goibibo, agoda aur baki sites v add kro"): Agoda's flight bundle API was already parsed
+      // (parsers/agodaFlights.ts) but no worker ever registered it, so the seller could never appear. It answers a
+      // plain JSON POST with real INR bundles, so it runs inline like the other OTA workers.
+      sourceId: 'w_flights_agoda',
+      name: 'Flights worker: Agoda flight bundles (SearchUnbundled)',
+      priority: 22,
+      maxPerMinute: 4,
+      timeoutMs: 18_000,
+      run: async (ctx) => {
+        const raw = String(ctx.query.rawQuery || ctx.query.entityName || '');
+        const rt = routeFromQuery(raw);
+        if (!rt) return [];
+        const fromA = await resolveAirport(rt.from, rt.fromCode);
+        const toA = await resolveAirport(rt.to, rt.toCode);
+        const from = fromA.code; const to = toA.code;
+        if (!from || !to) return [];
+        const dep = ctx.query?.travelDates?.depart && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.travelDates.depart)
+          ? ctx.query.travelDates.depart
+          : new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+        const res = await cffiFetch(AGODA_SEARCH_URL, {
+          impersonate: 'chrome',
+          method: 'POST',
+          body: JSON.stringify(agodaSearchBody(from, to, dep)),
+          timeoutMs: 16_000,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Origin: 'https://www.agoda.com',
+            Referer: agodaFlightsSrpUrl(from, to, dep),
+          },
+        });
+        if (res.status === 403 || res.status === 429) {
+          throw new AcquisitionError(res.status === 403 ? 'ACCESS_CHALLENGE' : 'RATE_LIMITED',
+            `Agoda flight API edge-blocked (HTTP ${res.status}).`, res.status);
+        }
+        if (res.status !== 200) {
+          throw new AcquisitionError('SERVER_ERROR', `Agoda flight API HTTP ${res.status}: ${(res.body || '').replace(/\s+/g, ' ').slice(0, 160)}`, res.status);
+        }
+        let json: unknown;
+        try { json = JSON.parse(res.body); } catch {
+          throw new AcquisitionError('EMPTY_RESPONSE', 'Agoda flight API returned a non-JSON body.');
+        }
+        const bundles = parseAgodaFlights(json);
+        if (bundles.length === 0) return []; // empty 200 = honest no inventory, keeps the circuit closed
+        return agodaFlightsItems(bundles, ctx.source, { from: rt.from, to: rt.to }, from, to, dep);
+      },
+    },
+    {
       sourceId: 'w_flights_budgetair',
       name: 'Flights worker: BudgetAir/Travix low-fare calendar',
       priority: 20,

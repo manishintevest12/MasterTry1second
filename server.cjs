@@ -14841,6 +14841,142 @@ fragment Flights on Trip {
   }
 });
 
+// server/workers/parsers/agodaFlights.ts
+function agodaFlightsSrpUrl(fromCode, toCode, dateIso) {
+  return `https://www.agoda.com/flights/search?origin=${fromCode}&destination=${toCode}&departDate=${dateIso}&adults=1&cabinType=Economy`;
+}
+function agodaSearchBody(fromCode, toCode, dateIso, page = 1) {
+  return {
+    flightsRequestId: crypto.randomUUID(),
+    passengers: [{ number: 1, passengerType: 1 }],
+    trips: [{
+      id: 1,
+      priority: 1,
+      pagination: { size: 20, number: page },
+      sort: { field: 8, direction: 0 },
+      filter: { cabinType: 4, stops: [], isMixedCabinClassAllowed: true, hackerFare: { disabled: false } },
+      slices: [{
+        id: 1,
+        departureDate: dateIso,
+        origin: [{ code: fromCode, type: 1 }],
+        destination: [{ code: toCode, type: 1 }]
+      }]
+    }],
+    supportedFeatures: [
+      "QuickSort",
+      "CrossOutPrice",
+      "Streaming",
+      "HackerFare",
+      "OnlineBanking",
+      "SupportChildrenInfants",
+      "TripProtectionMerchant",
+      "Agency",
+      "DisablePublishSearchMessage",
+      "IncompletePassportRequired",
+      "VirtualInterlining"
+    ],
+    context: {
+      clientInfo: { applicationName: "DesktopWeb", clientVersion: "1.0", userId: crypto.randomUUID(), origin: "IN", pageTypeId: 5501 },
+      userSettings: { currencyCode: "INR", language: "en-us", languageId: 1, priceView: 304 },
+      sessionInfo: { cid: 1917399, id: "npcudwpurarmgh1b3wmv5zc4", searchEngineClicks: null },
+      debugInfo: {},
+      trafficMessageInfo: { shouldSendTrafficMessage: false },
+      requestInfo: { currentRetryAttempt: 0, requestId: crypto.randomUUID() },
+      funnel: 0
+    }
+  };
+}
+function parseAgodaFlights(body) {
+  const root = body ?? {};
+  const trips = root.trips;
+  if (!Array.isArray(trips)) return [];
+  const out = [];
+  for (const t of trips) {
+    const bundles = (t ?? {}).bundles;
+    if (Array.isArray(bundles)) out.push(...bundles.filter(Boolean));
+  }
+  return out;
+}
+function agodaBundleFare(bundle) {
+  const first = (bundle.bundlePrice || [])[0];
+  const price2 = first?.price;
+  if (!price2 || typeof price2 !== "object") return { fare: NaN, currency: "" };
+  const curKey = Object.keys(price2).find((k) => k.toLowerCase() === "inr");
+  if (!curKey) {
+    const anyKey = Object.keys(price2)[0] || "";
+    return { fare: NaN, currency: anyKey.toUpperCase() };
+  }
+  const fare = Number(price2[curKey]?.display?.perBook?.allInclusive);
+  return { fare: Number.isFinite(fare) ? fare : NaN, currency: "INR" };
+}
+function agodaFlightsItems(bundles, source, route2, fromCode, toCode, dateIso, cap2 = 40) {
+  const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const b of bundles) {
+    if (out.length >= cap2) break;
+    const segs = (b.outboundSlice?.segments || []).filter(Boolean);
+    if (segs.length === 0) continue;
+    if (String(segs[0].originAirport || "") !== fromCode) continue;
+    if (String(segs[segs.length - 1].destinationAirport || "") !== toCode) continue;
+    const depDay = String(segs[0].departDateTime || "").slice(0, 10);
+    if (depDay !== dateIso) continue;
+    const { fare, currency } = agodaBundleFare(b);
+    if (currency !== "INR") continue;
+    if (!Number.isFinite(fare) || fare < 500 || fare > 5e5) continue;
+    const carrierCode = String(b.itineraries?.[0]?.itineraryInfo?.ticketingAirline || segs[0].carrierCode || "");
+    const carrier = segs[0].carrierContent?.carrierName || b.itineraries?.[0]?.itineraryInfo?.ticketingCarrierContent?.carrierName || carrierCode || "Agoda";
+    const flightNos = segs.map((s) => `${s.carrierCode || carrierCode || ""}${s.flightNumber || ""}`).join("-");
+    const depTime = String(segs[0].departDateTime || "").slice(11, 16);
+    const arrTime = String(segs[segs.length - 1].arrivalDateTime || "").slice(11, 16);
+    const stops = segs.length - 1;
+    const dur = Number(b.outboundSlice?.duration || 0) || void 0;
+    const key = `${flightNos}|${depTime}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const routeLabel = `${route2.from} \u2192 ${route2.to}`;
+    const itineraryId = String(b.itineraries?.[0]?.itineraryInfo?.id || "");
+    out.push(newRawItem(source, {
+      title: `${carrier} ${flightNos} \xB7 ${routeLabel}`.slice(0, 200),
+      brand: String(carrier).slice(0, 80),
+      price: Math.round(fare),
+      currency: "INR",
+      seller: "Agoda",
+      sellerUrl: agodaFlightsSrpUrl(fromCode, toCode, dateIso),
+      travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}`, date: dateIso, seatType: "economy" },
+      attributes: {
+        route: routeLabel,
+        travel_date: dateIso,
+        airline: String(carrier),
+        airline_code: carrierCode,
+        flight_number: flightNos,
+        departure: String(depTime),
+        arrival: String(arrTime),
+        stops: String(stops),
+        ...dur ? { duration_minutes: String(dur) } : {},
+        ...segs[0].cabinClassContent?.cabinClass ? { cabin: segs[0].cabinClassContent.cabinClass } : {},
+        ...b.itineraries?.[0]?.itineraryInfo?.availableSeats != null ? { seats_left: String(b.itineraries[0].itineraryInfo.availableSeats) } : {},
+        price_basis: `live all-inclusive ${stops === 0 ? "nonstop" : `${stops}-stop`} fare observed on Agoda's flight search on ${today2} (Agoda is the selling website)`,
+        data_note: `Fare acquired via Agoda's SearchUnbundled flight API on ${today2}; the ticket is SOLD by Agoda. Price may change at checkout.`
+      },
+      identifiers: { sku: `agoda-${flightNos}-${dateIso}-${depTime}`.slice(0, 120) },
+      evidence: {
+        sourceUrl: AGODA_SEARCH_URL,
+        sourceReference: (itineraryId || b.key || "").slice(0, 160),
+        extractedFields: ["trips[].bundles[].bundlePrice[0].price.inr.display.perBook.allInclusive", "outboundSlice.segments[].carrierCode/flightNumber/departDateTime", "outboundSlice.duration"]
+      }
+    }));
+  }
+  return out;
+}
+var AGODA_SEARCH_URL;
+var init_agodaFlights = __esm({
+  "server/workers/parsers/agodaFlights.ts"() {
+    init_contract();
+    AGODA_SEARCH_URL = "https://www.agoda.com/api/gw/flight/SearchUnbundled?";
+  }
+});
+
 // server/workers/parsers/yatraFlights.ts
 function yatraTriggerUrl(from, to, depIso, countryFrom = "IN", countryTo = "IN") {
   const [y, m, d] = depIso.split("-");
@@ -21402,6 +21538,7 @@ var init_flights = __esm({
     init_akasaFlights();
     init_budgetAirFlights();
     init_etraveliFlights();
+    init_agodaFlights();
     init_yatraFlights();
     init_goibiboFlights();
     init_goibiboFareCalendar();
@@ -23219,6 +23356,58 @@ var init_flights = __esm({
           // full SRP is a client-side shell, so this is the fare-calendar pattern
           // (Akasa/Via/AIX). Self-healing: transient 5xx/edge blocks raise the
           // normal acquisition error and the circuit backoff handles recovery.
+          // OWNER 8 Dec ("goibibo, agoda aur baki sites v add kro"): Agoda's flight bundle API was already parsed
+          // (parsers/agodaFlights.ts) but no worker ever registered it, so the seller could never appear. It answers a
+          // plain JSON POST with real INR bundles, so it runs inline like the other OTA workers.
+          sourceId: "w_flights_agoda",
+          name: "Flights worker: Agoda flight bundles (SearchUnbundled)",
+          priority: 22,
+          maxPerMinute: 4,
+          timeoutMs: 18e3,
+          run: async (ctx) => {
+            const raw = String(ctx.query.rawQuery || ctx.query.entityName || "");
+            const rt = routeFromQuery(raw);
+            if (!rt) return [];
+            const fromA = await resolveAirport(rt.from, rt.fromCode);
+            const toA = await resolveAirport(rt.to, rt.toCode);
+            const from = fromA.code;
+            const to = toA.code;
+            if (!from || !to) return [];
+            const dep = ctx.query?.travelDates?.depart && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.travelDates.depart) ? ctx.query.travelDates.depart : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+            const res = await cffiFetch(AGODA_SEARCH_URL, {
+              impersonate: "chrome",
+              method: "POST",
+              body: JSON.stringify(agodaSearchBody(from, to, dep)),
+              timeoutMs: 16e3,
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Origin: "https://www.agoda.com",
+                Referer: agodaFlightsSrpUrl(from, to, dep)
+              }
+            });
+            if (res.status === 403 || res.status === 429) {
+              throw new AcquisitionError(
+                res.status === 403 ? "ACCESS_CHALLENGE" : "RATE_LIMITED",
+                `Agoda flight API edge-blocked (HTTP ${res.status}).`,
+                res.status
+              );
+            }
+            if (res.status !== 200) {
+              throw new AcquisitionError("SERVER_ERROR", `Agoda flight API HTTP ${res.status}: ${(res.body || "").replace(/\s+/g, " ").slice(0, 160)}`, res.status);
+            }
+            let json;
+            try {
+              json = JSON.parse(res.body);
+            } catch {
+              throw new AcquisitionError("EMPTY_RESPONSE", "Agoda flight API returned a non-JSON body.");
+            }
+            const bundles = parseAgodaFlights(json);
+            if (bundles.length === 0) return [];
+            return agodaFlightsItems(bundles, ctx.source, { from: rt.from, to: rt.to }, from, to, dep);
+          }
+        },
+        {
           sourceId: "w_flights_budgetair",
           name: "Flights worker: BudgetAir/Travix low-fare calendar",
           priority: 20,
@@ -40809,16 +40998,6 @@ var init_productMatchGate = __esm({
   }
 });
 
-// server/workers/parsers/agodaFlights.ts
-function agodaFlightsSrpUrl(fromCode, toCode, dateIso) {
-  return `https://www.agoda.com/flights/search?origin=${fromCode}&destination=${toCode}&departDate=${dateIso}&adults=1&cabinType=Economy`;
-}
-var init_agodaFlights = __esm({
-  "server/workers/parsers/agodaFlights.ts"() {
-    init_contract();
-  }
-});
-
 // server/workers/parsers/bookingFlights.ts
 function bookingFlightsSrpUrl(from, to, dep) {
   return `https://flights.booking.com/airplane-flights/${from}.${to}/${dep}?type=ONEWAY&adults=1&cabinClass=ECONOMY`;
@@ -44606,7 +44785,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
   let outcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
     const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2e3;
-    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : fastBudget;
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || 15e3 : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || 12e3 : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
