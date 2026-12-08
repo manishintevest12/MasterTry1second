@@ -12,6 +12,7 @@ import { parseZeptoSsr, zeptoSsrMatches, type ZeptoSsrProduct } from '../parsers
 import { makeAwsWafSolver, AWS_WAF_UA } from '../../common/awsWafChallenge';
 import { parseBigbasket } from '../parsers/bigbasket';
 import { parseDmart } from '../parsers/dmart';
+import { resolveOpenProductImage, resetOpenImageBudget } from '../../images/openProductImage';
 import { AcquisitionError } from '../../common/httpClient';
 import { newRawItem } from '../../sources/contract';
 import { cffiFetch } from '../../common/curlCffiFetch';
@@ -507,7 +508,33 @@ export const groceryWorker: VerticalWorker = {
         if (r.status !== 200 || !r.body) throw new AcquisitionError('SERVER_ERROR', `DMart search API HTTP ${r.status}`, r.status);
         const items = parseDmart(r.body, ctx.source, url, cityLabel, 16);
         if (!items.length) throw new AcquisitionError('EMPTY_RESPONSE', `DMart Ready returned no products for "${term}"`);
-        return items;
+
+        // OWNER 8 Dec ("dmart ka image tho open source se v aa jaayega kyunki products uske daily use ke hote hai"):
+        // DMart's own image endpoint needs a token we do not have, but these are everyday FMCG products that an open
+        // catalogue already photographs. Attach a real photo of the SAME product when the open match is honest; a
+        // card with no photo stays honest too (the UI shows its placeholder, never a seller logo).
+        resetOpenImageBudget();
+        const withPhotos = await Promise.all(items.map(async (it: any) => {
+          try {
+            const found = await resolveOpenProductImage(
+              { brand: String(it.brand || ''), name: String(it.title || '') },
+              { timeoutMs: 3_000 },
+            );
+            if (!found) return it;
+            return {
+              ...it,
+              attributes: {
+                ...(it.attributes || {}),
+                image_url: found.url,
+                image_source: found.source,
+                image_basis: `Open catalogue photo of the same product (${found.source}, match ${found.score}); DMart's own image endpoint needs a partner token.`,
+              },
+            };
+          } catch {
+            return it;
+          }
+        }));
+        return withPhotos;
       },
     },
     {

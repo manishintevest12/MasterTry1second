@@ -5880,7 +5880,16 @@ apiRouter.get('/egress/job', async (req, res) => {
     if (!job) return res.json({ success: true, job: null });
     res.json({
       success: true,
-      job: { id: job.id, url: job.url, method: job.method, headers: job.headers, body: job.body, expiresAt: job.expiresAt },
+      job: {
+        id: job.id,
+        kind: job.kind,
+        ...(job.waitMs ? { waitMs: job.waitMs } : {}),
+        url: job.url,
+        method: job.method,
+        headers: job.headers,
+        body: job.body,
+        expiresAt: job.expiresAt,
+      },
     });
   } catch (e: any) {
     res.status(500).json({ success: false, error: String(e?.message || e) });

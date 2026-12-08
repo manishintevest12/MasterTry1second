@@ -4,10 +4,13 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import 'api.dart';
+import 'app_state.dart';
 
 /// Device egress — our own rotating residential network, on real users' phones.
 ///
@@ -32,6 +35,13 @@ class DeviceEgress {
   static const String _kOptIn = 't1s_egress_opt_in';
   static const String _kNoticeSeen = 't1s_egress_notice_seen';
   static const int maxJobsPerHour = 60;
+
+  /// A WebView render is far heavier than a fetch (page load + scripts), so it has its own, much lower ceiling and
+  /// needs more battery headroom. Rendering is only ever used for hosts whose data does not exist without JavaScript
+  /// (Booking.com, Trip.com).
+  static const int maxRendersPerHour = 12;
+  static const int renderBatteryFloor = 35;
+  static int _rendersThisHour = 0;
 
   static Timer? _loop;
   static bool _running = false;
@@ -99,6 +109,7 @@ class DeviceEgress {
     if (DateTime.now().difference(_hourStart).inHours >= 1) {
       _hourStart = DateTime.now();
       _jobsThisHour = 0;
+      _rendersThisHour = 0;
     }
     if (_jobsThisHour >= maxJobsPerHour) return;
 
@@ -107,12 +118,21 @@ class DeviceEgress {
       if (reg == null) return;
       final job = await _poll(reg);
       if (job == null) return;
+      final isRender = '${job['kind']}' == 'render';
+      if (isRender && _rendersThisHour >= maxRendersPerHour) return;
       _jobsThisHour++;
-      final result = await _perform(job);
+      final result = isRender ? await _render(job) : await _perform(job);
+      if (isRender && (result['status'] as int? ?? 0) > 0) _rendersThisHour++;
       await _report(reg, job['id'] as String, result);
     } catch (_) {
       _failed++;
     }
+  }
+
+  /// True when this phone may render pages (heavier: needs more battery than a plain fetch).
+  static Future<bool> _canRender() async {
+    final level = await _batteryLevel();
+    return level == null || level >= renderBatteryFloor;
   }
 
   /// Wi-Fi only, sane battery, and never on a device the user has not opted in.
@@ -177,6 +197,8 @@ class DeviceEgress {
             'battery': await _batteryLevel(),
             'appVersion': Try1SecondApi.kAppVersion,
             'optIn': true,
+            // This build can render JS-challenge hosts (Booking.com, Trip.com) in a WebView.
+            'webview': true,
           }),
         )
         .timeout(const Duration(seconds: 12));
@@ -201,6 +223,84 @@ class DeviceEgress {
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final job = body['job'];
     return job is Map<String, dynamic> ? job : null;
+  }
+
+  /// Render a page in a hidden WebView and hand back the finished DOM.
+  ///
+  /// WHY ON THE PHONE: Booking.com and Trip.com answer every plain fetch — ours, curl_cffi's, even one carrying a real
+  /// browser's cookies — with a JS challenge and an empty shell (measured 8 Dec: 0 property cards). Their data only
+  /// exists after the page's own scripts run. A real phone is the one place that challenge is meant to pass: real
+  /// device, real residential IP, real WebView. So we render here, read `document.documentElement.outerHTML`, and the
+  /// server's normal HTML parser does the rest.
+  ///
+  /// It stays invisible and bounded: a 1x1 offscreen view, removed the moment it is read, never more than
+  /// [maxRendersPerHour] a hour, only on Wi-Fi and only above [renderBatteryFloor].
+  static Future<Map<String, Object?>> _render(Map<String, dynamic> job) async {
+    final started = DateTime.now();
+    final jobId = job['id'] as String;
+    final url = '${job['url']}';
+    final waitMs = (job['waitMs'] as int?) ?? 6000;
+    if (!await _canRender()) {
+      return {'jobId': jobId, 'status': 0, 'error': 'battery below render floor'};
+    }
+    final overlay = AppState.instance.navigator.currentState?.overlay;
+    if (overlay == null) {
+      return {'jobId': jobId, 'status': 0, 'error': 'app not ready to render'};
+    }
+
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0x00000000));
+    final finished = Completer<void>();
+    controller.setNavigationDelegate(NavigationDelegate(
+      onPageFinished: (_) {
+        if (!finished.isCompleted) finished.complete();
+      },
+      onWebResourceError: (_) {
+        if (!finished.isCompleted) finished.complete();
+      },
+    ));
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: -2,
+        top: -2,
+        width: 1,
+        height: 1,
+        child: IgnorePointer(child: WebViewWidget(controller: controller)),
+      ),
+    );
+    overlay.insert(entry);
+
+    try {
+      unawaited(controller.loadRequest(Uri.parse(url)).catchError((_) {}));
+      await finished.future.timeout(const Duration(seconds: 18), onTimeout: () {});
+      // Let the page's own XHRs settle (the listing appears after the challenge resolves).
+      await Future<void>.delayed(Duration(milliseconds: waitMs));
+      final html = await controller
+          .runJavaScriptReturningResult('document.documentElement.outerHTML')
+          .timeout(const Duration(seconds: 10));
+      final body = html is String ? html : '$html';
+      _served++;
+      return {
+        'jobId': jobId,
+        'status': 200,
+        'body': body,
+        'contentType': 'text/html',
+        'tookMs': DateTime.now().difference(started).inMilliseconds,
+      };
+    } catch (e) {
+      _failed++;
+      return {'jobId': jobId, 'status': 0, 'error': e.toString()};
+    } finally {
+      entry.remove();
+      try {
+        await controller.loadRequest(Uri.parse('about:blank'));
+      } catch (_) {
+        /* nothing to clean */
+      }
+    }
   }
 
   /// Perform exactly the request the server asked for — nothing of the user's is attached.

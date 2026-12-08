@@ -21,12 +21,12 @@
  * module only moves bytes.
  */
 import { cffiFetch } from '../common/curlCffiFetch';
-import { deviceEgressAvailable } from '../egress/devicePool';
+import { deviceEgressAvailable, deviceRenderAvailable } from '../egress/devicePool';
 import { edgeRelayFetch, isGatedResponse, relayConfigured } from './edgeRelay';
 import { getStore } from '../common/db';
 import { log } from '../common/logger';
 
-export type RescueVia = 'direct' | 'relay' | 'device' | 'own' | 'scraperapi' | 'reader';
+export type RescueVia = 'direct' | 'relay' | 'device' | 'deviceRender' | 'own' | 'scraperapi' | 'reader';
 
 export interface RescueAttempt {
   via: RescueVia;
@@ -266,6 +266,25 @@ async function viaOwn(url: string, timeoutMs: number): Promise<{ status: number;
  *
  * Free, so it runs before the paid rung; not configured (no phone online) means it is skipped, never waited on.
  */
+/**
+ * Rung `deviceRender` — a phone's WebView solves the JS challenge for us.
+ *
+ * OWNER 8 Dec: "Booking.com aur Trip.com ka gate JS challenge (DataDome) hai — wahan sirf residential IP kaafi nahi,
+ * browser/cookies chahiye; uske liye phone ke WebView se render karana next step hoga."
+ *
+ * A plain fetch from any IP gets a shell from those two (measured: DataDome 202, 0 property cards, even with the real
+ * browser's cookies). The data only appears once the page's own scripts run. A real phone is exactly where that
+ * challenge is meant to run: real device, real residential IP, real WebView. So the phone renders and hands back the
+ * finished DOM, and the normal HTML parser reads it.
+ */
+async function viaDeviceRender(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
+  const { deviceRenderFetch } = await import('../egress/devicePool');
+  if (!deviceRenderAvailable(hostOf(url))) throw new Error('no WebView-capable phone online for this host');
+  const res = await deviceRenderFetch(url, { timeoutMs: Math.min(Math.max(timeoutMs, 10_000), 25_000) });
+  if (!res) throw new Error('device render did not answer in time');
+  return { status: res.status, body: res.body };
+}
+
 async function viaDevice(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
   const { deviceEgressFetch, deviceEgressAvailable } = await import('../egress/devicePool');
   if (!deviceEgressAvailable(hostOf(url))) throw new Error('no opted-in device online for this host');
@@ -281,11 +300,18 @@ function deviceEgressReady(): boolean {
   try { return deviceEgressAvailable(''); } catch { return false; }
 }
 
+/** Cheap, synchronous check: is any opted-in phone able to render a page right now? */
+function deviceRenderReady(): boolean {
+  try { return deviceRenderAvailable(''); } catch { return false; }
+}
+
 export function rescueRungs(): RescueVia[] {
   const out: RescueVia[] = ['direct'];
   if (relayConfigured()) out.push('relay');
   // Free at the margin and the only rung that carries a residential IP, so it sits before the browser and paid rungs.
   if (deviceEgressReady()) out.push('device');
+  // A phone WebView is the only place a DataDome/JS-challenge page actually finishes loading for us.
+  if (deviceRenderReady()) out.push('deviceRender');
   if (ownRenderConfigured()) out.push('own');
   if (scraperKey()) out.push('scraperapi');
   if (readerEnabled()) out.push('reader');
@@ -422,6 +448,7 @@ export async function rescueFetch(url: string, opts: RescueOpts = {}): Promise<R
       const res = via === 'direct' ? await viaDirect(url, timeoutMs)
         : via === 'relay' ? await viaRelay(url, timeoutMs)
         : via === 'device' ? await viaDevice(url, timeoutMs)
+        : via === 'deviceRender' ? await viaDeviceRender(url, timeoutMs)
         : via === 'own' ? await viaOwn(url, timeoutMs)
         : via === 'scraperapi' ? await viaScraperApi(url, timeoutMs, opts.render)
         : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));

@@ -34,6 +34,8 @@ export interface DeviceHello {
   battery?: number | null;
   appVersion?: string;
   optIn?: boolean;
+  /** true when this build can render a page in a WebView and hand back the DOM (needed for JS-challenge hosts). */
+  webview?: boolean;
 }
 
 export interface DeviceRecord {
@@ -51,10 +53,18 @@ export interface DeviceRecord {
   cooldownUntil: number;
   jobsThisHour: number;
   hourStartedAt: number;
+  /** This build can render pages in a WebView (Booking.com / Trip.com solve their JS challenge there). */
+  webview: boolean;
+  renders: number;
+  rendersThisHour: number;
 }
 
 export interface DeviceJob {
   id: string;
+  /** `fetch` = plain HTTPS GET by the phone; `render` = load the page in a WebView and return the final DOM. */
+  kind: 'fetch' | 'render';
+  /** How long the phone should let the page settle before reading the DOM (render jobs only). */
+  waitMs?: number;
   url: string;
   host: string;
   method: 'GET' | 'POST';
@@ -99,6 +109,8 @@ const DEVICE_TTL_MS = 90_000;          // no heartbeat for this long = offline
 const JOB_TTL_MS = 20_000;             // a job older than this is worthless (fares move)
 const CLAIM_TIMEOUT_MS = 6_000;        // a claim that never reports back is released
 const DEVICE_HOURLY_CAP = 60;          // per device, hard
+const RENDER_HOURLY_CAP = 12;          // a WebView render is heavier than a fetch: far lower cap
+const RENDER_BATTERY_FLOOR = 35;       // rendering costs real battery, so it needs more headroom
 const MAX_BODY_BYTES = 3_000_000;
 const MAX_QUEUE = 40;
 
@@ -115,8 +127,14 @@ function deviceId(deviceKey: string): string {
 
 function now(): number { return Date.now(); }
 
-function eligible(d: DeviceRecord, host: string): boolean {
+function eligible(d: DeviceRecord, host: string, kind: 'fetch' | 'render' = 'fetch'): boolean {
   if (!d.optIn) return false;
+  if (kind === 'render') {
+    if (!d.webview) return false;
+    if (d.battery !== null && d.battery < RENDER_BATTERY_FLOOR) return false;
+    if (now() - d.hourStartedAt > 3_600_000) { d.hourStartedAt = now(); d.rendersThisHour = 0; }
+    if (d.rendersThisHour >= RENDER_HOURLY_CAP) return false;
+  }
   if (now() - d.lastSeen > DEVICE_TTL_MS) return false;
   if (!d.wifi) return false;
   if (d.battery !== null && d.battery < 20) return false;
@@ -136,13 +154,14 @@ export function registerDevice(hello: DeviceHello): { deviceId: string; token: s
   const rec: DeviceRecord = prev || {
     id, lastSeen: now(), wifi: false, battery: null, appVersion: '', optIn: false,
     jobs: 0, ok: 0, fail: 0, lastJobAt: 0, lastHost: '', cooldownUntil: 0,
-    jobsThisHour: 0, hourStartedAt: now(),
+    jobsThisHour: 0, hourStartedAt: now(), webview: false, renders: 0, rendersThisHour: 0,
   };
   rec.lastSeen = now();
   rec.wifi = hello.wifi === true;
   rec.battery = typeof hello.battery === 'number' ? hello.battery : null;
   rec.appVersion = String(hello.appVersion || rec.appVersion || '').slice(0, 24);
   rec.optIn = hello.optIn === true;
+  rec.webview = hello.webview === true;
   devices.set(id, rec);
   return { deviceId: id, token: tokenFor(id), eligible: eligible(rec, ''), poolSize: devices.size };
 }
@@ -161,7 +180,10 @@ export function verifyDeviceToken(id: string, token: string): boolean {
 }
 
 /** Queue one job and hand it to the best device. Returns the job id, or null when the URL is not ours to fetch. */
-export function enqueueJob(url: string, opts: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string } = {}): string | null {
+export function enqueueJob(
+  url: string,
+  opts: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string; kind?: 'fetch' | 'render'; waitMs?: number } = {},
+): string | null {
   if (!hostAllowed(url)) return null;
   if (jobs.size >= MAX_QUEUE) {
     // Drop the oldest expired job rather than growing without bound.
@@ -169,8 +191,11 @@ export function enqueueJob(url: string, opts: { method?: 'GET' | 'POST'; headers
     if (jobs.size >= MAX_QUEUE) return null;
   }
   const host = new URL(url).hostname.toLowerCase();
+  const kind: 'fetch' | 'render' = opts.kind === 'render' ? 'render' : 'fetch';
   const job: DeviceJob = {
     id: randomUUID(),
+    kind,
+    ...(kind === 'render' ? { waitMs: Math.max(1_500, Math.min(Number(opts.waitMs) || 6_000, 12_000)) } : {}),
     url, host,
     method: opts.method === 'POST' ? 'POST' : 'GET',
     headers: opts.headers || {},
@@ -187,7 +212,7 @@ export function enqueueJob(url: string, opts: { method?: 'GET' | 'POST'; headers
 
 /** Give a queued job to the healthiest idle device (least recently used, best success rate). */
 function dispatch(job: DeviceJob): void {
-  const candidates = [...devices.values()].filter((d) => eligible(d, job.host));
+  const candidates = [...devices.values()].filter((d) => eligible(d, job.host, job.kind));
   if (!candidates.length) return;
   candidates.sort((a, b) => {
     const rateA = a.jobs ? a.ok / a.jobs : 1;
@@ -201,6 +226,7 @@ function dispatch(job: DeviceJob): void {
   chosen.lastJobAt = now();
   chosen.lastHost = job.host;
   chosen.jobsThisHour += 1;
+  if (job.kind === 'render') { chosen.rendersThisHour += 1; chosen.renders += 1; }
   const waiting = waiters.get(chosen.id);
   if (waiting && waiting.length) {
     const resolve = waiting.shift()!;
@@ -271,6 +297,7 @@ export function deviceEgressFetch(
   opts: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {},
 ): Promise<DeviceResult | null> {
   const timeoutMs = Math.max(3_000, Math.min(Number(opts.timeoutMs) || 12_000, 20_000));
+  if (!devices.size) return Promise.resolve(null);
   const jobId = enqueueJob(url, opts);
   if (!jobId) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -280,25 +307,57 @@ export function deviceEgressFetch(
       resolve(null);
     }, timeoutMs);
     results.set(jobId, { resolve, timer });
-    // A job queued before any device polls must not sit forever if nobody is online.
-    if (!devices.size) {
-      clearTimeout(timer);
-      results.delete(jobId);
-      jobs.delete(jobId);
-      resolve(null);
-    }
   });
 }
 
 /** Cheap check for the ladder: is there any device that could serve this host right now? */
 export function deviceEgressAvailable(host?: string): boolean {
   const h = String(host || '').toLowerCase();
-  return [...devices.values()].some((d) => eligible(d, h));
+  return [...devices.values()].some((d) => eligible(d, h, 'fetch'));
+}
+
+/**
+ * Is there a phone that can RENDER this host right now? Booking.com and Trip.com answer a plain fetch with a JS
+ * challenge (measured 8 Dec: DataDome 202 + a shell); their data only exists after the page's own scripts run. A real
+ * phone — real device, real residential IP, real WebView — is the one place that challenge is meant to be solved, so
+ * the render is done there and only the finished DOM comes back to us.
+ */
+export function deviceRenderAvailable(host?: string): boolean {
+  const h = String(host || '').toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, 'render'));
+}
+
+/**
+ * Ask a phone to render a page and hand back the DOM. Resolves null when no capable phone is online or nothing came
+ * back in time — the caller's ladder then moves on. Same honesty rules as the fetch path: no invention, no retries.
+ */
+export function deviceRenderFetch(
+  url: string,
+  opts: { waitMs?: number; timeoutMs?: number; headers?: Record<string, string> } = {},
+): Promise<DeviceResult | null> {
+  const waitMs = Math.max(1_500, Math.min(Number(opts.waitMs) || 6_000, 12_000));
+  // A render needs the page load plus the settle wait, so its deadline is that much longer than a fetch.
+  const timeoutMs = Math.max(8_000, Math.min(Number(opts.timeoutMs) || waitMs + 10_000, 25_000));
+  const host = (() => { try { return new URL(url).hostname; } catch { return ''; } })();
+  // Check BEFORE queueing: the new job marks the phone as "just served this host", which the rotation rule then
+  // treats as busy for 30 s. Asking afterwards would cancel the job we just created.
+  if (!deviceRenderAvailable(host)) return Promise.resolve(null);
+  const jobId = enqueueJob(url, { kind: 'render', waitMs, headers: opts.headers });
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+  });
 }
 
 export function devicePoolStatus(): {
   devices: number; eligible: number; queued: number; claimed: number;
-  jobsServed: number; okRate: number; topHosts: Array<{ host: string; jobs: number }>;
+  jobsServed: number; okRate: number; renderCapable: number; rendersServed: number;
+  topHosts: Array<{ host: string; jobs: number }>;
 } {
   const all = [...devices.values()];
   const hosts = new Map<string, number>();
@@ -309,10 +368,12 @@ export function devicePoolStatus(): {
   for (const j of jobs.values()) { if (j.state === 'queued') queued += 1; else if (j.state === 'claimed') claimed += 1; }
   return {
     devices: all.length,
-    eligible: all.filter((d) => eligible(d, '')).length,
+    eligible: all.filter((d) => eligible(d, '', 'fetch')).length,
     queued, claimed,
     jobsServed: jobsTotal,
     okRate: jobsTotal ? Math.round((okTotal / jobsTotal) * 100) / 100 : 0,
+    renderCapable: all.filter((d) => d.webview && d.optIn).length,
+    rendersServed: all.reduce((s, d) => s + d.renders, 0),
     topHosts: [...hosts.entries()].map(([host, n]) => ({ host, jobs: n })).sort((a, b) => b.jobs - a.jobs).slice(0, 5),
   };
 }

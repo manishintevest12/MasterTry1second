@@ -6323,6 +6323,8 @@ __export(devicePool_exports, {
   deviceEgressAvailable: () => deviceEgressAvailable,
   deviceEgressFetch: () => deviceEgressFetch,
   devicePoolStatus: () => devicePoolStatus,
+  deviceRenderAvailable: () => deviceRenderAvailable,
+  deviceRenderFetch: () => deviceRenderFetch,
   enqueueJob: () => enqueueJob,
   hostAllowed: () => hostAllowed,
   pollJob: () => pollJob,
@@ -6346,8 +6348,17 @@ function deviceId(deviceKey) {
 function now() {
   return Date.now();
 }
-function eligible(d, host) {
+function eligible(d, host, kind = "fetch") {
   if (!d.optIn) return false;
+  if (kind === "render") {
+    if (!d.webview) return false;
+    if (d.battery !== null && d.battery < RENDER_BATTERY_FLOOR) return false;
+    if (now() - d.hourStartedAt > 36e5) {
+      d.hourStartedAt = now();
+      d.rendersThisHour = 0;
+    }
+    if (d.rendersThisHour >= RENDER_HOURLY_CAP) return false;
+  }
   if (now() - d.lastSeen > DEVICE_TTL_MS) return false;
   if (!d.wifi) return false;
   if (d.battery !== null && d.battery < 20) return false;
@@ -6379,13 +6390,17 @@ function registerDevice(hello) {
     lastHost: "",
     cooldownUntil: 0,
     jobsThisHour: 0,
-    hourStartedAt: now()
+    hourStartedAt: now(),
+    webview: false,
+    renders: 0,
+    rendersThisHour: 0
   };
   rec.lastSeen = now();
   rec.wifi = hello.wifi === true;
   rec.battery = typeof hello.battery === "number" ? hello.battery : null;
   rec.appVersion = String(hello.appVersion || rec.appVersion || "").slice(0, 24);
   rec.optIn = hello.optIn === true;
+  rec.webview = hello.webview === true;
   devices.set(id, rec);
   return { deviceId: id, token: tokenFor(id), eligible: eligible(rec, ""), poolSize: devices.size };
 }
@@ -6411,8 +6426,11 @@ function enqueueJob(url, opts = {}) {
     if (jobs.size >= MAX_QUEUE) return null;
   }
   const host = new URL(url).hostname.toLowerCase();
+  const kind = opts.kind === "render" ? "render" : "fetch";
   const job = {
     id: (0, import_node_crypto.randomUUID)(),
+    kind,
+    ...kind === "render" ? { waitMs: Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 12e3)) } : {},
     url,
     host,
     method: opts.method === "POST" ? "POST" : "GET",
@@ -6428,7 +6446,7 @@ function enqueueJob(url, opts = {}) {
   return job.id;
 }
 function dispatch(job) {
-  const candidates = [...devices.values()].filter((d) => eligible(d, job.host));
+  const candidates = [...devices.values()].filter((d) => eligible(d, job.host, job.kind));
   if (!candidates.length) return;
   candidates.sort((a, b) => {
     const rateA = a.jobs ? a.ok / a.jobs : 1;
@@ -6442,6 +6460,10 @@ function dispatch(job) {
   chosen.lastJobAt = now();
   chosen.lastHost = job.host;
   chosen.jobsThisHour += 1;
+  if (job.kind === "render") {
+    chosen.rendersThisHour += 1;
+    chosen.renders += 1;
+  }
   const waiting = waiters.get(chosen.id);
   if (waiting && waiting.length) {
     const resolve = waiting.shift();
@@ -6510,6 +6532,7 @@ function completeJob(id, jobId, out) {
 }
 function deviceEgressFetch(url, opts = {}) {
   const timeoutMs = Math.max(3e3, Math.min(Number(opts.timeoutMs) || 12e3, 2e4));
+  if (!devices.size) return Promise.resolve(null);
   const jobId = enqueueJob(url, opts);
   if (!jobId) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -6519,17 +6542,37 @@ function deviceEgressFetch(url, opts = {}) {
       resolve(null);
     }, timeoutMs);
     results.set(jobId, { resolve, timer });
-    if (!devices.size) {
-      clearTimeout(timer);
-      results.delete(jobId);
-      jobs.delete(jobId);
-      resolve(null);
-    }
   });
 }
 function deviceEgressAvailable(host) {
   const h = String(host || "").toLowerCase();
-  return [...devices.values()].some((d) => eligible(d, h));
+  return [...devices.values()].some((d) => eligible(d, h, "fetch"));
+}
+function deviceRenderAvailable(host) {
+  const h = String(host || "").toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, "render"));
+}
+function deviceRenderFetch(url, opts = {}) {
+  const waitMs = Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 12e3));
+  const timeoutMs = Math.max(8e3, Math.min(Number(opts.timeoutMs) || waitMs + 1e4, 25e3));
+  const host = (() => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return "";
+    }
+  })();
+  if (!deviceRenderAvailable(host)) return Promise.resolve(null);
+  const jobId = enqueueJob(url, { kind: "render", waitMs, headers: opts.headers });
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+  });
 }
 function devicePoolStatus() {
   const all = [...devices.values()];
@@ -6544,11 +6587,13 @@ function devicePoolStatus() {
   }
   return {
     devices: all.length,
-    eligible: all.filter((d) => eligible(d, "")).length,
+    eligible: all.filter((d) => eligible(d, "", "fetch")).length,
     queued,
     claimed,
     jobsServed: jobsTotal,
     okRate: jobsTotal ? Math.round(okTotal / jobsTotal * 100) / 100 : 0,
+    renderCapable: all.filter((d) => d.webview && d.optIn).length,
+    rendersServed: all.reduce((s, d) => s + d.renders, 0),
     topHosts: [...hosts.entries()].map(([host, n]) => ({ host, jobs: n })).sort((a, b) => b.jobs - a.jobs).slice(0, 5)
   };
 }
@@ -6559,7 +6604,7 @@ function resetDevicePool() {
   for (const w of results.values()) clearTimeout(w.timer);
   results.clear();
 }
-var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, SECRET;
+var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, SECRET;
 var init_devicePool = __esm({
   "server/egress/devicePool.ts"() {
     import_node_crypto = require("node:crypto");
@@ -6591,6 +6636,8 @@ var init_devicePool = __esm({
     DEVICE_TTL_MS = 9e4;
     JOB_TTL_MS = 2e4;
     DEVICE_HOURLY_CAP = 60;
+    RENDER_HOURLY_CAP = 12;
+    RENDER_BATTERY_FLOOR = 35;
     MAX_BODY_BYTES = 3e6;
     MAX_QUEUE = 40;
     devices = /* @__PURE__ */ new Map();
@@ -6744,6 +6791,13 @@ async function viaOwn(url, timeoutMs) {
   }
   return { status: Number(res.status || 0), body: raw };
 }
+async function viaDeviceRender(url, timeoutMs) {
+  const { deviceRenderFetch: deviceRenderFetch2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
+  if (!deviceRenderAvailable(hostOf(url))) throw new Error("no WebView-capable phone online for this host");
+  const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 1e4), 25e3) });
+  if (!res) throw new Error("device render did not answer in time");
+  return { status: res.status, body: res.body };
+}
 async function viaDevice(url, timeoutMs) {
   const { deviceEgressFetch: deviceEgressFetch2, deviceEgressAvailable: deviceEgressAvailable2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
   if (!deviceEgressAvailable2(hostOf(url))) throw new Error("no opted-in device online for this host");
@@ -6761,10 +6815,18 @@ function deviceEgressReady() {
     return false;
   }
 }
+function deviceRenderReady() {
+  try {
+    return deviceRenderAvailable("");
+  } catch {
+    return false;
+  }
+}
 function rescueRungs() {
   const out = ["direct"];
   if (relayConfigured()) out.push("relay");
   if (deviceEgressReady()) out.push("device");
+  if (deviceRenderReady()) out.push("deviceRender");
   if (ownRenderConfigured()) out.push("own");
   if (scraperKey()) out.push("scraperapi");
   if (readerEnabled()) out.push("reader");
@@ -6875,7 +6937,7 @@ async function rescueFetch(url, opts = {}) {
   for (const via of order) {
     const started4 = Date.now();
     try {
-      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "device" ? await viaDevice(url, timeoutMs) : via === "own" ? await viaOwn(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));
+      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "device" ? await viaDevice(url, timeoutMs) : via === "deviceRender" ? await viaDeviceRender(url, timeoutMs) : via === "own" ? await viaOwn(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));
       const verdict = looksUsable(res.status, res.body, minHtmlBytes, opts.validate);
       if (res.body.length > best.body.length) best = res;
       attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started4 });
@@ -29988,6 +30050,132 @@ var init_dmart = __esm({
   }
 });
 
+// server/images/openProductImage.ts
+function productTokens(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9. ]+/g, " ").split(/\s+/).filter((t) => t.length >= 3 && !STOP.has(t) && !/^\d+(\.\d+)?$/.test(t));
+}
+function matchScore(want, hit) {
+  const hay = `${hit.brands || ""} ${hit.product_name || ""}`.toLowerCase();
+  if (!hay.trim()) return 0;
+  const words4 = new Set(hay.replace(/[^a-z0-9. ]+/g, " ").split(/\s+/).filter(Boolean));
+  const wantTokens = productTokens(want.name);
+  if (!wantTokens.length) return 0;
+  const brandTokens = productTokens(want.brand || "");
+  let brandOk = brandTokens.length === 0;
+  for (const b of brandTokens) {
+    if (words4.has(b)) {
+      brandOk = true;
+      break;
+    }
+  }
+  if (!brandOk) return 0;
+  const matched = wantTokens.filter((t) => words4.has(t)).length;
+  const ratio2 = matched / wantTokens.length;
+  if (wantTokens.length <= 2 ? ratio2 < 1 : ratio2 < 0.5) return 0;
+  const countries = `${(hit.countries_tags || []).join(" ")} ${hit.countries || ""}`.toLowerCase();
+  const indiaBonus = /india/.test(countries) ? 0.1 : 0;
+  return Math.round(Math.min(1, 0.5 + ratio2 * 0.4 + indiaBonus) * 100) / 100;
+}
+function pickImage3(hit) {
+  const url = String(hit.image_front_url || hit.image_url || "").trim();
+  if (!url.startsWith("https://images.openfoodfacts.org/")) return null;
+  return url;
+}
+async function resolveOpenProductImage(want, opts = {}) {
+  const key = `${String(want.brand || "").toLowerCase()}|${String(want.name || "").toLowerCase()}`;
+  const hit = cache7.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS4) {
+    return hit.url ? { url: hit.url, source: "openfoodfacts", score: 1 } : null;
+  }
+  if (opts.signalBudget !== false && lookupsThisSweep >= MAX_LOOKUPS_PER_SWEEP) return null;
+  lookupsThisSweep += 1;
+  const tokens3 = productTokens(want.name);
+  const brandTokens = productTokens(want.brand || "");
+  const queries = [
+    [want.brand, ...tokens3.slice(0, 2)].filter(Boolean).join(" "),
+    [brandTokens[0] || want.brand, ...tokens3.slice(0, 1)].filter(Boolean).join(" ")
+  ].filter((q3, i, arr) => q3.trim() && arr.indexOf(q3) === i);
+  const hits = [];
+  for (const q3 of queries) {
+    try {
+      const res = await fetch(`${SEARCH_URL}?q=${encodeURIComponent(q3)}&page_size=5`, {
+        headers: {
+          // Identify ourselves honestly; the catalogue is free but rate-limited.
+          "user-agent": "Try1Second/1.8.131 (price comparison; +https://try1second.com)",
+          accept: "application/json"
+        },
+        signal: AbortSignal.timeout(Math.max(1e3, Number(opts.timeoutMs) || 3500))
+      });
+      if (!res.ok) continue;
+      const body = await res.json();
+      for (const h of Array.isArray(body?.hits) ? body.hits : []) hits.push(h);
+    } catch {
+    }
+    if (hits.length) break;
+  }
+  let best = null;
+  for (const h of hits) {
+    const score = matchScore(want, h);
+    if (score <= 0) continue;
+    const img = pickImage3(h);
+    if (!img) continue;
+    if (!best || score > best.score) best = { url: img, score };
+  }
+  cache7.set(key, { at: Date.now(), url: best?.url || null });
+  return best ? { url: best.url, source: "openfoodfacts", score: best.score } : null;
+}
+function resetOpenImageBudget() {
+  lookupsThisSweep = 0;
+}
+var SEARCH_URL, CACHE_TTL_MS4, MAX_LOOKUPS_PER_SWEEP, cache7, lookupsThisSweep, STOP;
+var init_openProductImage = __esm({
+  "server/images/openProductImage.ts"() {
+    SEARCH_URL = "https://search.openfoodfacts.org/search";
+    CACHE_TTL_MS4 = 6 * 60 * 6e4;
+    MAX_LOOKUPS_PER_SWEEP = 12;
+    cache7 = /* @__PURE__ */ new Map();
+    lookupsThisSweep = 0;
+    STOP = /* @__PURE__ */ new Set([
+      "with",
+      "from",
+      "pack",
+      "combo",
+      "offer",
+      "free",
+      "best",
+      "india",
+      "indian",
+      "the",
+      "and",
+      "for",
+      "ml",
+      "kg",
+      "gm",
+      "gms",
+      "ltr",
+      "litre",
+      "liter",
+      "gram",
+      "grams",
+      "pcs",
+      "piece",
+      "pieces",
+      "count",
+      "now",
+      "fresh",
+      "new",
+      "ready",
+      "masala",
+      "powder",
+      "mix",
+      "sauce",
+      "packet",
+      "bottle",
+      "pouch"
+    ]);
+  }
+});
+
 // server/workers/verticals/grocery.ts
 function zeptoSolver() {
   if (!zepSolver) zepSolver = makeAwsWafSolver((url, opts) => cffiFetch(url, opts));
@@ -30116,6 +30304,7 @@ var init_grocery = __esm({
     init_awsWafChallenge();
     init_bigbasket();
     init_dmart();
+    init_openProductImage();
     init_httpClient();
     init_contract();
     init_curlCffiFetch();
@@ -30457,7 +30646,28 @@ var init_grocery = __esm({
             if (r.status !== 200 || !r.body) throw new AcquisitionError("SERVER_ERROR", `DMart search API HTTP ${r.status}`, r.status);
             const items = parseDmart(r.body, ctx.source, url, cityLabel, 16);
             if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `DMart Ready returned no products for "${term}"`);
-            return items;
+            resetOpenImageBudget();
+            const withPhotos = await Promise.all(items.map(async (it) => {
+              try {
+                const found = await resolveOpenProductImage(
+                  { brand: String(it.brand || ""), name: String(it.title || "") },
+                  { timeoutMs: 3e3 }
+                );
+                if (!found) return it;
+                return {
+                  ...it,
+                  attributes: {
+                    ...it.attributes || {},
+                    image_url: found.url,
+                    image_source: found.source,
+                    image_basis: `Open catalogue photo of the same product (${found.source}, match ${found.score}); DMart's own image endpoint needs a partner token.`
+                  }
+                };
+              } catch {
+                return it;
+              }
+            }));
+            return withPhotos;
           }
         },
         {
@@ -32384,7 +32594,7 @@ async function imdbTconst(title) {
   const hit = titleCache.get(key);
   if (hit !== void 0) {
     if (hit === null) return null;
-    return Date.now() - hit.at < CACHE_TTL_MS4 ? hit.tt : null;
+    return Date.now() - hit.at < CACHE_TTL_MS5 ? hit.tt : null;
   }
   try {
     const s = await fetchWithTimeout(
@@ -32427,7 +32637,7 @@ async function imdbRatingFor(title) {
     const tt = await imdbTconst(title);
     if (!tt) return null;
     const row = await lookupTconst(tt);
-    if (!row || Date.now() - row.at > CACHE_TTL_MS4) {
+    if (!row || Date.now() - row.at > CACHE_TTL_MS5) {
       if (row) return { tt, rating: row.rating, votes: row.votes };
     }
     if (!row) return null;
@@ -32436,7 +32646,7 @@ async function imdbRatingFor(title) {
     return null;
   }
 }
-var import_node_zlib, import_node_fs5, import_node_os, import_node_path5, import_promises, import_node_readline, RATINGS_URL, RATINGS_FILE, RATINGS_TTL_MS, CACHE_TTL_MS4, ratingCache, titleCache, tconstIndex, datasetReady, normTitle;
+var import_node_zlib, import_node_fs5, import_node_os, import_node_path5, import_promises, import_node_readline, RATINGS_URL, RATINGS_FILE, RATINGS_TTL_MS, CACHE_TTL_MS5, ratingCache, titleCache, tconstIndex, datasetReady, normTitle;
 var init_imdbRatings = __esm({
   "server/workers/parsers/imdbRatings.ts"() {
     import_node_zlib = require("node:zlib");
@@ -32448,7 +32658,7 @@ var init_imdbRatings = __esm({
     RATINGS_URL = "https://datasets.imdbws.com/title.ratings.tsv.gz";
     RATINGS_FILE = (0, import_node_path5.join)((0, import_node_os.tmpdir)(), "imdb-title-ratings.tsv.gz");
     RATINGS_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
-    CACHE_TTL_MS4 = 24 * 60 * 60 * 1e3;
+    CACHE_TTL_MS5 = 24 * 60 * 60 * 1e3;
     ratingCache = /* @__PURE__ */ new Map();
     titleCache = /* @__PURE__ */ new Map();
     tconstIndex = null;
@@ -34772,7 +34982,7 @@ var init_bankCardLinks = __esm({
 function queryPlan(raw) {
   const q3 = raw || "";
   const banks = BANK_ALIASES.filter((b) => b.re.test(q3)).map((b) => b.slug);
-  const tokens3 = q3.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t) && !BANK_ALIASES.some((b) => b.re.test(t)));
+  const tokens3 = q3.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((t) => t.length > 2 && !STOP2.has(t) && !BANK_ALIASES.some((b) => b.re.test(t)));
   return { banks, tokens: tokens3, intents: INTENTS.filter((i) => i.re.test(q3)) };
 }
 function banksFor(plan, universe, map = (s) => s) {
@@ -34870,7 +35080,7 @@ async function pbTask(ctx) {
   if (!out.length) throw new AcquisitionError("EMPTY_RESPONSE", "No Paisabazaar card page matched this search");
   return out;
 }
-var CI_BANKS, PB_BANKS, PB_TO_CI, BANK_ALIASES, INTENTS, STOP, nameMatches, intentOk, MAX_CARDS, creditCardsWorker;
+var CI_BANKS, PB_BANKS, PB_TO_CI, BANK_ALIASES, INTENTS, STOP2, nameMatches, intentOk, MAX_CARDS, creditCardsWorker;
 var init_creditcards = __esm({
   "server/workers/verticals/creditcards.ts"() {
     init_verticalWorker();
@@ -34906,7 +35116,7 @@ var init_creditcards = __esm({
       { re: /dining|food|swiggy|zomato/i, test: (t) => /dining|swiggy|zomato|food/i.test(t) },
       { re: /rupay|upi/i, test: (t) => /rupay/i.test(t) }
     ];
-    STOP = /* @__PURE__ */ new Set(["credit", "card", "cards", "best", "top", "compare", "comparison", "india", "bank", "for", "with", "the", "and", "in", "a", "of", "to", "me", "my", "cc", "free", "lifetime", "travel", "cashback", "cash", "back", "fuel", "shopping", "online", "dining", "rupay", "lounge"]);
+    STOP2 = /* @__PURE__ */ new Set(["credit", "card", "cards", "best", "top", "compare", "comparison", "india", "bank", "for", "with", "the", "and", "in", "a", "of", "to", "me", "my", "cc", "free", "lifetime", "travel", "cashback", "cash", "back", "fuel", "shopping", "online", "dining", "rupay", "lounge"]);
     nameMatches = (name, tokens3) => !tokens3.length || tokens3.every((t) => name.toLowerCase().includes(t));
     intentOk = (hay, intents) => !intents.length || intents.some((i) => i.test(hay));
     MAX_CARDS = 40;
@@ -36887,13 +37097,13 @@ var init_freshness = __esm({
 
 // server/pipeline/lenderLogo.ts
 function load7() {
-  if (cache7) return cache7;
+  if (cache8) return cache8;
   try {
-    cache7 = JSON.parse(import_node_fs7.default.readFileSync(CACHE_FILE, "utf8"));
+    cache8 = JSON.parse(import_node_fs7.default.readFileSync(CACHE_FILE, "utf8"));
   } catch {
-    cache7 = {};
+    cache8 = {};
   }
-  return cache7;
+  return cache8;
 }
 function persist2() {
   if (saveTimer2) return;
@@ -36901,7 +37111,7 @@ function persist2() {
     saveTimer2 = null;
     try {
       import_node_fs7.default.mkdirSync(import_node_path7.default.dirname(CACHE_FILE), { recursive: true });
-      import_node_fs7.default.writeFileSync(CACHE_FILE, JSON.stringify(cache7 || {}));
+      import_node_fs7.default.writeFileSync(CACHE_FILE, JSON.stringify(cache8 || {}));
     } catch {
     }
   }, 1500);
@@ -36985,7 +37195,7 @@ function resolveLenderLogo(rawName) {
   inflight3.set(key, p);
   return p;
 }
-var import_node_fs7, import_node_path7, UA5, CACHE_FILE, MISS_TTL_MS2, FETCH_TIMEOUT_MS, cache7, inflight3, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
+var import_node_fs7, import_node_path7, UA5, CACHE_FILE, MISS_TTL_MS2, FETCH_TIMEOUT_MS, cache8, inflight3, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
 var init_lenderLogo = __esm({
   "server/pipeline/lenderLogo.ts"() {
     import_node_fs7 = __toESM(require("node:fs"), 1);
@@ -36994,7 +37204,7 @@ var init_lenderLogo = __esm({
     CACHE_FILE = import_node_path7.default.join(process.cwd(), "data", "lender-logos-v2.json");
     MISS_TTL_MS2 = 7 * 864e5;
     FETCH_TIMEOUT_MS = 4e3;
-    cache7 = null;
+    cache8 = null;
     inflight3 = /* @__PURE__ */ new Map();
     saveTimer2 = null;
     LENDER_ALIAS = {
@@ -37316,7 +37526,7 @@ async function convert(dest) {
   if (!ekaroEnabled()) return null;
   const url = new URL(dest);
   const host = url.hostname.replace(/^www\./, "");
-  const hit = cache8.get(host);
+  const hit = cache9.get(host);
   if (hit && Date.now() - hit.at < (hit.link ? POS_TTL_MS : NEG_TTL_MS)) return hit.link;
   const pending = inFlight.get(host);
   if (pending) return pending;
@@ -37336,19 +37546,19 @@ async function convert(dest) {
           console.warn("[Ekaro] API key rejected (401/403) \u2014 exits stay direct until a valid EKARO_API_KEY is set");
           authWarned = true;
         }
-        cache8.set(host, { link: null, at: Date.now() });
+        cache9.set(host, { link: null, at: Date.now() });
         return null;
       }
       if (!res.ok) {
-        cache8.set(host, { link: null, at: Date.now() });
+        cache9.set(host, { link: null, at: Date.now() });
         return null;
       }
       const json = await res.json().catch(() => null);
       const link = extractLink(json, dest);
-      cache8.set(host, { link, at: Date.now() });
+      cache9.set(host, { link, at: Date.now() });
       return link;
     } catch {
-      cache8.set(host, { link: null, at: Date.now() });
+      cache9.set(host, { link: null, at: Date.now() });
       return null;
     } finally {
       inFlight.delete(host);
@@ -37366,16 +37576,16 @@ async function ekaroTrackingUrl(dest) {
   }
 }
 function ekaroStats() {
-  return { enabled: ekaroEnabled(), domainsCached: cache8.size };
+  return { enabled: ekaroEnabled(), domainsCached: cache9.size };
 }
-var EKARO_ENDPOINT, POS_TTL_MS, NEG_TTL_MS, FETCH_TIMEOUT_MS2, cache8, inFlight, authWarned, trimUrl;
+var EKARO_ENDPOINT, POS_TTL_MS, NEG_TTL_MS, FETCH_TIMEOUT_MS2, cache9, inFlight, authWarned, trimUrl;
 var init_ekaro = __esm({
   "server/affiliate/ekaro/index.ts"() {
     EKARO_ENDPOINT = "https://ekaro-api.affiliaters.in/api/converter";
     POS_TTL_MS = 6 * 60 * 60 * 1e3;
     NEG_TTL_MS = 60 * 60 * 1e3;
     FETCH_TIMEOUT_MS2 = 2500;
-    cache8 = /* @__PURE__ */ new Map();
+    cache9 = /* @__PURE__ */ new Map();
     inFlight = /* @__PURE__ */ new Map();
     authWarned = false;
     trimUrl = (u) => u.replace(/[.,;!)'"\]]+$/, "");
@@ -40300,7 +40510,7 @@ var init_prune = __esm({
 });
 
 // server/pipeline/entityMatching.ts
-function matchScore(offer, entity) {
+function matchScore2(offer, entity) {
   let score = 0;
   const reasons = [];
   const offerIds = Object.values(offer.identifiers || {});
@@ -40373,7 +40583,7 @@ async function resolveCanonicalEntity(offer) {
     const rows = await withQueueRetry(() => loadEntityRows(store7, offer.vertical));
     let best = null;
     for (const row of rows) {
-      const score = matchScore(offer, { name: row.name, brand: row.brand });
+      const score = matchScore2(offer, { name: row.name, brand: row.brand });
       if (score >= 0.6 && (!best || score > best.score)) best = { id: Number(row.id), score };
     }
     if (best && best.score >= 0.6) {
@@ -40511,7 +40721,7 @@ var init_ranking = __esm({
 function tokens(text) {
   const out = /* @__PURE__ */ new Set();
   for (const raw of String(text || "").toLowerCase().split(/[^a-z0-9]+/)) {
-    if (!raw || raw.length < 2 || STOP2.has(raw)) continue;
+    if (!raw || raw.length < 2 || STOP3.has(raw)) continue;
     let t = raw.replace(/(ies)$/, "y").replace(/(es|s)$/, "");
     if (!t) t = raw;
     out.add(CANON[raw] ?? CANON[t] ?? t);
@@ -40561,10 +40771,10 @@ function passesQueryRelevance(offer, parsed) {
   const rawQuery = String(q3?.rawQuery || q3?.raw || q3?.query || "");
   return !isAccessoryOfQuery(String(offer.title || ""), rawQuery);
 }
-var STOP2, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE, PERSONAL_CARE_TYPE_RE, GROCERY_STAPLE_RE;
+var STOP3, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE, PERSONAL_CARE_TYPE_RE, GROCERY_STAPLE_RE;
 var init_queryRelevance = __esm({
   "server/search/queryRelevance.ts"() {
-    STOP2 = /* @__PURE__ */ new Set([
+    STOP3 = /* @__PURE__ */ new Set([
       "the",
       "and",
       "for",
@@ -40879,7 +41089,7 @@ function isAccessory(title) {
   return true;
 }
 function identityTokens(title) {
-  return Array.from(new Set(words(title).filter((w) => !STOP3.has(w) && !COLORS.has(w) && w.length > 1)));
+  return Array.from(new Set(words(title).filter((w) => !STOP4.has(w) && !COLORS.has(w) && w.length > 1)));
 }
 function capacitiesOf(title) {
   const caps = /* @__PURE__ */ new Set();
@@ -40936,7 +41146,7 @@ function sharesIdentity(queryTitle, candidateTitle) {
   if (!soft.length) return hard.length > 0;
   return soft.some((w) => have.has(w));
 }
-var ACCESSORY_WORDS, TYPE_WORDS, COMPAT_ONLY, STOP3, TIERS, COLORS, BRAND_JOINS;
+var ACCESSORY_WORDS, TYPE_WORDS, COMPAT_ONLY, STOP4, TIERS, COLORS, BRAND_JOINS;
 var init_sameProduct = __esm({
   "server/lens/sameProduct.ts"() {
     ACCESSORY_WORDS = [
@@ -41067,7 +41277,7 @@ var init_sameProduct = __esm({
       "pixel",
       "google"
     ]);
-    STOP3 = /* @__PURE__ */ new Set(["the", "and", "with", "for", "new", "latest", "combo", "pack", "of", "in", "by", "free", "a", "an", "online", "buy", "best", "price"]);
+    STOP4 = /* @__PURE__ */ new Set(["the", "and", "with", "for", "new", "latest", "combo", "pack", "of", "in", "by", "free", "a", "an", "online", "buy", "best", "price"]);
     TIERS = /* @__PURE__ */ new Set(["pro", "max", "plus", "mini", "ultra", "lite", "prime", "air"]);
     COLORS = /* @__PURE__ */ new Set(["black", "white", "blue", "red", "green", "silver", "gold", "grey", "gray", "pink", "purple", "titanium", "natural", "midnight", "starlight", "yellow", "orange", "teal", "ultramarine", "lavender"]);
     BRAND_JOINS = [
@@ -47525,7 +47735,7 @@ var init_authService = __esm({
 
 // server/lens/productImage.ts
 function imageTokens(query) {
-  return String(query || "").toLowerCase().replace(/[^a-z0-9.\- ]+/g, " ").split(/\s+/).filter((t) => t.length >= 3 && !STOP4.has(t) && !/^\d+(\.\d+)?$/.test(t)).slice(0, 3);
+  return String(query || "").toLowerCase().replace(/[^a-z0-9.\- ]+/g, " ").split(/\s+/).filter((t) => t.length >= 3 && !STOP5.has(t) && !/^\d+(\.\d+)?$/.test(t)).slice(0, 3);
 }
 function firstHttps(doc) {
   if (!doc) return null;
@@ -47627,11 +47837,11 @@ async function ogImageFromUrl(pageUrl, timeoutMs = 2500) {
     clearTimeout(timer);
   }
 }
-var STOP4, NOT_A_PRODUCT_PHOTO, ogMemo;
+var STOP5, NOT_A_PRODUCT_PHOTO, ogMemo;
 var init_productImage = __esm({
   "server/lens/productImage.ts"() {
     init_db();
-    STOP4 = /* @__PURE__ */ new Set([
+    STOP5 = /* @__PURE__ */ new Set([
       "with",
       "from",
       "pack",
@@ -49005,7 +49215,7 @@ var init_appTargets = __esm({
 
 // server/common/cabDeeplink.ts
 async function getCabDeeplinkConfig() {
-  if (cache9 && Date.now() - cache9.at < CACHE_MS2) return cache9.v;
+  if (cache10 && Date.now() - cache10.at < CACHE_MS2) return cache10.v;
   let merged = { ...DEFAULTS2 };
   try {
     const rows = await getStore().query("SELECT v FROM app_settings WHERE k = ?", [KEY]);
@@ -49016,7 +49226,7 @@ async function getCabDeeplinkConfig() {
   } catch (e2) {
     log.debug("CabDeeplink", `app_settings read skipped: ${String(e2?.message || e2).slice(0, 60)}`);
   }
-  cache9 = { at: Date.now(), v: merged };
+  cache10 = { at: Date.now(), v: merged };
   return merged;
 }
 async function saveCabDeeplinkConfig(patch) {
@@ -49035,7 +49245,7 @@ async function saveCabDeeplinkConfig(patch) {
     "INSERT INTO app_settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)",
     [KEY, JSON.stringify(next)]
   );
-  cache9 = { at: Date.now(), v: next };
+  cache10 = { at: Date.now(), v: next };
   return next;
 }
 function sanitizeParams(raw) {
@@ -49130,7 +49340,7 @@ function numParam(v) {
   const n = Number(v);
   return Number.isFinite(n) && (n !== 0 || String(v).trim() === "0") ? n : null;
 }
-var DEFAULTS2, KEY, cache9, CACHE_MS2, encJson;
+var DEFAULTS2, KEY, cache10, CACHE_MS2, encJson;
 var init_cabDeeplink = __esm({
   "server/common/cabDeeplink.ts"() {
     init_db();
@@ -49147,7 +49357,7 @@ var init_cabDeeplink = __esm({
       rapidoEnabled: true
     };
     KEY = "cab_deeplinks";
-    cache9 = null;
+    cache10 = null;
     CACHE_MS2 = 6e4;
     encJson = (v) => encodeURIComponent(JSON.stringify(v));
   }
@@ -49155,13 +49365,13 @@ var init_cabDeeplink = __esm({
 
 // server/pipeline/merchantCrispLogo.ts
 function load8() {
-  if (cache10) return cache10;
+  if (cache11) return cache11;
   try {
-    cache10 = JSON.parse(import_node_fs9.default.readFileSync(CACHE_FILE2, "utf8"));
+    cache11 = JSON.parse(import_node_fs9.default.readFileSync(CACHE_FILE2, "utf8"));
   } catch {
-    cache10 = {};
+    cache11 = {};
   }
-  return cache10;
+  return cache11;
 }
 function persist4() {
   if (saveTimer3) return;
@@ -49169,7 +49379,7 @@ function persist4() {
     saveTimer3 = null;
     try {
       import_node_fs9.default.mkdirSync(import_node_path9.default.dirname(CACHE_FILE2), { recursive: true });
-      import_node_fs9.default.writeFileSync(CACHE_FILE2, JSON.stringify(cache10 || {}));
+      import_node_fs9.default.writeFileSync(CACHE_FILE2, JSON.stringify(cache11 || {}));
     } catch {
     }
   }, 1500);
@@ -49229,7 +49439,7 @@ function resolveMerchantCrispLogo(rawName) {
   inflight5.set(key, p);
   return p;
 }
-var import_node_fs9, import_node_path9, UA6, CACHE_FILE2, MISS_TTL_MS3, FETCH_TIMEOUT_MS3, cache10, inflight5, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
+var import_node_fs9, import_node_path9, UA6, CACHE_FILE2, MISS_TTL_MS3, FETCH_TIMEOUT_MS3, cache11, inflight5, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
 var init_merchantCrispLogo = __esm({
   "server/pipeline/merchantCrispLogo.ts"() {
     import_node_fs9 = __toESM(require("node:fs"), 1);
@@ -49238,7 +49448,7 @@ var init_merchantCrispLogo = __esm({
     CACHE_FILE2 = import_node_path9.default.join(process.cwd(), "data", "merchant-crisp-logos.json");
     MISS_TTL_MS3 = 7 * 864e5;
     FETCH_TIMEOUT_MS3 = 4e3;
-    cache10 = null;
+    cache11 = null;
     inflight5 = /* @__PURE__ */ new Map();
     saveTimer3 = null;
     MERCHANT_ALIAS = {
@@ -52100,17 +52310,17 @@ async function resolveUnknown(raw) {
   }
 }
 async function learnedAnswers(force = false) {
-  if (!force && Date.now() - cache11.at < CACHE_MS3) return cache11.rows;
+  if (!force && Date.now() - cache12.at < CACHE_MS3) return cache12.rows;
   try {
     await ensureBrainTables();
     const rows = await getStore().query(
       `SELECT question, answer FROM ${LEARNED_TABLE} ORDER BY times_used DESC LIMIT 400`
     );
     const mapped = (rows || []).map((r) => ({ question: String(r.question), answer: String(r.answer) }));
-    cache11 = { at: Date.now(), rows: mapped };
+    cache12 = { at: Date.now(), rows: mapped };
     return mapped;
   } catch {
-    return cache11.rows;
+    return cache12.rows;
   }
 }
 async function teach(question, answer, source = "admin") {
@@ -52124,7 +52334,7 @@ async function teach(question, answer, source = "admin") {
      ON DUPLICATE KEY UPDATE answer = VALUES(answer), source = VALUES(source)`,
     [qKey, String(question).slice(0, 250), a.slice(0, 4e3), source]
   );
-  cache11 = { at: 0, rows: [] };
+  cache12 = { at: 0, rows: [] };
   await getStore().execute(`UPDATE ${UNKNOWN_TABLE} SET resolved = 1 WHERE q_key = ?`, [qKey]).catch(() => void 0);
   return true;
 }
@@ -52169,7 +52379,7 @@ async function brainDigest(limit = 40) {
     }
   };
 }
-var UNKNOWN_TABLE, LEARNED_TABLE, norm10, tablesReady, cache11, CACHE_MS3;
+var UNKNOWN_TABLE, LEARNED_TABLE, norm10, tablesReady, cache12, CACHE_MS3;
 var init_brainLearning = __esm({
   "server/lens/brainLearning.ts"() {
     init_db();
@@ -52178,7 +52388,7 @@ var init_brainLearning = __esm({
     LEARNED_TABLE = "assistant_brain_learned";
     norm10 = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 190);
     tablesReady = false;
-    cache11 = { at: 0, rows: [] };
+    cache12 = { at: 0, rows: [] };
     CACHE_MS3 = 5 * 60 * 1e3;
   }
 });
@@ -54281,15 +54491,15 @@ function proxiedImage2(url, width = 480) {
   return `${PUBLIC_BASE()}/api/img?u=${encodeURIComponent(raw)}&w=${Math.max(64, Math.min(1600, Math.round(width)))}`;
 }
 function remember2(key, entry) {
-  const prev = cache12.get(key);
+  const prev = cache13.get(key);
   if (prev) cacheBytes -= prev.body.length;
-  cache12.set(key, entry);
+  cache13.set(key, entry);
   cacheBytes += entry.body.length;
-  while (cache12.size > CACHE_MAX_ENTRIES || cacheBytes > CACHE_MAX_BYTES) {
-    const oldest = cache12.keys().next().value;
+  while (cache13.size > CACHE_MAX_ENTRIES || cacheBytes > CACHE_MAX_BYTES) {
+    const oldest = cache13.keys().next().value;
     if (!oldest) break;
-    const gone = cache12.get(oldest);
-    cache12.delete(oldest);
+    const gone = cache13.get(oldest);
+    cache13.delete(oldest);
     if (gone) cacheBytes -= gone.body.length;
   }
 }
@@ -54299,7 +54509,7 @@ async function handleImageProxy(req, res) {
     res.status(400).end();
     return;
   }
-  const hit = cache12.get(target);
+  const hit = cache13.get(target);
   if (hit) {
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Content-Type", hit.type);
@@ -54347,16 +54557,16 @@ async function handleImageProxy(req, res) {
   }
 }
 function imageProxyStats() {
-  return { entries: cache12.size, bytes: cacheBytes };
+  return { entries: cache13.size, bytes: cacheBytes };
 }
-var MAX_BYTES, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES, FETCH_TIMEOUT_MS4, cache12, cacheBytes, PUBLIC_BASE;
+var MAX_BYTES, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES, FETCH_TIMEOUT_MS4, cache13, cacheBytes, PUBLIC_BASE;
 var init_imageProxy = __esm({
   "server/common/imageProxy.ts"() {
     MAX_BYTES = 6 * 1024 * 1024;
     CACHE_MAX_ENTRIES = 600;
     CACHE_MAX_BYTES = 60 * 1024 * 1024;
     FETCH_TIMEOUT_MS4 = 6e3;
-    cache12 = /* @__PURE__ */ new Map();
+    cache13 = /* @__PURE__ */ new Map();
     cacheBytes = 0;
     PUBLIC_BASE = () => String(process.env.T1S_PUBLIC_BASE || "https://www.try1second.com").replace(/\/$/, "");
   }
@@ -56267,7 +56477,7 @@ async function readCache(key) {
     const rows = await getStore().query("SELECT payload, fetched_at FROM nearby_cache WHERE cache_key = ?", [key]).catch(() => []);
     if (!rows.length) return null;
     const at = new Date(String(rows[0].fetched_at).replace(" ", "T")).getTime();
-    if (!Number.isFinite(at) || Date.now() - at > CACHE_TTL_MS5) return null;
+    if (!Number.isFinite(at) || Date.now() - at > CACHE_TTL_MS6) return null;
     const payload = typeof rows[0].payload === "string" ? JSON.parse(rows[0].payload) : rows[0].payload;
     return payload && Array.isArray(payload.results) ? payload : null;
   } catch {
@@ -56768,7 +56978,7 @@ async function prewarmNearby(limitCities = PREWARM_CITIES.length) {
         }
         const key = nearbyCacheKey(category, { lat: lat.lat, lng: lat.lng, city: label }, { offset: 0, limit: 20 });
         const warm2 = memoryGet(key);
-        if (warm2 && warm2.ageMs <= CACHE_TTL_MS5) {
+        if (warm2 && warm2.ageMs <= CACHE_TTL_MS6) {
           skipped += 1;
           continue;
         }
@@ -56894,7 +57104,7 @@ async function nearbyAnswer(input) {
     return { ...answer, ...extra, ms: Date.now() - started4 };
   };
   const warm2 = memoryGet(cacheKey2);
-  if (warm2 && warm2.ageMs <= CACHE_TTL_MS5) {
+  if (warm2 && warm2.ageMs <= CACHE_TTL_MS6) {
     return serve(warm2.answer, { cached: true });
   }
   const fresh = await readCache(cacheKey2);
@@ -56925,14 +57135,14 @@ async function nearbyAnswer(input) {
     } catch {
     }
   }
-  const stale = warm2 && warm2.ageMs > CACHE_TTL_MS5 && warm2.ageMs <= STALE_TTL_MS ? warm2 : await readCacheAny(cacheKey2);
+  const stale = warm2 && warm2.ageMs > CACHE_TTL_MS6 && warm2.ageMs <= STALE_TTL_MS ? warm2 : await readCacheAny(cacheKey2);
   if (stale) {
     finishInBackground();
     return { ...stale.answer, cached: true, stale: true, ms: Date.now() - started4 };
   }
   return build2();
 }
-var DEFAULT_CITY, RADIUS_M, WIDE_RADIUS_M, CACHE_TTL_MS5, STALE_TTL_MS, OG_BUDGET_MS, PHOTO_BUDGET_MS, PHOTO_LOOKUP_ROWS, FAST_BUDGET_MS, FULL_BUDGET_MS, TIMING, NEARBY_REV, memoryCache, MEMORY_CACHE_MAX, CATEGORY_ALIASES, PUBLIC_ORIGIN, geocodeCache, nominatimLane, nominatimLastAt, nominatimPausedUntil, cityIndex, CORPUS_CITY_NAMES, reverseCache, GOOGLE_TYPE, WIKIDATA_CLASSES, RIDE_APPS, CATEGORY_WORDS2, STREET_WORD, PAGE_CEILING, PREWARM_CITIES, PREWARM_CATEGORIES, prewarmRunning;
+var DEFAULT_CITY, RADIUS_M, WIDE_RADIUS_M, CACHE_TTL_MS6, STALE_TTL_MS, OG_BUDGET_MS, PHOTO_BUDGET_MS, PHOTO_LOOKUP_ROWS, FAST_BUDGET_MS, FULL_BUDGET_MS, TIMING, NEARBY_REV, memoryCache, MEMORY_CACHE_MAX, CATEGORY_ALIASES, PUBLIC_ORIGIN, geocodeCache, nominatimLane, nominatimLastAt, nominatimPausedUntil, cityIndex, CORPUS_CITY_NAMES, reverseCache, GOOGLE_TYPE, WIKIDATA_CLASSES, RIDE_APPS, CATEGORY_WORDS2, STREET_WORD, PAGE_CEILING, PREWARM_CITIES, PREWARM_CATEGORIES, prewarmRunning;
 var init_aggregator = __esm({
   "server/nearby/aggregator.ts"() {
     init_db();
@@ -56946,7 +57156,7 @@ var init_aggregator = __esm({
     DEFAULT_CITY = "Pune";
     RADIUS_M = 2500;
     WIDE_RADIUS_M = 9e3;
-    CACHE_TTL_MS5 = 2 * 60 * 6e4;
+    CACHE_TTL_MS6 = 2 * 60 * 6e4;
     STALE_TTL_MS = 7 * 24 * 60 * 6e4;
     OG_BUDGET_MS = 3200;
     PHOTO_BUDGET_MS = 6e3;
@@ -61273,7 +61483,7 @@ var init_tripPdf = __esm({
 
 // server/trip/tripImages.ts
 function sameSubject(title, asked) {
-  const STOP5 = /* @__PURE__ */ new Set([
+  const STOP6 = /* @__PURE__ */ new Set([
     "and",
     "the",
     "with",
@@ -61300,7 +61510,7 @@ function sameSubject(title, asked) {
   const titleWords = new Set(words4(title));
   const askedWords = words4(asked);
   if (!titleWords.size || !askedWords.length) return false;
-  const distinctive = askedWords.filter((w) => !STOP5.has(w));
+  const distinctive = askedWords.filter((w) => !STOP6.has(w));
   const pool2 = distinctive.length ? distinctive : askedWords;
   if (pool2.some((w) => titleWords.has(w))) return true;
   const t = String(title || "").toLowerCase();
@@ -65254,8 +65464,8 @@ var init_routes = __esm({
       if (process.env.LOG_LEVEL === "debug") {
         console.error(JSON.stringify({ dbg: "scrape/live runSearch", q: input.query, v: String(input.vertical), n: response.results.length, servedFrom: response.state.servedFrom }));
       }
-      const STOP5 = /* @__PURE__ */ new Set(["in", "near", "the", "a", "an", "of", "for", "to", "from", "with", "and", "best", "cheap", "cheapest", "online", "buy", "price", "under", "below"]);
-      const words4 = input.query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP5.has(w));
+      const STOP6 = /* @__PURE__ */ new Set(["in", "near", "the", "a", "an", "of", "for", "to", "from", "with", "and", "best", "cheap", "cheapest", "online", "buy", "price", "under", "below"]);
+      const words4 = input.query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP6.has(w));
       const stem = (w) => w.replace(/(ies|es|s)$/, "");
       const SYNONYM = {
         television: ["tv", "telly"],
@@ -67296,7 +67506,16 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
         if (!job) return res.json({ success: true, job: null });
         res.json({
           success: true,
-          job: { id: job.id, url: job.url, method: job.method, headers: job.headers, body: job.body, expiresAt: job.expiresAt }
+          job: {
+            id: job.id,
+            kind: job.kind,
+            ...job.waitMs ? { waitMs: job.waitMs } : {},
+            url: job.url,
+            method: job.method,
+            headers: job.headers,
+            body: job.body,
+            expiresAt: job.expiresAt
+          }
         });
       } catch (e2) {
         res.status(500).json({ success: false, error: String(e2?.message || e2) });
@@ -67477,7 +67696,7 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
 
 // server/admin/referralReport.ts
 async function timeColumn(store7, table) {
-  const hit = cache13.get(table);
+  const hit = cache14.get(table);
   if (hit) return hit;
   let col = "created_at";
   try {
@@ -67492,7 +67711,7 @@ async function timeColumn(store7, table) {
     else if (names.has("created_date")) col = "created_date";
   } catch {
   }
-  cache13.set(table, col);
+  cache14.set(table, col);
   return col;
 }
 async function referralsReport(store7, daysInput) {
@@ -67581,10 +67800,10 @@ async function referralsReport(store7, daysInput) {
     recent
   };
 }
-var cache13;
+var cache14;
 var init_referralReport = __esm({
   "server/admin/referralReport.ts"() {
-    cache13 = /* @__PURE__ */ new Map();
+    cache14 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -68601,7 +68820,7 @@ function splitCsv(line) {
   return out.map((s) => s.trim());
 }
 async function loadOpenFlights(fetchFn) {
-  if (cache14 && Date.now() - cache14.at < 24 * 36e5) return cache14;
+  if (cache15 && Date.now() - cache15.at < 24 * 36e5) return cache15;
   const [apRaw, alRaw, rtRaw] = await Promise.all([
     fetchFn(`${BASE}/airports.dat`),
     fetchFn(`${BASE}/airlines.dat`),
@@ -68619,7 +68838,7 @@ async function loadOpenFlights(fetchFn) {
     const f = l.split(",");
     return { airlineIata: f[0], srcIata: f[2], dstIata: f[4], stops: Number(f[7]) };
   }).filter((r) => r.srcIata && r.dstIata && r.srcIata !== "\\N" && r.dstIata !== "\\N");
-  cache14 = { at: Date.now(), airports, airlines, routes };
+  cache15 = { at: Date.now(), airports, airlines, routes };
   return { airports, airlines, routes };
 }
 function matchAirports(airports, input) {
@@ -68692,12 +68911,12 @@ function parseRoute(airports, airlines, routes, source, fromCity, toCity, date, 
   }
   return out.slice(0, 20);
 }
-var BASE, cache14, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
+var BASE, cache15, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
 var init_openflights = __esm({
   "server/workers/parsers/openflights.ts"() {
     init_contract();
     BASE = "https://raw.githubusercontent.com/jpatokal/openflights/master/data";
-    cache14 = null;
+    cache15 = null;
     CITY_ALIASES2 = {
       "new delhi": "delhi",
       "bengaluru": "bangalore",
@@ -73646,14 +73865,14 @@ async function fetchOffers() {
 }
 async function loadPriceIndex() {
   const now2 = Date.now();
-  if (cache15.entries.length && now2 - cache15.at < CACHE_TTL_MS6) return cache15.entries;
-  if (cache15.building) return cache15.entries;
-  cache15.building = true;
+  if (cache16.entries.length && now2 - cache16.at < CACHE_TTL_MS7) return cache16.entries;
+  if (cache16.building) return cache16.entries;
+  cache16.building = true;
   try {
     const offers = await fetchOffers();
     const entries3 = groupOffers(offers, now2).slice(0, MAX_PAGES);
-    const grew = entries3.length !== cache15.entries.length;
-    cache15 = { at: now2, entries: entries3, building: false };
+    const grew = entries3.length !== cache16.entries.length;
+    cache16 = { at: now2, entries: entries3, building: false };
     log.info("Seo", `price pages built: ${entries3.length} product x city comparisons from ${offers.length} offers`);
     if (grew) {
       void (async () => {
@@ -73667,14 +73886,14 @@ async function loadPriceIndex() {
     }
     return entries3;
   } catch (e2) {
-    cache15.building = false;
+    cache16.building = false;
     log.warn("Seo", "price page index failed (kept the previous one)", { error: String(e2?.message || e2).slice(0, 120) });
-    return cache15.entries;
+    return cache16.entries;
   }
 }
 function pricePathsNow() {
   const now2 = Date.now();
-  return cache15.entries.filter((e2) => isPriceFresh(e2, now2));
+  return cache16.entries.filter((e2) => isPriceFresh(e2, now2));
 }
 function findPriceEntry(path22) {
   const p = path22.replace(/\/+$/, "").toLowerCase();
@@ -73831,7 +74050,7 @@ ${sections || '<p class="lede">Our catalogue is still filling. Comparisons appea
 <p class="muted">Prices are checked through the day and stamped per page. No markup, no invented discounts.</p>
 </main></body></html>`;
 }
-var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS6, cache15;
+var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS7, cache16;
 var init_pricePages = __esm({
   "server/seo/pricePages.ts"() {
     init_logger();
@@ -73840,8 +74059,8 @@ var init_pricePages = __esm({
     PRICE_FRESH_MS = 7 * 24 * 60 * 60 * 1e3;
     MIN_VENDORS = 2;
     MAX_PAGES = 4e3;
-    CACHE_TTL_MS6 = 6 * 60 * 60 * 1e3;
-    cache15 = { at: 0, entries: [], building: false };
+    CACHE_TTL_MS7 = 6 * 60 * 60 * 1e3;
+    cache16 = { at: 0, entries: [], building: false };
   }
 });
 
@@ -77384,11 +77603,11 @@ function isStateAnswerPath(path22) {
   return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path22 || "").replace(/\/+$/, ""));
 }
 function rememberSnapshot(key, entry) {
-  cache16.set(key, entry);
-  while (cache16.size > SNAPSHOT_CACHE_MAX) {
-    const oldest = cache16.keys().next().value;
+  cache17.set(key, entry);
+  while (cache17.size > SNAPSHOT_CACHE_MAX) {
+    const oldest = cache17.keys().next().value;
     if (oldest === void 0) break;
-    cache16.delete(oldest);
+    cache17.delete(oldest);
   }
 }
 function within(p, ms) {
@@ -77413,7 +77632,7 @@ async function buildSnapshotForPath(path22) {
   const page = stateAnswer ? null : resolveSeoPage(path22);
   if (!page && !stateAnswer) return null;
   const key = (path22 || "/").replace(/\/+$/, "") || "/";
-  const hit = cache16.get(key);
+  const hit = cache17.get(key);
   if (hit && Date.now() - hit.at < (hit.ttl ?? SNAPSHOT_TTL_MS)) return hit.snap;
   let snap = null;
   const stateMatch = /^\/best\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(key);
@@ -77498,15 +77717,15 @@ async function buildSnapshotForPath(path22) {
   return snap;
 }
 function clearSnapshotCache() {
-  cache16.clear();
+  cache17.clear();
 }
-var SNAPSHOT_TTL_MS, MAX_ROWS, cache16, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
+var SNAPSHOT_TTL_MS, MAX_ROWS, cache17, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
 var init_liveSnapshot = __esm({
   "server/seo/liveSnapshot.ts"() {
     init_data();
     SNAPSHOT_TTL_MS = 10 * 6e4;
     MAX_ROWS = 6;
-    cache16 = /* @__PURE__ */ new Map();
+    cache17 = /* @__PURE__ */ new Map();
     SNAPSHOT_CACHE_MAX = Number(process.env.T1S_SNAPSHOT_CACHE_MAX || 400);
     esc8 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
@@ -77906,11 +78125,11 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   if (!citySlug2 || !filmSlug) return null;
   if (!/^[a-z][a-z-]{2,}$/.test(citySlug2)) return null;
   const key = `${citySlug2}|${filmSlug}`;
-  const hit = cache17.get(key);
+  const hit = cache18.get(key);
   if (hit && Date.now() - hit.at < TTL_MS4) return hit.html;
   const data = await fetchFilm(citySlug2, filmSlug);
   const out = data ? html(data) : null;
-  cache17.set(key, { at: Date.now(), data, html: out });
+  cache18.set(key, { at: Date.now(), data, html: out });
   if (data && out && data.cheapest) {
     rememberFilm({
       path: `/movies/${data.citySlug}/${data.filmSlug}`,
@@ -77924,7 +78143,7 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   }
   return out;
 }
-var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache17, esc10, rupees5;
+var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache18, esc10, rupees5;
 var init_filmPages = __esm({
   "server/seo/filmPages.ts"() {
     init_searchOrchestrator();
@@ -77934,7 +78153,7 @@ var init_filmPages = __esm({
     TTL_MS4 = 10 * 6e4;
     FILM_CITY_SLUGS = Object.keys(MOVIE_CITY_CONTENT);
     titleCase3 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-    cache17 = /* @__PURE__ */ new Map();
+    cache18 = /* @__PURE__ */ new Map();
     esc10 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     rupees5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
   }
