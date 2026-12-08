@@ -48,10 +48,13 @@ export function etraveliResultsUrl(brand: EtraveliBrandConfig, rt: { fromCode: s
 
 import { bookingFlightsSrpUrl } from '../workers/parsers/bookingFlights';
 
-const PRESENCE_SELLERS: Array<{ seller: string; sourceId: string; srp: (rt: { from: string; to: string; fromCode: string; toCode: string; }, dIso: string) => string; note: string; showOnEmpty?: boolean }> = [
+const PRESENCE_SELLERS: Array<{ seller: string; sourceId: string; srp: (rt: { from: string; to: string; fromCode: string; toCode: string; }, dIso: string) => string; note: string; showOnEmpty?: boolean; always?: boolean }> = [
   {
     seller: 'Yatra',
     sourceId: 'w_flights_yatra',
+    // OWNER 8 Dec: 'goibibo, makemytrip, sb kaha gaya wo compulsory hai' - Yatra's own source is gated, so this
+    // card is the only way Yatra stays visible. It is a labelled 'check on Yatra' row, never a priced flight.
+    always: true,
     srp: (rt, dIso) => yatraSrpUrl(rt.fromCode, rt.toCode, dIso),
     note: "Yatra's live fare feed is not reachable from our servers right now; this opens Yatra's own results for the route with the date prefilled.",
   },
@@ -236,7 +239,7 @@ export async function buildFlightSellerPresence(
   // brand-visibility rule (22 Oct) was written for.
   const succeeded = new Set((succeededSourceIds || []).map((x) => String(x)));
   for (const cfg of PRESENCE_SELLERS) {
-    if (!presenceAllowed) break; // real timed fares are on screen: no timeless cards
+    if (!presenceAllowed && !cfg.always) break; // real timed fares are on screen: no timeless cards (except mandated)
     if (presentSellers.has(cfg.seller.toLowerCase())) continue;
     if (carrierPresent(cfg.seller)) continue; // airline already answering with priced fares
     if (succeeded.has(cfg.sourceId)) continue; // honest empty from the seller's own API

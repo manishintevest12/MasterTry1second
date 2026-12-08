@@ -41089,7 +41089,7 @@ async function buildFlightSellerPresence(parsed, combined, succeededSourceIds) {
   const out = [];
   const succeeded = new Set((succeededSourceIds || []).map((x) => String(x)));
   for (const cfg of PRESENCE_SELLERS) {
-    if (!presenceAllowed) break;
+    if (!presenceAllowed && !cfg.always) break;
     if (presentSellers.has(cfg.seller.toLowerCase())) continue;
     if (carrierPresent(cfg.seller)) continue;
     if (succeeded.has(cfg.sourceId)) continue;
@@ -41117,6 +41117,9 @@ var init_sellerPresence = __esm({
       {
         seller: "Yatra",
         sourceId: "w_flights_yatra",
+        // OWNER 8 Dec: 'goibibo, makemytrip, sb kaha gaya wo compulsory hai' - Yatra's own source is gated, so this
+        // card is the only way Yatra stays visible. It is a labelled 'check on Yatra' row, never a priced flight.
+        always: true,
         srp: (rt, dIso) => yatraSrpUrl3(rt.fromCode, rt.toCode, dIso),
         note: "Yatra's live fare feed is not reachable from our servers right now; this opens Yatra's own results for the route with the date prefilled."
       },
