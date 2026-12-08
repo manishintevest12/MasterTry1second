@@ -43636,14 +43636,33 @@ function questionKeyOf(input) {
   ].join("|").toLowerCase();
 }
 async function awaitSettledAnswer(input, budgetMs = Number(process.env.T1S_FULL_SWEEP_MS || 18e3)) {
+  const startedAt = Date.now();
   const firstPass = runSearch(input).catch(() => null);
-  const FIRST_PAINT_MS = Math.min(2500, Math.max(800, budgetMs));
+  const FIRST_PAINT_MS = Number(process.env.T1S_FIRST_PAINT_MS) || 800;
   const early = await Promise.race([
     firstPass,
     new Promise((resolve) => setTimeout(() => resolve(null), FIRST_PAINT_MS))
   ]);
   if (early && early.results?.length && !early.state?.pendingRefresh) return early;
   if (!early) {
+    try {
+      const remembered = recallGood(input);
+      if (remembered && Array.isArray(remembered.rows) && remembered.rows.length >= 4) {
+        return {
+          query: input,
+          results: remembered.rows,
+          latencyMs: Date.now() - startedAt,
+          state: {
+            servedFrom: "last_verified",
+            sourcesAttempted: [],
+            sourcesSucceeded: [],
+            sourcesFailed: [],
+            pendingRefresh: true
+          }
+        };
+      }
+    } catch {
+    }
     const partial = await runSearch(input).catch(() => null);
     if (partial) return partial;
   }
@@ -44923,6 +44942,7 @@ var init_searchOrchestrator = __esm({
     init_sellerPresence();
     init_verticalEngine();
     init_catalogueService();
+    init_lastKnownGood();
     init_flightSchedule();
     init_accountTypeGate();
     init_travelDateGate();

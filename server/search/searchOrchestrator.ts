@@ -38,6 +38,7 @@ import { backfillRowImages, collapseSellerVariants, gateFeedProductRows } from '
 import { buildFlightSellerPresence, PRESENCE_SHOW_ON_EMPTY_IDS } from './sellerPresence';
 import { getVerticalEngine } from '../verticals/verticalEngine';
 import { findCatalogueOffers, persistOffer, recordPriceSnapshot, type CatalogueRow } from '../catalogue/catalogueService';
+import { recallGood } from './lastKnownGood';
 import { enrichFlightSchedules } from '../common/flightSchedule';
 import { enforceAccountKind, requestedAccountKind } from './accountTypeGate';
 import { enforceRequestedTravelDate, normalizeTravelDate, offerTravelDate, enforceRequestedCity, dropUnpricedRows, reconcileVerifiedSources } from './travelDateGate';
@@ -297,18 +298,39 @@ export async function awaitSettledAnswer(
   // usually in hand within a couple of seconds, so the answer is now taken as soon as it carries rows; the sweep
   // keeps running for the same request and the client's next poll reads the settled, complete seller set. Nothing
   // is dropped — this only decides WHEN the first byte leaves, not what the finished answer contains.
+  const startedAt = Date.now();
   const firstPass = runSearch(input).catch(() => null);
-  const FIRST_PAINT_MS = Math.min(2_500, Math.max(800, budgetMs));
+  // OWNER 8 Dec ("first paint pr hi sb answer ... super fast"): the fast window was up to 2.5 s, and when it expired
+  // this function called runSearch() a SECOND time and then waited on the live pipeline for the whole sweep budget -
+  // measured 12.3 s on the first call after a deploy and 3.4 s warm, for an answer the catalogue could already give.
+  // The window is now 800 ms (T1S_FIRST_PAINT_MS) and an expired window answers from last-known-good - a COMPLETE
+  // finished sweep for the same question, every seller that answered it - flagged pendingRefresh so the client's next
+  // poll still replaces it with fresh prices. The live pipeline keeps running in the background either way.
+  const FIRST_PAINT_MS = Number(process.env.T1S_FIRST_PAINT_MS) || 800;
   const early = (await Promise.race([
     firstPass,
     new Promise<null>((resolve) => setTimeout(() => resolve(null), FIRST_PAINT_MS)),
   ])) as SearchResponse | null;
   if (early && (early as any).results?.length && !(early as any).state?.pendingRefresh) return early;
   if (!early) {
-    // The sweep is still running: a re-entrant call joins the SAME in-flight pipeline and answers in ~600ms with
-    // either its newest partial snapshot (real priced rows) or the honest still-scanning marker. Either is a far
-    // better first byte than blocking the socket for the whole 28-45s sweep; the client polls on pendingRefresh and
-    // receives the settled, complete seller set on the next turn.
+    try {
+      const remembered = recallGood(input);
+      if (remembered && Array.isArray(remembered.rows) && remembered.rows.length >= 4) {
+        return {
+          query: input,
+          results: remembered.rows,
+          latencyMs: Date.now() - startedAt,
+          state: {
+            servedFrom: 'last_verified',
+            sourcesAttempted: [],
+            sourcesSucceeded: [],
+            sourcesFailed: [],
+            pendingRefresh: true,
+          },
+        } as unknown as SearchResponse;
+      }
+    } catch { /* fall through to the honest partial */ }
+    // No complete answer remembered yet (a genuinely cold question): answer with whatever the pipeline holds now.
     const partial = (await runSearch(input).catch(() => null)) as SearchResponse | null;
     if (partial) return partial;
   }
