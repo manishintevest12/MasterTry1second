@@ -97,6 +97,63 @@ class _Try1SecondAppState extends State<Try1SecondApp> with WidgetsBindingObserv
     // link lands on top of a fully painted shell (not the splash).
     unawaited(DeepLinks.init());
     if (mounted) setState(() => _ready = true);
+    unawaited(_showEgressNoticeOnce());
+  }
+
+  /// OWNER 8 Dec 2026: the phone pool was empty because nobody was ever told it existed. The switch now defaults
+  /// ON, and this sheet says so plainly, once, on the first open after installing — what the phone does, what it
+  /// never does, and where the off switch is. Dismissing it counts as seen; the switch stays in Profile.
+  Future<void> _showEgressNoticeOnce() async {
+    try {
+      if (await DeviceEgress.noticeSeen()) return;
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      final ctx = AppState.instance.navigator.currentContext;
+      if (ctx == null || !mounted) return;
+      await showModalBottomSheet<void>(
+        context: ctx,
+        isScrollControlled: true,
+        backgroundColor: const Color(0xFFFFFFFF),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+        builder: (c) => Padding(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Help keep prices live',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F172A))),
+              const SizedBox(height: 10),
+              const Text(
+                'When the app is open on Wi-Fi, your phone sometimes fetches a seller page for us — '
+                'that is how we show Goibibo, MakeMyTrip, Booking.com and Hotels.com prices that are only '
+                'served to real phones. It never runs in the background, never uses your mobile data, stops '
+                'below 20% battery, and never touches your own browsing or accounts. No personal data leaves '
+                'your phone — only the page the seller sent back.',
+                style: TextStyle(fontSize: 13, height: 1.45, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFC10007),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () => Navigator.of(c).pop(),
+                  child: const Text('Got it', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('Turn it off any time in Profile → Help keep prices live.',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8))),
+            ],
+          ),
+        ),
+      );
+      await DeviceEgress.markNoticeSeen();
+    } catch (_) {
+      // a notice that cannot be shown must never block the app
+    }
   }
 
   @override

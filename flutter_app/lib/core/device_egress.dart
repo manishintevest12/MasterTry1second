@@ -51,10 +51,20 @@ class DeviceEgress {
   static int _served = 0;
   static int _failed = 0;
 
-  /// Whether the user has agreed to help. Default OFF: nothing leaves a phone until the person says yes.
+  /// Whether this phone helps.
+  ///
+  /// OWNER 8 Dec 2026: "wahi device rung ka kaam hai. tho kro ye kaam ye jaroori hai" — the pool was empty
+  /// (production /api/egress/stats: devices 0, eligible 0, renderCapable 0) because the switch defaulted to OFF
+  /// and nothing ever asked the person to turn it on, so Booking.com / Hotels.com / MMT / Goibibo could never be
+  /// fetched from a residential IP. It now defaults to ON and is disclosed the first time the app opens
+  /// (DeviceEgress.noticeSeen + the notice sheet), with the switch in Profile to turn it off at any time.
+  ///
+  /// The rails are unchanged and are what make this defensible: only while the app is open and in the foreground,
+  /// only on Wi-Fi, only above the battery floor, at most 60 fetches (12 renders) an hour, only allowlisted seller
+  /// hosts, and never the person's own traffic. No user data leaves the phone.
   static Future<bool> optIn() async {
     final p = await SharedPreferences.getInstance();
-    return p.getBool(_kOptIn) ?? false;
+    return p.getBool(_kOptIn) ?? true;
   }
 
   static Future<void> setOptIn(bool value) async {
@@ -71,6 +81,13 @@ class DeviceEgress {
   static Future<bool> noticeSeen() async {
     final p = await SharedPreferences.getInstance();
     return p.getBool(_kNoticeSeen) ?? false;
+  }
+
+  /// The first-open sheet has been read. Kept separate from setOptIn so reading the notice never silently
+  /// changes the person's choice.
+  static Future<void> markNoticeSeen() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kNoticeSeen, true);
   }
 
   /// Called from the app lifecycle: only a foreground app may help.
