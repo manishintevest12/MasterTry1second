@@ -6669,6 +6669,9 @@ __export(rescueFetch_exports, {
   CF_EMAIL_ENV: () => CF_EMAIL_ENV,
   CF_GLOBAL_KEY_ENV: () => CF_GLOBAL_KEY_ENV,
   CF_TOKEN_ENV: () => CF_TOKEN_ENV,
+  __clearDeviceCache: () => __clearDeviceCache,
+  __deviceCacheStats: () => __deviceCacheStats,
+  __throughDeviceCacheForTest: () => __throughDeviceCacheForTest,
   cfRenderState: () => cfRenderState,
   describeRescue: () => describeRescue,
   learnedRescueOrder: () => learnedRescueOrder,
@@ -6804,19 +6807,57 @@ async function viaOwn(url, timeoutMs) {
   }
   return { status: Number(res.status || 0), body: raw };
 }
+function pageKey(kind, url) {
+  return `${kind}|${url}`;
+}
+async function throughDeviceCache(kind, url, load10) {
+  const key = pageKey(kind, url);
+  const hit = pageCache.get(key);
+  if (hit) {
+    if (Date.now() - hit.at < PAGE_TTL_MS) return { status: hit.status, body: hit.body };
+    pageCache.delete(key);
+  }
+  const running3 = inflightPages.get(key);
+  if (running3) return running3;
+  const task = load10().then((res) => {
+    if (res && res.body && res.body.length <= PAGE_MAX_BYTES) {
+      if (pageCache.size >= PAGE_MAX_ENTRIES) pageCache.clear();
+      pageCache.set(key, { at: Date.now(), status: res.status, body: res.body });
+    }
+    return res;
+  }).finally(() => {
+    inflightPages.delete(key);
+  });
+  inflightPages.set(key, task);
+  return task;
+}
+function __deviceCacheStats() {
+  return { entries: pageCache.size, inflight: inflightPages.size, ttlMs: PAGE_TTL_MS };
+}
+function __clearDeviceCache() {
+  pageCache.clear();
+  inflightPages.clear();
+}
+function __throughDeviceCacheForTest(kind, url, load10) {
+  return throughDeviceCache(kind, url, load10);
+}
 async function viaDeviceRender(url, timeoutMs) {
   const { deviceRenderFetch: deviceRenderFetch2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
   if (!deviceRenderAvailable(hostOf(url))) throw new Error("no WebView-capable phone online for this host");
-  const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8e3), 12e3) });
-  if (!res) throw new Error("device render did not answer in time");
-  return { status: res.status, body: res.body };
+  return throughDeviceCache("render", url, async () => {
+    const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8e3), 12e3) });
+    if (!res) throw new Error("device render did not answer in time");
+    return { status: res.status, body: res.body };
+  });
 }
 async function viaDevice(url, timeoutMs) {
   const { deviceEgressFetch: deviceEgressFetch2, deviceEgressAvailable: deviceEgressAvailable2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
   if (!deviceEgressAvailable2(hostOf(url))) throw new Error("no opted-in device online for this host");
-  const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 8e3) });
-  if (!res) throw new Error("device pool did not answer in time");
-  return { status: res.status, body: res.body };
+  return throughDeviceCache("fetch", url, async () => {
+    const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 8e3) });
+    if (!res) throw new Error("device pool did not answer in time");
+    return { status: res.status, body: res.body };
+  });
 }
 function ownRenderAvailable() {
   return ownRenderConfigured();
@@ -6974,7 +7015,7 @@ function describeRescue(r) {
 function learnedRescueOrder(host) {
   return rescueOrderFor(host.toLowerCase().replace(/^www\./, ""));
 }
-var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, cfDenyStreak, cfLastRefusal, CF_DENY_BASE_MS, CF_DENY_MAX_MS, schemaReady, CANONICAL_LADDER;
+var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, cfDenyStreak, cfLastRefusal, CF_DENY_BASE_MS, CF_DENY_MAX_MS, pageCache, inflightPages, PAGE_TTL_MS, PAGE_MAX_ENTRIES, PAGE_MAX_BYTES, schemaReady, CANONICAL_LADDER;
 var init_rescueFetch = __esm({
   "server/sources/rescueFetch.ts"() {
     init_curlCffiFetch();
@@ -6993,6 +7034,11 @@ var init_rescueFetch = __esm({
     cfLastRefusal = null;
     CF_DENY_BASE_MS = 10 * 6e4;
     CF_DENY_MAX_MS = 3 * 36e5;
+    pageCache = /* @__PURE__ */ new Map();
+    inflightPages = /* @__PURE__ */ new Map();
+    PAGE_TTL_MS = Math.max(3e4, Number(process.env.T1S_DEVICE_CACHE_MS || 10 * 6e4));
+    PAGE_MAX_ENTRIES = Math.max(20, Number(process.env.T1S_DEVICE_CACHE_ENTRIES || 300));
+    PAGE_MAX_BYTES = 15e5;
     schemaReady = false;
     CANONICAL_LADDER = CANONICAL;
   }
