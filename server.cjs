@@ -64428,8 +64428,10 @@ var init_routes = __esm({
           const a = r?.attributes || {};
           return Boolean(a.flight_number) && Boolean(a.departure || r?.departureTime);
         };
+        const routeLevelSeller = /^(makemytrip|goibibo|yatra)$/i;
+        const routeLineTitle = /\bfrom\s*(?:\u20b9|rs\.?\s*)\s*\d/i;
         if (rows.some(sched)) {
-          const kept = rows.filter((r) => sched(r) || !((Number(r?.prices?.effectivePrice ?? r?.primaryPrice ?? 0) || 0) > 0));
+          const kept = rows.filter((r) => sched(r) || !(routeLevelSeller.test(String(r?.seller || r?.vendor || "")) || routeLineTitle.test(String(r?.title || ""))));
           if (kept.length !== rows.length) {
             log.info("Search", "dropped route-level flight cards (owner 8 Dec)", {
               dropped: rows.length - kept.length,
@@ -65022,7 +65024,10 @@ var init_routes = __esm({
       const rawKept = kept.map((x) => x.o);
       const flightsAnswer = String(req.body?.vertical || input.vertical || "") === "flights";
       const hasSchedule = (r) => Boolean((r?.attributes || {}).flight_number) && Boolean((r?.attributes || {}).departure);
-      const keptResults = flightsAnswer && rawKept.some(hasSchedule) ? rawKept.filter((r) => hasSchedule(r) || !((Number(r?.prices?.effectivePrice ?? 0) || 0) > 0)) : rawKept;
+      const routeLevelSeller = /^(makemytrip|goibibo|yatra)$/i;
+      const routeLineTitle = /\bfrom\s*(?:\u20b9|rs\.?\s*)\s*\d/i;
+      const routeLevelRow = (r) => !hasSchedule(r) && (routeLevelSeller.test(String(r?.seller || r?.vendor || "")) || routeLineTitle.test(String(r?.title || "")));
+      const keptResults = flightsAnswer && rawKept.some(hasSchedule) ? rawKept.filter((r) => !routeLevelRow(r)) : rawKept;
       if (keptResults.length !== rawKept.length) {
         log.info("Search", "dropped route-level flight cards at the live edge (owner 8 Dec)", {
           dropped: rawKept.length - keptResults.length,
@@ -65039,7 +65044,14 @@ var init_routes = __esm({
         })()
       };
       const travelSig = `${reqTravelDates.date || ""}|${reqTravelDates.return || ""}|${reqTravelDates.city || ""}|${reqTravelDates.route || ""}`;
-      const mappedItems = keptResults.map((o) => {
+      const seenCards = /* @__PURE__ */ new Set();
+      const mappedItems = keptResults.filter((o) => {
+        const price2 = Number(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? 0) || 0;
+        const key = `${String(o?.attributes?.flight_number || o?.title || "")}|${String(o?.attributes?.departure || "")}|${String(o?.seller || o?.vendor || "")}|${price2}`;
+        if (seenCards.has(key)) return false;
+        seenCards.add(key);
+        return true;
+      }).map((o) => {
         const item = memoComparisonItem(o, travelSig, () => offerToComparisonItem(o, reqTravelDates));
         return req.body.vertical === "movie" ? { ...item, vertical: "movie", category: "movie" } : req.body.vertical === "account" ? { ...item, vertical: "account", category: "account" } : item;
       });

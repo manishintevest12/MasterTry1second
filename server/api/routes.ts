@@ -1750,8 +1750,15 @@ apiRouter.post('/search', async (req, res) => {
       const a = r?.attributes || {};
       return Boolean(a.flight_number) && Boolean(a.departure || r?.departureTime);
     };
+    // Narrow: only the three route-level sellers (or a 'from Rs X' route title). A broad 'no schedule' rule also
+    // removed sellers that do have real rows - measured: Ixigo and Air India disappeared from the answer with it.
+    const routeLevelSeller = /^(makemytrip|goibibo|yatra)$/i;
+    const routeLineTitle = /\bfrom\s*(?:\u20b9|rs\.?\s*)\s*\d/i;
     if (rows.some(sched)) {
-      const kept = rows.filter((r) => sched(r) || !((Number(r?.prices?.effectivePrice ?? r?.primaryPrice ?? 0) || 0) > 0));
+      const kept = rows.filter((r) => sched(r) || !(
+        routeLevelSeller.test(String(r?.seller || r?.vendor || ''))
+        || routeLineTitle.test(String(r?.title || ''))
+      ));
       if (kept.length !== rows.length) {
         log.info('Search', 'dropped route-level flight cards (owner 8 Dec)', {
           dropped: rows.length - kept.length, kept: kept.length,
@@ -2970,8 +2977,17 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // real scheduled flight; a cold route keeps them (owner 23 Nov: Goibibo visible on every date).
   const flightsAnswer = String((req.body?.vertical || input.vertical) || '') === 'flights';
   const hasSchedule = (r: any) => Boolean((r?.attributes || {}).flight_number) && Boolean((r?.attributes || {}).departure);
-  const keptResults = (flightsAnswer && rawKept.some(hasSchedule))
-    ? rawKept.filter((r) => hasSchedule(r) || !((Number(r?.prices?.effectivePrice ?? 0) || 0) > 0))
+  // Narrow on purpose: the complaint was MakeMyTrip / Goibibo / Yatra cards, and a broad 'no schedule' rule also
+  // removed sellers that DO have real rows (measured: Ixigo and Air India vanished with it). A row is dropped only
+  // when it has no schedule AND it is one of those route-level sellers, or its title is a 'from Rs X' route line.
+  const routeLevelSeller = /^(makemytrip|goibibo|yatra)$/i;
+  const routeLineTitle = /\bfrom\s*(?:\u20b9|rs\.?\s*)\s*\d/i;
+  const routeLevelRow = (r: any) => !hasSchedule(r) && (
+    routeLevelSeller.test(String(r?.seller || r?.vendor || ''))
+    || routeLineTitle.test(String(r?.title || ''))
+  );
+  const keptResults = flightsAnswer && rawKept.some(hasSchedule)
+    ? rawKept.filter((r) => !routeLevelRow(r))
     : rawKept;
   if (keptResults.length !== rawKept.length) {
     log.info('Search', 'dropped route-level flight cards at the live edge (owner 8 Dec)', {
@@ -2990,7 +3006,14 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   };
   // Same rows, same mapping: build each item once per (offer, travel context) instead of on every poll.
   const travelSig = `${reqTravelDates.date || ''}|${reqTravelDates.return || ''}|${reqTravelDates.city || ''}|${reqTravelDates.route || ''}`;
-  const mappedItems = keptResults.map((o: any) => {
+  const seenCards = new Set<string>();
+  const mappedItems = keptResults.filter((o: any) => {
+    const price = Number(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? 0) || 0;
+    const key = `${String(o?.attributes?.flight_number || o?.title || '')}|${String(o?.attributes?.departure || '')}|${String(o?.seller || o?.vendor || '')}|${price}`;
+    if (seenCards.has(key)) return false;
+    seenCards.add(key);
+    return true;
+  }).map((o: any) => {
     const item = memoComparisonItem(o, travelSig, () => offerToComparisonItem(o, reqTravelDates));
     return req.body.vertical === 'movie' ? { ...item, vertical: 'movie', category: 'movie' }
       : req.body.vertical === 'account' ? { ...item, vertical: 'account', category: 'account' }
