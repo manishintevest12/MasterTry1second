@@ -43671,6 +43671,14 @@ async function awaitSettledAnswer(input, budgetMs = Number(process.env.T1S_FULL_
   const first = early ?? await firstPass;
   const pending = !first || Boolean(first.state?.pendingRefresh);
   if (!pending) return first;
+  if (!(first?.results || []).length) {
+    const contentWait = Number(process.env.T1S_CONTENT_WAIT_MS) || 4e3;
+    const withRows = await Promise.race([
+      firstPass,
+      new Promise((resolve) => setTimeout(() => resolve(null), contentWait))
+    ]).catch(() => null);
+    if (withRows && (withRows.results || []).length) return withRows;
+  }
   const live = pipelineByQuestion.get(questionKeyOf(input));
   if (!live) return first;
   const settled = await Promise.race([

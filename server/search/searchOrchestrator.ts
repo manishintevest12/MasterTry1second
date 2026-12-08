@@ -337,6 +337,19 @@ export async function awaitSettledAnswer(
   const first = early ?? (await firstPass);
   const pending = !first || Boolean((first as any).state?.pendingRefresh);
   if (!pending) return first;
+  // OWNER 8 Dec ("4 sec bhi bahut acha time hai results ke liye"): an answer with NO rows is not an answer. The
+  // pipeline registry is keyed per question and a cold flight question often has no entry yet, so this used to
+  // return the 286-byte still-scanning marker at ~0.27 s and the customer saw an empty screen. Now an empty first
+  // pass waits for real rows, bounded by T1S_CONTENT_WAIT_MS (default 4 s) - inside the ceiling the owner accepted.
+  // Answers that DO carry rows still leave immediately, exactly as before.
+  if (!((first as any)?.results || []).length) {
+    const contentWait = Number(process.env.T1S_CONTENT_WAIT_MS) || 4_000;
+    const withRows = (await Promise.race([
+      firstPass,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), contentWait)),
+    ]).catch(() => null)) as SearchResponse | null;
+    if (withRows && ((withRows as any).results || []).length) return withRows;
+  }
   const live = pipelineByQuestion.get(questionKeyOf(input));
   if (!live) return first;
   const settled = await Promise.race([
