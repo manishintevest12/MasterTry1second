@@ -8,6 +8,7 @@
 import type { ParsedQuery, SourceConfig, VerticalId } from '../types';
 import { settings } from '../common/settings';
 import { canAttempt, getHealth, mandatedProbeDue } from './health';
+import { deviceEgressAvailable } from '../egress/devicePool';
 import { allVerticalWorkers } from '../workers/verticals';
 import { log } from '../common/logger';
 
@@ -201,6 +202,22 @@ export function isMandatedSource(id: string): boolean { return MANDATED_SOURCE_I
 // in the user's search and Goibibo appears for the date the user actually asked for, not only the warmed default.
 const SLOW_SOURCE_IDS = new Set(['w_hotels_goibibo', 'w_hotels_booking', 'w_hotels_mmt']);
 
+/**
+ * OWNER 8 Dec ("ab apne paas real 500 users hai... goibibo, makemytrip, booking.com, hotels.com, yatra ye sb ab aane
+ * chaiye"): these partners were pushed off the search's critical path on 23 Nov because a browserless fetch of their
+ * edges takes 10-30 s - so Goibibo, Booking.com and MakeMyTrip hotels could only ever arrive through the 15-minute
+ * catalogue warmer, and a live answer showed OYO/EaseMyTrip/Ixigo/Yatra only.
+ *
+ * That measurement predates the device pool. A phone fetches the same page in a second or two, on a residential IP,
+ * which is the whole reason the pool exists. So a slow source is excluded from a user's search ONLY while no phone
+ * can serve it; once the pool is warm they are selected like any other source and go through the ladder
+ * (direct -> relay -> device fetch -> deviceRender -> browser -> paid). With no phone online, behaviour is exactly
+ * as before: the warmer keeps them in the catalogue and nothing times out inside a search.
+ */
+function devicePoolCanFetch(): boolean {
+  try { return deviceEgressAvailable(''); } catch { return false; }
+}
+
 export function isSlowSource(id: string): boolean { return SLOW_SOURCE_IDS.has(id); }
 
 export function selectSources(query: ParsedQuery, opts: { allowStale?: boolean; includeSlow?: boolean } = {}): SourceConfig[] {
@@ -211,8 +228,9 @@ export function selectSources(query: ParsedQuery, opts: { allowStale?: boolean; 
     // It is still rate-limited (maxRequestsPerMinute), so this cannot stampede the partner.
     const mandated = isMandatedSource(s.id);
     if (!s.enabled && !mandated) return false;
-    // A slow source is served from the catalogue warmer, never from the user's search.
-    if (!opts.includeSlow && SLOW_SOURCE_IDS.has(s.id)) return false;
+    // A slow source is served from the catalogue warmer - unless a phone can fetch it, in which case it is fast
+    // enough to run inside the search itself (see devicePoolCanFetch above).
+    if (!opts.includeSlow && SLOW_SOURCE_IDS.has(s.id) && !devicePoolCanFetch()) return false;
     if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical)) return false;
     if (!mandated && !canAttempt(s.id)) return false;
     // A mandated partner whose circuit is open is probed on its own clock instead of every search.
