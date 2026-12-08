@@ -1445,8 +1445,12 @@ apiRouter.post('/search', async (req, res) => {
   // Only when neither exists does the request wait (awaitSettledAnswer below). The sweep that runLiveSearch()
   // started just above keeps running in every case, and pendingRefresh tells the client to poll for fresh prices.
   // Measured before this: 3.4s warm, because a pendingRefresh floor answer was discarded in favour of the settle
-  // wait. T1S_FAST_FLOOR=0 restores that wait without a deploy.
-  if (process.env.T1S_FAST_FLOOR !== '0') {
+  // wait.
+  // OFF by default (owner 8 Dec, measured): the floor answers in ~0.28 s but carries only 3-7 sellers for
+  // 'hotels in delhi' (35 rows) while the settled sweep carries 14, and this branch returns before runSearch()
+  // can replay the settled answer, so the client polls forever at pendingRefresh true. Content first
+  // ('4 sec bhi bahut acha time hai'), so the path is opt-in via T1S_FAST_FLOOR=1.
+  if (process.env.T1S_FAST_FLOOR === '1') {
     const sendFast = async (answer: any, from: string, pending = true): Promise<boolean> => {
       let fast: any = reconcileResponseSources(answer);
       const fastGate = gateRowsForDate((fast.results || []) as any[], String(input.vertical), input.travelDates);

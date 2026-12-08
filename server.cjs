@@ -64184,7 +64184,7 @@ var init_routes = __esm({
       });
       const searched = runLiveSearch(input, { signal: searchAbort.signal });
       searched.catch(() => void 0);
-      if (process.env.T1S_FAST_FLOOR !== "0") {
+      if (process.env.T1S_FAST_FLOOR === "1") {
         const sendFast = async (answer, from, pending = true) => {
           let fast = reconcileResponseSources(answer);
           const fastGate = gateRowsForDate(fast.results || [], String(input.vertical), input.travelDates);
