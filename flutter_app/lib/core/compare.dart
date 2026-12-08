@@ -224,7 +224,14 @@ class OfferRow {
   final String site;
   final double price;
   final bool priceAvailable;
-  const OfferRow(this.item, this.site, this.price, this.priceAvailable);
+
+  /// OWNER 8 Dec 2026: the row's own badge, taken from the seller quote it came from ('FROM' means a
+  /// fare-calendar "from" price, not this flight's fare). compare_cards.dart reads it to refuse the BEST
+  /// badge on such a row — that reference had no field behind it, so the release build failed at compile
+  /// time. Badge lives on SellerQuote, not CompareItem, which is why it is carried here.
+  final String? badge;
+
+  const OfferRow(this.item, this.site, this.price, this.priceAvailable, {this.badge});
 }
 
 class OfferGroup {
@@ -382,9 +389,15 @@ String cabVariantOf(CompareItem it) {
 
 List<OfferRow> _rowsFor(CompareItem it) {
   if (it.isMovie && it.sellerQuotes.length > 1) {
-    return [for (final q in it.sellerQuotes) OfferRow(it.withQuote(q), q.sellerName, q.price, q.price > 0)];
+    return [
+      for (final q in it.sellerQuotes)
+        OfferRow(it.withQuote(q), q.sellerName, q.price, q.price > 0, badge: q.badge)
+    ];
   }
-  return [OfferRow(it, it.site, it.primaryPrice, it.priced)];
+  return [
+    OfferRow(it, it.site, it.primaryPrice, it.priced,
+        badge: it.sellerQuotes.isEmpty ? null : it.sellerQuotes.first.badge)
+  ];
 }
 
 List<OfferGroup> groupOffers(List<CompareItem> items) {
