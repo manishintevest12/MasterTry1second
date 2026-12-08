@@ -37365,6 +37365,7 @@ __export(deeplink_exports, {
   recordPointerClick: () => recordPointerClick,
   repairAirlineDeepLink: () => repairAirlineDeepLink,
   resolveMaskingPointer: () => resolveMaskingPointer,
+  resolveMaskingPointerGrace: () => resolveMaskingPointerGrace,
   safeDomain: () => safeDomain
 });
 function secret() {
@@ -37419,6 +37420,28 @@ function resolveMaskingPointer(token) {
       trusted: j.t === 1,
       vertical: j.v ? String(j.v) : void 0,
       // `n: 1` = a discovery exit (Nearby card): skip our own interstitial and go straight to the partner.
+      direct: j.n === 1
+    };
+  } catch {
+    return null;
+  }
+}
+function resolveMaskingPointerGrace(token, graceSec = Number(process.env.T1S_POINTER_GRACE_SEC || 90 * 24 * 60 * 60)) {
+  const m = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(String(token || ""));
+  if (!m) return null;
+  const [payload, sig] = [m[1], m[2]];
+  const expect = import_crypto23.default.createHmac("sha256", secret()).update(payload).digest("base64url").slice(0, 32);
+  if (sig.length !== expect.length || !import_crypto23.default.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return null;
+  try {
+    const j = JSON.parse(unb64url(payload));
+    if (!j?.d || typeof j.d !== "string") return null;
+    const expiredForMs = Date.now() - Number(j.e || 0);
+    if (!(expiredForMs > 0) || expiredForMs > graceSec * 1e3) return null;
+    return {
+      destination: String(j.d),
+      offerId: j.o ? String(j.o) : void 0,
+      trusted: j.t === 1,
+      vertical: j.v ? String(j.v) : void 0,
       direct: j.n === 1
     };
   } catch {
@@ -66024,7 +66047,8 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
 </script></body></html>`);
     });
     apiRouter.get("/out", async (req, res) => {
-      const resolved = resolveMaskingPointer(String(req.query.t || ""));
+      const token = String(req.query.t || "");
+      const resolved = resolveMaskingPointer(token) || resolveMaskingPointerGrace(token);
       if (!resolved) return res.status(410).send("This link has expired. Please search again for a fresh link.");
       const freshDestination = await refreshSeatDestination(repairAirlineDeepLink(resolved.destination)).catch(() => repairAirlineDeepLink(resolved.destination));
       const check = validateDestination(freshDestination, { allowEmbeddedRedirect: resolved.trusted === true });

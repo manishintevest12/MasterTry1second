@@ -111,6 +111,43 @@ export function resolveMaskingPointer(token: string): { destination: string; off
   } catch { return null; }
 }
 
+/**
+ * GRACE RESOLVE (owner 8 Dec: "smart kart is not working properly, after selecting order its not
+ * redirecting to partner site").
+ *
+ * Pointers live 24 h (`AFFILIATE_TTL_SEC`), but a grocery basket lives far longer: the app keeps it
+ * in SharedPreferences and the site in localStorage, labelled "prices as seen when you added them".
+ * A cart filled yesterday therefore held dead Order links, and every tap landed on
+ * "This link has expired. Please search again" instead of the partner - for the whole basket.
+ *
+ * This resolves a token whose SIGNATURE is still ours but whose expiry has passed, inside a bounded
+ * grace window. It is only ever used to re-mint a click: /api/out re-validates the destination with
+ * validateDestination before it redirects, so nothing unverified can ride in on an old token.
+ */
+export function resolveMaskingPointerGrace(
+  token: string,
+  graceSec = Number(process.env.T1S_POINTER_GRACE_SEC || 90 * 24 * 60 * 60),
+): { destination: string; offerId?: string; trusted?: boolean; vertical?: string; direct?: boolean } | null {
+  const m = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(String(token || ''));
+  if (!m) return null;
+  const [payload, sig] = [m[1], m[2]];
+  const expect = crypto.createHmac('sha256', secret()).update(payload).digest('base64url').slice(0, 32);
+  if (sig.length !== expect.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return null;
+  try {
+    const j = JSON.parse(unb64url(payload));
+    if (!j?.d || typeof j.d !== 'string') return null;
+    const expiredForMs = Date.now() - Number(j.e || 0);
+    if (!(expiredForMs > 0) || expiredForMs > graceSec * 1000) return null;
+    return {
+      destination: String(j.d),
+      offerId: j.o ? String(j.o) : undefined,
+      trusted: j.t === 1,
+      vertical: j.v ? String(j.v) : undefined,
+      direct: j.n === 1,
+    };
+  } catch { return null; }
+}
+
 /** Safe-domain helper shared by profile lookups. */
 export function safeDomain(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }

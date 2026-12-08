@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_state.dart';
 import '../../core/grocery_cart.dart';
 import '../../core/theme.dart';
+import '../screens/smart_cart_screen.dart';
 import 'kit.dart';
 
 /// GROCERY CART UI (owner 20 Nov): the Blinkit-style basket the cards feed.
@@ -31,7 +33,29 @@ class _GroceryCartSheetState extends State<_GroceryCartSheet> {
   Future<void> _open(String? url) async {
     if (url == null || url.isEmpty) return;
     final abs = url.startsWith('http') ? url : 'https://www.try1second.com$url';
-    await launchUrl(Uri.parse(abs), mode: LaunchMode.externalApplication);
+    try {
+      await launchUrl(Uri.parse(abs), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // A device without a browser intent must not swallow the tap silently.
+      try {
+        await launchUrl(Uri.parse(abs));
+      } catch (_) {}
+    }
+  }
+
+  /// OWNER 8 Dec ("its not acting like smart"): a basket grouped by partner is a cart, not a smart
+  /// cart. This hands the SAME basket to the comparison screen, which totals it at every store and
+  /// prints the one verdict sentence ("Cheapest full basket: Blinkit — ₹65 · ₹10 less than Zepto"),
+  /// so the shopper can see whether ordering store-by-store is actually the cheapest way.
+  void _compareBasket(BuildContext context) {
+    final app = AppState.instance;
+    app.smartCart.clear();
+    for (final l in cart.lines) {
+      app.addToSmartCart(l.title, qty: l.qty);
+    }
+    final nav = Navigator.of(context, rootNavigator: true);
+    nav.pop();
+    nav.push(MaterialPageRoute<void>(builder: (_) => const SmartCartScreen()));
   }
 
   @override
@@ -108,7 +132,25 @@ class _GroceryCartSheetState extends State<_GroceryCartSheet> {
               if (!cart.isEmpty) ...[
                 const Divider(height: 1),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _compareBasket(context),
+                      icon: const Icon(Icons.insights_outlined, size: 15),
+                      label: Text('Compare this basket across stores',
+                          style: tx(context, 11, w: FontWeight.w900)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: T1SColors.slate900,
+                        side: const BorderSide(color: T1SColors.slate200),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
                   child: Row(
                     children: [
                       Expanded(

@@ -52,7 +52,7 @@ import {
 import { resolveRedirect, validateDestination } from '../affiliate/affiliateNetwork';
 import { addSpendEntry, listSpendEntries, deleteSpendEntry, spendSummary } from '../spend/spendLens';
 import { isDeepOfferUrl } from '../affiliate/merchantLinks';
-import { createMaskingPointer, resolveMaskingPointer, buildSecureDeeplink, recordPointerClick, merchantSearchFallback, repairAirlineDeepLink } from '../affiliate/deeplink';
+import { createMaskingPointer, resolveMaskingPointer, resolveMaskingPointerGrace, buildSecureDeeplink, recordPointerClick, merchantSearchFallback, repairAirlineDeepLink } from '../affiliate/deeplink';
 import { isCabAppScheme } from '../affiliate/cabLinks';
 import { APP_CAMPAIGNS, appInstallExitEnabled, appInstallTrackingUrl, appCampaignFor } from '../affiliate/appCampaigns';
 import { createInterstitialPointer, isInAppWebView, adBlockHtml } from '../redirect/interstitial';
@@ -5274,7 +5274,12 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ''}
 });
 
 apiRouter.get('/out', async (req, res) => {
-  const resolved = resolveMaskingPointer(String(req.query.t || ''));
+  // Owner 8 Dec: a saved grocery basket outlives the 24 h pointer TTL, so every Order tap from a
+  // cart older than a day opened "This link has expired" instead of the partner. Fall back to the
+  // bounded grace resolver, which only accepts a token whose signature is still ours; the
+  // destination is re-validated below exactly like a fresh one.
+  const token = String(req.query.t || '');
+  const resolved = resolveMaskingPointer(token) || resolveMaskingPointerGrace(token);
   if (!resolved) return res.status(410).send('This link has expired. Please search again for a fresh link.');
   // Registry-fed / admin-partner destinations carry trusted provenance (pointer
   // stamped at creation) — their merchant bridge pages may embed a url= param.

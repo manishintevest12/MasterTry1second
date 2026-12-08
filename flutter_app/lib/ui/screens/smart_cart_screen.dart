@@ -31,6 +31,16 @@ class _SmartCartScreenState extends State<SmartCartScreen> {
   final _newItem = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // Owner 8 Dec: when the grocery cart hands its basket over, the answer must be on screen
+    // without a second tap - the whole point is that the comparison happens for them.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && AppState.instance.smartCart.isNotEmpty) _compare();
+    });
+  }
+
+  @override
   void dispose() {
     _newItem.dispose();
     super.dispose();
