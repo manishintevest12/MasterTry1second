@@ -41094,9 +41094,9 @@ async function buildFlightSellerPresence(parsed, combined, succeededSourceIds) {
     if (!presenceAllowed && !cfg.always) break;
     if (presentSellers.has(cfg.seller.toLowerCase())) continue;
     if (carrierPresent(cfg.seller)) continue;
-    if (succeeded.has(cfg.sourceId)) continue;
+    if (!cfg.always && succeeded.has(cfg.sourceId)) continue;
     const h = getHealth(cfg.sourceId);
-    if (h.lastFailureClass === "EMPTY_RESPONSE" && !cfg.showOnEmpty) continue;
+    if (!cfg.always && h.lastFailureClass === "EMPTY_RESPONSE" && !cfg.showOnEmpty) continue;
     out.push(presenceOffer(cfg.seller, cfg.sourceId, cfg.srp(rt, dIso), cfg.note, rt0.from, rt0.to, dIso));
   }
   return out;

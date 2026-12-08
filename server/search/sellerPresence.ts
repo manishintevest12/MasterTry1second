@@ -247,7 +247,7 @@ export async function buildFlightSellerPresence(
     if (!presenceAllowed && !cfg.always) break; // real timed fares are on screen: no timeless cards (except mandated)
     if (presentSellers.has(cfg.seller.toLowerCase())) continue;
     if (carrierPresent(cfg.seller)) continue; // airline already answering with priced fares
-    if (succeeded.has(cfg.sourceId)) continue; // honest empty from the seller's own API
+    if (!cfg.always && succeeded.has(cfg.sourceId)) continue; // honest empty from the seller's own API
     // CATALOGUE PARTIAL (24 Oct owner report): the instant cache-paint has no
     // acquisition outcome, so the check above never fires and "Price unavailable"
     // cards appeared for carriers that simply do not fly the route (Akasa on
@@ -257,7 +257,7 @@ export async function buildFlightSellerPresence(
     // gated source's latest class becomes ACCESS_CHALLENGE/RATE_LIMITED and
     // the presence card returns automatically (self-healing).
     const h = getHealth(cfg.sourceId);
-    if (h.lastFailureClass === 'EMPTY_RESPONSE' && !cfg.showOnEmpty) continue;
+    if (!cfg.always && h.lastFailureClass === 'EMPTY_RESPONSE' && !cfg.showOnEmpty) continue;
     out.push(presenceOffer(cfg.seller, cfg.sourceId, cfg.srp(rt, dIso), cfg.note, rt0.from, rt0.to, dIso));
   }
   return out;
