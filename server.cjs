@@ -42397,7 +42397,8 @@ function dropUnpricedRows(offers, vertical) {
     if (!keep.length) return { kept: all, dropped: 0 };
     return { kept: keep, dropped: all.length - keep.length };
   }
-  const kept = all.filter((o) => priceOfRow(o) > 0);
+  const isPresence = (o) => String(o?.attributes?.seller_presence || "") === "true" || String(o?.id || "").startsWith("presence_");
+  const kept = all.filter((o) => priceOfRow(o) > 0 || isPresence(o));
   return { kept, dropped: all.length - kept.length };
 }
 function normalizeShopName(raw) {

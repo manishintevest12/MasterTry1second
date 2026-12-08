@@ -425,7 +425,13 @@ export function dropUnpricedRows<T>(offers: T[], vertical: string): { kept: T[];
     if (!keep.length) return { kept: all, dropped: 0 };
     return { kept: keep, dropped: all.length - keep.length };
   }
-  const kept = all.filter((o) => priceOfRow(o) > 0);
+  // OWNER 8 Dec ("goibibo, makemytrip, sb kaha gaya wo compulsory hai"): a MANDATED seller-presence row carries no
+  // price by design (Yatra's own feed is gated), and this gate was dropping it right after the presence builder
+  // added it - which is why Yatra never appeared however the builder was configured. Presence rows survive here;
+  // every other unpriced row is still dropped (NO PRICE, NO CARD).
+  const isPresence = (o: any) => String(o?.attributes?.seller_presence || '') === 'true'
+    || String(o?.id || '').startsWith('presence_');
+  const kept = all.filter((o) => priceOfRow(o) > 0 || isPresence(o));
   return { kept, dropped: all.length - kept.length };
 }
 
