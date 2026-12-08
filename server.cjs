@@ -36425,9 +36425,50 @@ function pickSlowRetries(failed, sources2, opts) {
   }
   return out;
 }
+function lateKeyOf(query) {
+  const loc = query.location || {};
+  return [
+    String(query.vertical || ""),
+    String(query.rawQuery || "").trim().toLowerCase(),
+    String(loc.city || "").trim().toLowerCase(),
+    String(loc.pincode || ""),
+    String(query.travelDates?.depart || ""),
+    String(query.travelDates?.return || "")
+  ].join("|");
+}
+function parkLateResult(key, result) {
+  const now2 = Date.now();
+  const cur = lateArrivals.get(key);
+  const results2 = (cur && now2 - cur.at < LATE_TTL_MS ? cur.results : []).filter((r) => r.sourceId !== result.sourceId);
+  results2.push(result);
+  if (lateArrivals.size > LATE_MAX_SEARCHES) lateArrivals.clear();
+  lateArrivals.set(key, { at: now2, results: results2 });
+}
+function takeLateResults(key) {
+  const hit = lateArrivals.get(key);
+  if (!hit) return [];
+  if (Date.now() - hit.at >= LATE_TTL_MS) {
+    lateArrivals.delete(key);
+    return [];
+  }
+  return hit.results;
+}
+function mergeSourceResult(outcome, result) {
+  const at = outcome.results.findIndex((x) => x.sourceId === result.sourceId);
+  if (at >= 0) outcome.results[at] = result;
+  else outcome.results.push(result);
+  if (!outcome.succeeded.includes(result.sourceId)) outcome.succeeded.push(result.sourceId);
+}
 async function acquireParallel(query, opts = {}) {
   const sources2 = selectSources(query).slice(0, opts.maxSources ?? 6);
   const outcome = { results: [], attempted: sources2.map((s) => s.id), succeeded: [], failed: [] };
+  const searchKey2 = lateKeyOf(query);
+  const selected = new Set(sources2.map((x) => x.id));
+  for (const parked of takeLateResults(searchKey2)) {
+    if (!selected.has(parked.sourceId)) continue;
+    outcome.results.push(parked);
+    outcome.succeeded.push(parked.sourceId);
+  }
   if (sources2.length === 0) {
     log.info("Orchestrator", "No eligible enabled sources \u2014 returning honest unavailable state");
     return outcome;
@@ -36487,7 +36528,12 @@ async function acquireParallel(query, opts = {}) {
       timer = setTimeout(() => resolve({ kind: "fail", sourceId: source.id, failureClass: "DEADLINE_CUT", error: `Cut at total deadline (+${Math.round(remaining / 1e3)}s budget)` }), remaining);
     });
     try {
-      return await Promise.race([runSource(source), watchdog]);
+      const task = runSource(source);
+      void task.then((r) => {
+        if (r.kind === "ok") parkLateResult(searchKey2, r.result);
+      }).catch(() => {
+      });
+      return await Promise.race([task, watchdog]);
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -36495,8 +36541,7 @@ async function acquireParallel(query, opts = {}) {
   const settled = await Promise.allSettled(sources2.map(
     (source) => runWithDeadline(source).then((r) => {
       if (r.kind === "ok") {
-        outcome.results.push(r.result);
-        outcome.succeeded.push(r.result.sourceId);
+        mergeSourceResult(outcome, r.result);
       } else {
         outcome.failed.push({ sourceId: r.sourceId, failureClass: r.failureClass, error: r.error });
       }
@@ -36551,7 +36596,7 @@ async function checkSourceHealth(source) {
     return false;
   }
 }
-var ADAPTERS, WORKER_ADAPTER;
+var ADAPTERS, WORKER_ADAPTER, lateArrivals, LATE_TTL_MS, LATE_MAX_SEARCHES;
 var init_orchestrator = __esm({
   "server/sources/orchestrator.ts"() {
     init_registry();
@@ -36573,6 +36618,9 @@ var init_orchestrator = __esm({
       search_provider: new SearchProviderAdapter()
     };
     WORKER_ADAPTER = new VerticalWorkerAdapter(workerTaskIndex());
+    lateArrivals = /* @__PURE__ */ new Map();
+    LATE_TTL_MS = 10 * 6e4;
+    LATE_MAX_SEARCHES = 200;
   }
 });
 

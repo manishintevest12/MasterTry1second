@@ -90,9 +90,81 @@ export function pickSlowRetries(
   return out;
 }
 
+/**
+ * LATE ARRIVALS (owner 8 Dec, agreed plan (b): "deadline-cut sources ko first paint ke baad background me
+ * complete karke cache karo taaki Agoda/Expedia/redbus agle poll pe aa jayein").
+ *
+ * A source cut at the shared wall is not a dead source - its adapter keeps fetching and typically answers
+ * seconds later. Those rows were simply thrown away, which is exactly why a live sweep showed hotels 107 with
+ * Ixigo/OYO/EMT/Airbnb but Agoda and Expedia missing (they had returned 78 and 48 in an earlier run), and why
+ * redbus and BankBazaar/Paisabazaar vanished from bus and loans. The user saw the list shrink and called it a
+ * data problem; it was a discard problem.
+ *
+ * A cut source's eventual result is now parked per search (vertical + query + city + pincode + dates) for
+ * LATE_TTL_MS and merged into the NEXT run of the same search. A live result in that run replaces the parked
+ * one for the same source, so nothing is ever duplicated or frozen: parked rows only fill the gap while the
+ * source is still fetching.
+ */
+const lateArrivals = new Map<string, { at: number; results: AdapterResult[] }>();
+const LATE_TTL_MS = 10 * 60_000;
+const LATE_MAX_SEARCHES = 200;
+
+function lateKeyOf(query: ParsedQuery): string {
+  const loc = query.location || {};
+  return [
+    String(query.vertical || ''),
+    String(query.rawQuery || '').trim().toLowerCase(),
+    String(loc.city || '').trim().toLowerCase(),
+    String(loc.pincode || ''),
+    String(query.travelDates?.depart || ''),
+    String(query.travelDates?.return || ''),
+  ].join('|');
+}
+
+function parkLateResult(key: string, result: AdapterResult): void {
+  const now = Date.now();
+  const cur = lateArrivals.get(key);
+  const results = (cur && now - cur.at < LATE_TTL_MS ? cur.results : []).filter((r) => r.sourceId !== result.sourceId);
+  results.push(result);
+  if (lateArrivals.size > LATE_MAX_SEARCHES) lateArrivals.clear();
+  lateArrivals.set(key, { at: now, results });
+}
+
+function takeLateResults(key: string): AdapterResult[] {
+  const hit = lateArrivals.get(key);
+  if (!hit) return [];
+  if (Date.now() - hit.at >= LATE_TTL_MS) { lateArrivals.delete(key); return []; }
+  return hit.results;
+}
+
+/** Test seam: lets the suite prove the merge without waiting on a real adapter. */
+export function __parkLateResultForTest(key: string, result: AdapterResult): void { parkLateResult(key, result); }
+export function __lateKeyForTest(query: ParsedQuery): string { return lateKeyOf(query); }
+export function __clearLateForTest(): void { lateArrivals.clear(); }
+
+/** A live result replaces the parked twin for the same source, so a seeded answer never lists a source twice. */
+export function mergeSourceResult(outcome: AcquisitionOutcome, result: AdapterResult): void {
+  const at = outcome.results.findIndex((x) => x.sourceId === result.sourceId);
+  if (at >= 0) outcome.results[at] = result; else outcome.results.push(result);
+  if (!outcome.succeeded.includes(result.sourceId)) outcome.succeeded.push(result.sourceId);
+}
+
+/** Test seam for the late-arrival store: read it back without running a single adapter. */
+export function __takeLateForTest(key: string): AdapterResult[] { return takeLateResults(key); }
+
 export async function acquireParallel(query: ParsedQuery, opts: { maxSources?: number; deadlineAt?: number; onPartial?: (snapshot: AcquisitionOutcome) => void } = {}): Promise<AcquisitionOutcome> {
   const sources = selectSources(query).slice(0, opts.maxSources ?? 6);
   const outcome: AcquisitionOutcome = { results: [], attempted: sources.map((s) => s.id), succeeded: [], failed: [] };
+
+  // Rows a cut source finished delivering after the previous answer went out. They are seeded here so the next
+  // poll already carries Agoda/Expedia/redbus instead of waiting for them to be fetched all over again.
+  const searchKey = lateKeyOf(query);
+  const selected = new Set(sources.map((x) => x.id));
+  for (const parked of takeLateResults(searchKey)) {
+    if (!selected.has(parked.sourceId)) continue;
+    outcome.results.push(parked);
+    outcome.succeeded.push(parked.sourceId);
+  }
 
   if (sources.length === 0) {
     log.info('Orchestrator', 'No eligible enabled sources — returning honest unavailable state');
@@ -174,7 +246,13 @@ export async function acquireParallel(query: ParsedQuery, opts: { maxSources?: n
       timer = setTimeout(() => resolve({ kind: 'fail', sourceId: source.id, failureClass: 'DEADLINE_CUT', error: `Cut at total deadline (+${Math.round(remaining / 1000)}s budget)` }), remaining);
     });
     try {
-      return await Promise.race([runSource(source), watchdog]);
+      const task = runSource(source);
+      // OWNER 8 Dec: the losing side of this race used to be abandoned. It is the source that was only slow, so
+      // its answer is kept for the next run of this same search instead of being thrown away.
+      void task.then((r) => {
+        if (r.kind === 'ok') parkLateResult(searchKey, r.result);
+      }).catch(() => { /* a cut source that also fails stays a failure; nothing to park */ });
+      return await Promise.race([task, watchdog]);
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -184,8 +262,7 @@ export async function acquireParallel(query: ParsedQuery, opts: { maxSources?: n
     runWithDeadline(source).then((r) => {
       // Aggregate incrementally so a first-paint snapshot can be taken mid-flight.
       if (r.kind === 'ok') {
-        outcome.results.push(r.result);
-        outcome.succeeded.push(r.result.sourceId);
+        mergeSourceResult(outcome, r.result);
       } else {
         outcome.failed.push({ sourceId: r.sourceId, failureClass: r.failureClass, error: r.error });
       }
