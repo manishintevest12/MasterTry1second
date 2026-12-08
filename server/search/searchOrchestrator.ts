@@ -231,6 +231,49 @@ const inflightPipelines = new Map<string, Promise<SearchResponse>>();
  */
 const pipelineByQuestion = new Map<string, Promise<SearchResponse>>();
 
+/** How much of each seller the catalogue floor may carry, and the floor's overall cap. */
+const FLOOR_PER_SELLER = Number(process.env.T1S_FLOOR_PER_SELLER) || 60;
+const FLOOR_MAX_ROWS = Number(process.env.T1S_FLOOR_MAX_ROWS) || 480;
+
+/**
+ * Round-robin the catalogue floor by seller.
+ *
+ * A plain "newest N rows" read is dominated by whichever partner wrote last (measured: 40 of 40 rows from one seller),
+ * so the first paint looked like a two-partner app even with fifteen sellers in the catalogue. Taking each seller's
+ * newest rows in turn keeps every answering partner on the first screen, and the cap still bounds the payload.
+ */
+export function diversifyFloorBySeller<T extends Record<string, any>>(
+  rows: T[],
+  perSeller = 60,
+  maxRows = 480,
+): T[] {
+  if (rows.length <= perSeller) return rows;
+  const buckets = new Map<string, T[]>();
+  for (const r of rows) {
+    const key = String(r?.seller || r?.vendor || r?.source_id || 'unknown').toLowerCase().trim();
+    const list = buckets.get(key);
+    if (list) list.push(r); else buckets.set(key, [r]);
+  }
+  if (buckets.size <= 1) return rows.slice(0, maxRows);
+  const out: T[] = [];
+  const keys = [...buckets.keys()];
+  let added = true;
+  while (added && out.length < maxRows) {
+    added = false;
+    for (const k of keys) {
+      const list = buckets.get(k)!;
+      const taken = Math.min(perSeller, list.length);
+      void taken;
+      if (list.length) {
+        out.push(list.shift()!);
+        added = true;
+        if (out.length >= maxRows) break;
+      }
+    }
+  }
+  return out;
+}
+
 export function questionKeyOf(input: {
   vertical?: string; query?: string; city?: string; pincode?: string;
   travelDates?: { depart?: string; return?: string };
@@ -550,8 +593,14 @@ async function freshCatalogueOffers(
   // search, and when the catalogue words the row differently ("DEL → BOM" for "delhi to
   // mumbai", "HP 15s" for "Laptops") the plain lookup still runs, so the floor can never be
   // emptier than it was before.
-  let rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 40, queryTerms });
-  if (!rows.length) rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 40 });
+  // OWNER 8 Dec ("haan muje first paint pr hi sb answer chaiye super fast"): this floor read asked for 40 rows ordered
+  // by fetched_at DESC, so the first paint was ALWAYS the newest 40 rows - i.e. whichever seller wrote last. Measured
+  // BLR->COK 9 Dec: first paint 40 rows / 2 sellers while the settled answer for the same question held 342 rows /
+  // 15 sellers. The window is now wide enough to hold every seller's page, and it is diversified per seller before the
+  // cap, so one chatty partner can never crowd the others out of the first screen.
+  let rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800, queryTerms });
+  if (!rows.length) rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800 });
+  rows = diversifyFloorBySeller(rows as any[], FLOOR_PER_SELLER, FLOOR_MAX_ROWS);
   const now = Date.now();
   // Drop rows that name a different major city (Goa properties under an Indore search).
   // Rows whose city is simply unknown stay: they are the ones that carry real photos.

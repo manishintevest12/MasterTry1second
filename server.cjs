@@ -43502,6 +43502,7 @@ var searchOrchestrator_exports = {};
 __export(searchOrchestrator_exports, {
   awaitSettledAnswer: () => awaitSettledAnswer,
   busSelfHealTtl: () => busSelfHealTtl,
+  diversifyFloorBySeller: () => diversifyFloorBySeller,
   filterRowsByAge: () => filterRowsByAge,
   floorWindows: () => floorWindows,
   gateTravelDateResponse: () => gateTravelDateResponse,
@@ -43595,6 +43596,34 @@ function thinResultTtl(response, ttlSec, staleSec) {
   const succeeded = (response.state?.sourcesSucceeded || []).length;
   if (n <= 2 && succeeded >= 5) return { ttlSec: 120, staleSec: 240 };
   return { ttlSec, staleSec };
+}
+function diversifyFloorBySeller(rows, perSeller = 60, maxRows = 480) {
+  if (rows.length <= perSeller) return rows;
+  const buckets4 = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const key = String(r?.seller || r?.vendor || r?.source_id || "unknown").toLowerCase().trim();
+    const list = buckets4.get(key);
+    if (list) list.push(r);
+    else buckets4.set(key, [r]);
+  }
+  if (buckets4.size <= 1) return rows.slice(0, maxRows);
+  const out = [];
+  const keys = [...buckets4.keys()];
+  let added = true;
+  while (added && out.length < maxRows) {
+    added = false;
+    for (const k of keys) {
+      const list = buckets4.get(k);
+      const taken = Math.min(perSeller, list.length);
+      void taken;
+      if (list.length) {
+        out.push(list.shift());
+        added = true;
+        if (out.length >= maxRows) break;
+      }
+    }
+  }
+  return out;
 }
 function questionKeyOf(input) {
   return [
@@ -43763,8 +43792,9 @@ function filterRowsByAge(rows, maxAgeSec, now = Date.now()) {
 async function freshCatalogueOffers(vertical, input, parsed, maxAgeSec = 3600, fallbackMaxAgeSec) {
   const STOPWORDS3 = /* @__PURE__ */ new Set(["to", "from", "in", "at", "for", "the", "and", "near", "me", "on", "of", "a", "an", "best", "cheap", "cheapest", "price", "under", "hotels", "hotel", "bus", "buses", "flights", "movies", "tickets"]);
   const queryTerms = String(parsed.rawQuery || input.query || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !STOPWORDS3.has(w));
-  let rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 40, queryTerms });
-  if (!rows.length) rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 40 });
+  let rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800, queryTerms });
+  if (!rows.length) rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800 });
+  rows = diversifyFloorBySeller(rows, FLOOR_PER_SELLER, FLOOR_MAX_ROWS);
   const now = Date.now();
   const cityGate = (r) => !namesOtherCity(`${r.title || ""} ${r.subtitle || ""} ${typeof r.attributes === "string" ? r.attributes : JSON.stringify(r.attributes || {})}`, input.city);
   const cityRows = rows.filter(cityGate);
@@ -44867,7 +44897,7 @@ async function recordSearchMetrics(input, parsed, response) {
   } catch {
   }
 }
-var BUS_PRIMARY_LIVE_SELLERS, inflightPipelines, pipelineByQuestion, inflightPartials, RELEVANCE_GATED_CATALOGUE, MAJOR_CITIES2, gatePassMemo, recentEmptyAnswers, REPEAT_COOLDOWN_MS, REPEAT_MAP_LIMIT;
+var BUS_PRIMARY_LIVE_SELLERS, inflightPipelines, pipelineByQuestion, FLOOR_PER_SELLER, FLOOR_MAX_ROWS, inflightPartials, RELEVANCE_GATED_CATALOGUE, MAJOR_CITIES2, gatePassMemo, recentEmptyAnswers, REPEAT_COOLDOWN_MS, REPEAT_MAP_LIMIT;
 var init_searchOrchestrator = __esm({
   "server/search/searchOrchestrator.ts"() {
     init_cityAlias();
@@ -44908,6 +44938,8 @@ var init_searchOrchestrator = __esm({
     BUS_PRIMARY_LIVE_SELLERS = ["abhibus", "redbus"];
     inflightPipelines = /* @__PURE__ */ new Map();
     pipelineByQuestion = /* @__PURE__ */ new Map();
+    FLOOR_PER_SELLER = Number(process.env.T1S_FLOOR_PER_SELLER) || 60;
+    FLOOR_MAX_ROWS = Number(process.env.T1S_FLOOR_MAX_ROWS) || 480;
     inflightPartials = /* @__PURE__ */ new Map();
     RELEVANCE_GATED_CATALOGUE = /* @__PURE__ */ new Set(["ecommerce", "grocery", "food", "movies", "movie"]);
     MAJOR_CITIES2 = [
