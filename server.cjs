@@ -10947,7 +10947,7 @@ function parseOyoPreloadedState(html2) {
 function parseOyoHotels(state) {
   const raw = state?.listing?.hotels;
   if (!Array.isArray(raw)) return [];
-  const num16 = (x) => {
+  const num17 = (x) => {
     if (x == null || x === "") return null;
     const n = Number(x);
     return Number.isFinite(n) ? n : null;
@@ -10968,17 +10968,17 @@ function parseOyoHotels(state) {
       city: typeof h.city === "string" ? h.city : null,
       category: typeof h.category === "string" ? h.category : null,
       oneLiner: typeof h.oneLinerText === "string" ? h.oneLinerText : null,
-      rating: num16(rating.value),
-      ratingCount: num16(rating.count),
-      pricePerNight: num16(pricing.bookingPrice),
-      tax: num16(tax.total_tax),
-      priceInclusive: num16(tax.final_price_with_tax),
-      slashedPrice: num16(pricing.slashedPrice),
-      discountPercentage: num16(pricing.discountPercentage),
+      rating: num17(rating.value),
+      ratingCount: num17(rating.count),
+      pricePerNight: num17(pricing.bookingPrice),
+      tax: num17(tax.total_tax),
+      priceInclusive: num17(tax.final_price_with_tax),
+      slashedPrice: num17(pricing.slashedPrice),
+      discountPercentage: num17(pricing.discountPercentage),
       imageUrl: images[0] || null,
       images: images.slice(0, 6),
-      lat: num16(geo.lat ?? geo.latitude),
-      lon: num16(geo.lng ?? geo.long ?? geo.longitude),
+      lat: num17(geo.lat ?? geo.latitude),
+      lon: num17(geo.lng ?? geo.long ?? geo.longitude),
       soldOut: Boolean(h.isSoldOut) || h.status === "Soldout"
     });
   }
@@ -14119,8 +14119,8 @@ function etraveliFlightsItems(flights, brand, source, route2, fromCode, toCode, 
     const carrier = String(segs[0].marketingCarrier?.name || carrierCode || brand.brand);
     const flightNos = segs.map((s) => {
       const code = String(s.marketingCarrier?.code || "");
-      const num16 = String(s.flightNumber || "");
-      return num16.startsWith(code) && code ? num16 : `${code}${num16}`;
+      const num17 = String(s.flightNumber || "");
+      return num17.startsWith(code) && code ? num17 : `${code}${num17}`;
     }).join("-");
     const depTime = String(segs[0].departuredAt || "").slice(11, 16);
     const arrTime = String(segs[segs.length - 1].arrivedAt || "").slice(11, 16);
@@ -15983,9 +15983,9 @@ function parseAirIndiaSchedules(body, wantDateIso) {
     const last = legs2[legs2.length - 1];
     const depTime = localHm2(first?.origin?.departureLocalTime);
     const arrTime = localHm2(last?.destination?.arrivalLocalTime);
-    const num16 = String(first?.flightNumber || "").trim();
+    const num17 = String(first?.flightNumber || "").trim();
     const carrier = String(first?.carrierCode || "AI");
-    if (!depTime || !arrTime || !num16) continue;
+    if (!depTime || !arrTime || !num17) continue;
     const validity = first?.validityPeriod || {};
     const starts = String(validity.start || "").slice(0, 10);
     const ends = String(validity.end || "").slice(0, 10);
@@ -15998,7 +15998,7 @@ function parseAirIndiaSchedules(body, wantDateIso) {
     }
     const durSecs = Number(entry?.duration ?? first?.flightDuration);
     out.push({
-      flightNo: `${carrier}${num16}`,
+      flightNo: `${carrier}${num17}`,
       dateIso: wantDateIso,
       depTime,
       arrTime,
@@ -29418,6 +29418,86 @@ var init_bigbasket = __esm({
   }
 });
 
+// server/workers/parsers/dmart.ts
+function splitSkuName(skuName, productName) {
+  const s = String(skuName || "").trim();
+  const p = String(productName || "").trim();
+  if (p && s.toLowerCase().startsWith(p.toLowerCase())) {
+    const rest = s.slice(p.length).replace(/^[\s:|-]+/, "").trim();
+    return { base: p, pack: rest };
+  }
+  const parts = s.split(/\s*:\s*/);
+  if (parts.length === 2) return { base: parts[0].trim(), pack: parts[1].trim() };
+  return { base: s || p, pack: "" };
+}
+function parseDmart(rawBody, source, pageUrl, cityLabel, cap2 = 16) {
+  let root;
+  try {
+    root = JSON.parse(rawBody);
+  } catch {
+    return [];
+  }
+  const products = Array.isArray(root?.products) ? root.products : [];
+  if (!products.length) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const p of products) {
+    const productName = String(p?.name || "").trim();
+    const skus = Array.isArray(p?.sKUs) ? p.sKUs : [];
+    for (const sku of skus) {
+      const available = String(sku?.availabilityType || "").toUpperCase() === "A" && sku?.buyable !== false;
+      const sale = num12(sku?.priceSALE);
+      if (!sale) continue;
+      const mrp = num12(sku?.priceMRP);
+      const skuName = String(sku?.name || productName).trim();
+      const { base, pack } = splitSkuName(skuName, productName);
+      if (!base) continue;
+      const packLabel = String(sku?.variantTextValue || pack || "").trim();
+      const id = String(sku?.skuUniqueID || sku?.articleNumber || "");
+      const key = id || `${base}|${packLabel}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const url = p?.targetUrl ? `https://www.dmart.in${String(p.targetUrl).startsWith("/") ? "" : "/"}${p.targetUrl}` : `https://www.dmart.in/search?q=${encodeURIComponent(base)}`;
+      const brand = String(p?.manufacturer || "").trim() || base.split(" ")[0];
+      out.push(newRawItem(source, {
+        title: `${base}${packLabel ? ` (${packLabel})` : ""}`.slice(0, 200),
+        brand: brand || void 0,
+        price: sale,
+        listPrice: mrp && mrp > sale ? mrp : void 0,
+        currency: "INR",
+        seller: "DMart Ready",
+        sellerUrl: url,
+        availability: available ? "in_stock" : "out_of_stock",
+        location: { city: cityLabel },
+        attributes: {
+          platform: "DMart Ready",
+          ...packLabel ? { quantity: packLabel.slice(0, 60) } : {},
+          price_basis: `DMart Ready listing price (dmart.in)${cityLabel ? ` for ${cityLabel}` : ""}`,
+          data_note: "Price extracted from the DMart Ready search API; final price at checkout may vary"
+        },
+        identifiers: id ? { sku: id } : void 0,
+        evidence: {
+          sourceUrl: pageUrl,
+          sourceReference: id,
+          extractedFields: ["products[].name", "sKUs[].priceSALE", "sKUs[].priceMRP", "sKUs[].variantTextValue", "sKUs[].availabilityType"]
+        }
+      }));
+      if (out.length >= cap2) return out;
+    }
+  }
+  return out;
+}
+var num12;
+var init_dmart = __esm({
+  "server/workers/parsers/dmart.ts"() {
+    init_contract();
+    num12 = (v) => {
+      const n = Number(String(v ?? "").replace(/,/g, ""));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+  }
+});
+
 // server/workers/verticals/grocery.ts
 function zeptoSolver() {
   if (!zepSolver) zepSolver = makeAwsWafSolver((url, opts) => cffiFetch(url, opts));
@@ -29545,6 +29625,7 @@ var init_grocery = __esm({
     init_zeptoSsr();
     init_awsWafChallenge();
     init_bigbasket();
+    init_dmart();
     init_httpClient();
     init_contract();
     init_curlCffiFetch();
@@ -29837,6 +29918,39 @@ var init_grocery = __esm({
             if (r.status !== 200 || !r.body) throw new AcquisitionError("SERVER_ERROR", `BigBasket listing API HTTP ${r.status}`, r.status);
             const items = parseBigbasket(r.body, ctx.source, listingUrl, cityLabel, 16);
             if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `BigBasket returned no products for "${term}" at ${cityLabel}`);
+            return items;
+          }
+        },
+        {
+          // DMart Ready LIVE (owner 8 Dec "add dmart"): dmart.in is a real online grocery store
+          // with a plain JSON search API, no WAF and no session handshake:
+          //   GET https://digital.dmart.in/api/v3/secure/search/<term>?page=1&size=20&channel=web
+          // Prices are per SKU (priceSALE/priceMRP) and each SKU is its own pack, which is the
+          // shape the grocery grid wants. Verified live from the sandbox 8 Dec 2026.
+          sourceId: "w_grocery_dmart",
+          name: "Grocery worker: DMart Ready search API",
+          priority: 14,
+          timeoutMs: 3e4,
+          run: async (ctx) => {
+            const term = q2(ctx);
+            if (!term) return [];
+            const loc = ctx.query.location || {};
+            const cityLabel = String(loc.city || loc.locality || "").trim();
+            const pin = String(loc.pincode || "").trim();
+            const url = `https://digital.dmart.in/api/v3/secure/search/${encodeURIComponent(term)}?page=1&autosuggest_type=&input_term=&buryOOS=true&size=20&channel=web${pin ? `&pincode=${encodeURIComponent(pin)}` : ""}`;
+            const r = await cffiFetch(url, {
+              impersonate: "chrome",
+              timeoutMs: 2e4,
+              headers: {
+                Accept: "application/json",
+                Origin: "https://www.dmart.in",
+                Referer: `https://www.dmart.in/search?q=${encodeURIComponent(term)}`
+              }
+            });
+            if (r.status === 403 || r.status === 401) throw new AcquisitionError("ACCESS_CHALLENGE", `DMart search API HTTP ${r.status}`);
+            if (r.status !== 200 || !r.body) throw new AcquisitionError("SERVER_ERROR", `DMart search API HTTP ${r.status}`, r.status);
+            const items = parseDmart(r.body, ctx.source, url, cityLabel, 16);
+            if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `DMart Ready returned no products for "${term}"`);
             return items;
           }
         },
@@ -30550,16 +30664,16 @@ function parsePvrCities(json) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const push = (r) => {
-    const id = num12(r?.cityId);
+    const id = num13(r?.cityId);
     const name = String(r?.cityName || "").trim();
     if (id == null || !name || seen.has(id)) return;
     seen.add(id);
     out.push({
       cityId: id,
       cityName: name,
-      latitude: num12(r?.latitude) ?? void 0,
-      longitude: num12(r?.longitude) ?? void 0,
-      cinemaCount: num12(r?.cinemaCount) ?? void 0
+      latitude: num13(r?.latitude) ?? void 0,
+      longitude: num13(r?.longitude) ?? void 0,
+      cinemaCount: num13(r?.cinemaCount) ?? void 0
     });
   };
   for (const r of rows) {
@@ -30589,7 +30703,7 @@ function parsePvrCinemas(json) {
   const rows = Array.isArray(d) ? d : Array.isArray(d?.cinemas) ? d.cinemas : [];
   const out = [];
   for (const r of rows) {
-    const id = num12(r?.theatreId);
+    const id = num13(r?.theatreId);
     const name = String(r?.theatreName || r?.cinemaName || "").trim();
     if (id == null || !name) continue;
     if (String(r?.status || "ACTIVE").toUpperCase() !== "ACTIVE") continue;
@@ -30598,7 +30712,7 @@ function parsePvrCinemas(json) {
       theatreName: name,
       address: [r?.address1, r?.address2, r?.address3].filter(Boolean).join(", ") || void 0,
       cityName: String(r?.cityName || r?.finalCity || "").trim() || void 0,
-      distance: num12(r?.distance) ?? void 0
+      distance: num13(r?.distance) ?? void 0
     });
   }
   return out.sort((a, b) => (a.distance ?? 1e9) - (b.distance ?? 1e9));
@@ -30607,17 +30721,17 @@ function showAreas(show) {
   const classes = Array.isArray(show?.classDetails) ? show.classDetails : [];
   const areas = [];
   for (const c of classes) {
-    const price2 = num12(c?.price);
+    const price2 = num13(c?.price);
     if (price2 == null || price2 <= 0) continue;
     areas.push({
       label: String(c?.showClassName || c?.showClass || "").trim() || "Seat",
       price: price2,
-      seats: num12(c?.balance) ?? void 0
+      seats: num13(c?.balance) ?? void 0
     });
   }
   if (!areas.length) {
     for (const p of Array.isArray(show?.prices) ? show.prices : []) {
-      const price2 = num12(p);
+      const price2 = num13(p);
       if (price2 != null && price2 > 0) areas.push({ label: "Seat", price: price2 });
     }
   }
@@ -30645,15 +30759,15 @@ function pvrFilmInListing(json, cinema, match) {
           areas,
           from: areas[0].price,
           to: areas[areas.length - 1].price,
-          bookingId: num12(s?.bookingId) ?? void 0,
-          screenId: num12(s?.screenId) ?? void 0
+          bookingId: num13(s?.bookingId) ?? void 0,
+          screenId: num13(s?.screenId) ?? void 0
         });
       }
     }
     if (!shows.length) continue;
     const poster = String(mv?.commonImgVert || mv?.trendingWebImage || mv?.commonImgHorizon || "").trim();
     return {
-      movieId: num12(mv?.movieId) ?? num12(mv?.filmId) ?? 0,
+      movieId: num13(mv?.movieId) ?? num13(mv?.filmId) ?? 0,
       title: pvrTitle(rawTitle),
       shows,
       languages: Array.isArray(mv?.languages) ? mv.languages.map((x) => String(x)) : [],
@@ -30761,7 +30875,7 @@ function pvrOffer(film, source, cityName2) {
     }
   });
 }
-var PVR_BASE, PVR_SELLER, PVR_API, PVR_HEADERS, num12;
+var PVR_BASE, PVR_SELLER, PVR_API, PVR_HEADERS, num13;
 var init_pvrinox = __esm({
   "server/workers/parsers/pvrinox.ts"() {
     init_contract();
@@ -30780,7 +30894,7 @@ var init_pvrinox = __esm({
       Referer: `${PVR_BASE}/`,
       "Accept-Language": "en-IN,en;q=0.9"
     };
-    num12 = (v) => {
+    num13 = (v) => {
       const n = Number(v);
       return Number.isFinite(n) ? n : null;
     };
@@ -32041,7 +32155,7 @@ var init_endpointRecipe = __esm({
 });
 
 // server/workers/parsers/bmsLive.ts
-function num13(v) {
+function num14(v) {
   const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/[^\d.]/g, ""));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
@@ -32049,7 +32163,7 @@ function pricesOf(obj) {
   const out = [];
   for (const [k, v] of Object.entries(obj || {})) {
     if (PRICE_KEY.test(k)) {
-      const p = num13(v);
+      const p = num14(v);
       if (p != null) out.push({ label: "", price: p });
       continue;
     }
@@ -32059,7 +32173,7 @@ function pricesOf(obj) {
         let price2 = null;
         for (const [ak, av] of Object.entries(a)) {
           if (PRICE_KEY.test(ak)) {
-            price2 = num13(av);
+            price2 = num14(av);
             if (price2 != null) break;
           }
         }
@@ -32916,7 +33030,7 @@ function extractRedBusRouteInfo(html2) {
     const m = new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`).exec(html2);
     return m ? m[1] : null;
   };
-  const num16 = (key) => {
+  const num17 = (key) => {
     const m = new RegExp(`"${key}"\\s*:\\s*([0-9]+)`).exec(html2);
     return m ? m[1] : null;
   };
@@ -32927,8 +33041,8 @@ function extractRedBusRouteInfo(html2) {
     source,
     destination: field("destination") || "",
     minFare,
-    servicecount: Number(num16("servicecount")) || 0,
-    operators: field("operators") || num16("operators") || "",
+    servicecount: Number(num17("servicecount")) || 0,
+    operators: field("operators") || num17("operators") || "",
     avgDuration: field("avgDuration") || "",
     firstBus: field("firstBus") || "",
     lastBus: field("lastBus") || ""
@@ -48679,7 +48793,7 @@ async function resolveMerchantLogo(row) {
 function itemFromAffiliate(row, resolvedLogo = null) {
   const url = row.affiliate_url || row.original_url;
   if (!url) return null;
-  const dv = num14(row.discount_value);
+  const dv = num15(row.discount_value);
   const badge = row.coupon_code ? `Code: ${row.coupon_code}` : dv && row.discount_type === "percent" ? `${dv}% OFF` : dv ? `Upto \u20B9${dv} off` : null;
   const logo = resolvedLogo ?? merchantLogoCandidates(row)[0] ?? null;
   return {
@@ -48772,7 +48886,7 @@ async function fetchAffiliateRows(limit) {
        FROM affiliate_offers WHERE status = 'active' ORDER BY id DESC LIMIT 600`,
       []
     );
-    rows.sort((a, b) => (num14(b.discount_value) ?? 0) - (num14(a.discount_value) ?? 0) || tsOf(b.last_seen_at) - tsOf(a.last_seen_at));
+    rows.sort((a, b) => (num15(b.discount_value) ?? 0) - (num15(a.discount_value) ?? 0) || tsOf(b.last_seen_at) - tsOf(a.last_seen_at));
     return rows.slice(0, limit);
   } catch (e2) {
     log.debug("Showcase", "affiliate pool query failed", { error: String(e2).slice(0, 100) });
@@ -49033,7 +49147,7 @@ async function buildShowcase() {
   cached = { at: Date.now(), sections };
   return sections;
 }
-var num14, tsOf, ageDays, priceOf2, mrpOf, pctOf, saveOf, servableRow, AFFILIATE_HOST, logoCache, LOGO_TTL_MS, poolCache, cityPoolCache, POOL_TTL_MS, TECH_CATS, FAMOUS, cached, SHOWCASE_TTL_MS, TECH_RX, TECH_BRAND_RX, ART_TRUST_MS, artTrust;
+var num15, tsOf, ageDays, priceOf2, mrpOf, pctOf, saveOf, servableRow, AFFILIATE_HOST, logoCache, LOGO_TTL_MS, poolCache, cityPoolCache, POOL_TTL_MS, TECH_CATS, FAMOUS, cached, SHOWCASE_TTL_MS, TECH_RX, TECH_BRAND_RX, ART_TRUST_MS, artTrust;
 var init_showcase = __esm({
   "server/home/showcase.ts"() {
     init_db();
@@ -49041,7 +49155,7 @@ var init_showcase = __esm({
     init_deeplink();
     init_merchantCrispLogo();
     init_merchantLogos();
-    num14 = (v) => {
+    num15 = (v) => {
       if (v === null || v === void 0 || v === "") return null;
       const n = Number(v);
       return Number.isFinite(n) ? n : null;
@@ -49052,8 +49166,8 @@ var init_showcase = __esm({
       return Number.isFinite(t) ? t : 0;
     };
     ageDays = (r) => (Date.now() - tsOf(r.fetched_at)) / 864e5;
-    priceOf2 = (r) => num14(r.effective_price) ?? num14(r.mandatory_total) ?? 0;
-    mrpOf = (r) => num14(r.list_price) ?? 0;
+    priceOf2 = (r) => num15(r.effective_price) ?? num15(r.mandatory_total) ?? 0;
+    mrpOf = (r) => num15(r.list_price) ?? 0;
     pctOf = (r) => {
       const p = priceOf2(r), m = mrpOf(r);
       if (m && m > p) return (m - p) / m;
@@ -50105,7 +50219,7 @@ var init_dualVertical = __esm({
 });
 
 // server/rewards/referralQualification.ts
-function num15(v) {
+function num16(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 }
@@ -50117,12 +50231,12 @@ async function qualificationEvidence(refereeId, store7, now = Date.now()) {
       `SELECT COUNT(*) AS c FROM funnel_events WHERE user_id = ? AND event = 'outbound_click' AND created_at >= ?`,
       [refereeId, since]
     );
-    if (num15(rows?.[0]?.c) > 0) return "outbound_click";
+    if (num16(rows?.[0]?.c) > 0) return "outbound_click";
   } catch {
   }
   try {
     const rows = await store7.query("SELECT COUNT(*) AS c FROM affiliate_clicks WHERE user_id = ?", [refereeId]);
-    if (num15(rows?.[0]?.c) > 0) return "affiliate_click";
+    if (num16(rows?.[0]?.c) > 0) return "affiliate_click";
   } catch {
   }
   try {
@@ -50130,13 +50244,13 @@ async function qualificationEvidence(refereeId, store7, now = Date.now()) {
       `SELECT COUNT(DISTINCT query) AS c FROM funnel_events WHERE user_id = ? AND event = 'search' AND created_at >= ?`,
       [refereeId, since]
     );
-    const distinct = num15(rows?.[0]?.c);
+    const distinct = num16(rows?.[0]?.c);
     if (distinct >= MIN_SEARCHES) {
       const viewed = await store7.query(
         `SELECT COUNT(*) AS c FROM funnel_events WHERE user_id = ? AND event = 'results_view' AND created_at >= ?`,
         [refereeId, since]
       );
-      if (num15(viewed?.[0]?.c) > 0) return `compared_${distinct}_searches`;
+      if (num16(viewed?.[0]?.c) > 0) return `compared_${distinct}_searches`;
     }
   } catch {
   }
@@ -50151,21 +50265,21 @@ async function qualifyReferral(refereeId, trigger, store7, now = Date.now()) {
   const row = pending?.[0];
   if (!row) return { ok: false, awarded: false, reason: "no_pending_referral" };
   const status = String(row.status || "");
-  if (status === "valid") return { ok: true, awarded: false, reason: "already_valid", referralId: num15(row.id) };
+  if (status === "valid") return { ok: true, awarded: false, reason: "already_valid", referralId: num16(row.id) };
   const evidence = await qualificationEvidence(refereeId, store7, now);
-  if (!evidence) return { ok: false, awarded: false, reason: "not_qualified_yet", referralId: num15(row.id) };
-  const referrerId = num15(row.referrer_id);
+  if (!evidence) return { ok: false, awarded: false, reason: "not_qualified_yet", referralId: num16(row.id) };
+  const referrerId = num16(row.referrer_id);
   try {
     const cap2 = await store7.query(
       `SELECT COUNT(*) AS c FROM referral_point_events WHERE user_id = ? AND created_at >= ?`,
       [referrerId, new Date(now - 864e5).toISOString().slice(0, 19).replace("T", " ")]
     );
-    if (num15(cap2?.[0]?.c) >= DAILY_AWARD_CAP) {
-      return { ok: false, awarded: false, reason: "daily_cap", referralId: num15(row.id), evidence };
+    if (num16(cap2?.[0]?.c) >= DAILY_AWARD_CAP) {
+      return { ok: false, awarded: false, reason: "daily_cap", referralId: num16(row.id), evidence };
     }
   } catch {
   }
-  const referralId = num15(row.id);
+  const referralId = num16(row.id);
   await store7.execute(`UPDATE referrals SET status = ?, validated_at = NOW() WHERE id = ?`, ["valid", referralId]);
   try {
     await store7.execute(
@@ -67054,7 +67168,7 @@ function parsePsiResponse(json, strategy) {
   try {
     const lr = json?.lighthouseResult;
     const scoreRaw = lr?.categories?.performance?.score;
-    const num16 = (v) => {
+    const num17 = (v) => {
       const n = Number(v);
       return Number.isFinite(n) ? Math.round(n) : null;
     };
@@ -67065,8 +67179,8 @@ function parsePsiResponse(json, strategy) {
     return {
       strategy,
       score: Math.round(Number(scoreRaw) * 100),
-      lcp_ms: num16(lr.audits?.["largest-contentful-paint"]?.numericValue),
-      tbt_ms: num16(lr.audits?.["total-blocking-time"]?.numericValue),
+      lcp_ms: num17(lr.audits?.["largest-contentful-paint"]?.numericValue),
+      tbt_ms: num17(lr.audits?.["total-blocking-time"]?.numericValue),
       cls: Math.round(Number(lr.audits?.["cumulative-layout-shift"]?.numericValue) * 1e4) / 1e4 || null,
       url: String(lr.finalDisplayedUrl || json?.id || ""),
       scanned_at,

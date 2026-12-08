@@ -11,6 +11,7 @@ import { parseBlinkit } from '../parsers/blinkit';
 import { parseZeptoSsr, zeptoSsrMatches, type ZeptoSsrProduct } from '../parsers/zeptoSsr';
 import { makeAwsWafSolver, AWS_WAF_UA } from '../../common/awsWafChallenge';
 import { parseBigbasket } from '../parsers/bigbasket';
+import { parseDmart } from '../parsers/dmart';
 import { AcquisitionError } from '../../common/httpClient';
 import { newRawItem } from '../../sources/contract';
 import { cffiFetch } from '../../common/curlCffiFetch';
@@ -452,6 +453,39 @@ export const groceryWorker: VerticalWorker = {
         if (r.status !== 200 || !r.body) throw new AcquisitionError('SERVER_ERROR', `BigBasket listing API HTTP ${r.status}`, r.status);
         const items = parseBigbasket(r.body, ctx.source, listingUrl, cityLabel, 16);
         if (!items.length) throw new AcquisitionError('EMPTY_RESPONSE', `BigBasket returned no products for "${term}" at ${cityLabel}`);
+        return items;
+      },
+    },
+    {
+      // DMart Ready LIVE (owner 8 Dec "add dmart"): dmart.in is a real online grocery store
+      // with a plain JSON search API, no WAF and no session handshake:
+      //   GET https://digital.dmart.in/api/v3/secure/search/<term>?page=1&size=20&channel=web
+      // Prices are per SKU (priceSALE/priceMRP) and each SKU is its own pack, which is the
+      // shape the grocery grid wants. Verified live from the sandbox 8 Dec 2026.
+      sourceId: 'w_grocery_dmart',
+      name: 'Grocery worker: DMart Ready search API',
+      priority: 14,
+      timeoutMs: 30_000,
+      run: async (ctx: any) => {
+        const term = q(ctx);
+        if (!term) return [];
+        const loc = ctx.query.location || {};
+        const cityLabel = String(loc.city || loc.locality || '').trim();
+        const pin = String(loc.pincode || '').trim();
+        const url = `https://digital.dmart.in/api/v3/secure/search/${encodeURIComponent(term)}?page=1&autosuggest_type=&input_term=&buryOOS=true&size=20&channel=web${pin ? `&pincode=${encodeURIComponent(pin)}` : ''}`;
+        const r = await cffiFetch(url, {
+          impersonate: 'chrome',
+          timeoutMs: 20_000,
+          headers: {
+            Accept: 'application/json',
+            Origin: 'https://www.dmart.in',
+            Referer: `https://www.dmart.in/search?q=${encodeURIComponent(term)}`,
+          },
+        });
+        if (r.status === 403 || r.status === 401) throw new AcquisitionError('ACCESS_CHALLENGE', `DMart search API HTTP ${r.status}`);
+        if (r.status !== 200 || !r.body) throw new AcquisitionError('SERVER_ERROR', `DMart search API HTTP ${r.status}`, r.status);
+        const items = parseDmart(r.body, ctx.source, url, cityLabel, 16);
+        if (!items.length) throw new AcquisitionError('EMPTY_RESPONSE', `DMart Ready returned no products for "${term}"`);
         return items;
       },
     },
