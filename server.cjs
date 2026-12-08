@@ -64080,6 +64080,30 @@ var init_routes = __esm({
       const fastSweepMs = sweepVertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : Number(process.env.T1S_FAST_SWEEP_MS) || 2200;
       const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || fastSweepMs)));
       let response = await awaitSettledAnswer(input, sweepBudget);
+      try {
+        const freshRows = response?.results || [];
+        const sellerKey = (r) => String(r?.seller || r?.vendor || "").toLowerCase().trim();
+        const freshSellers = new Set(freshRows.map(sellerKey).filter(Boolean));
+        const remembered = recallGood(input);
+        if (remembered && Array.isArray(remembered.rows) && remembered.rows.length) {
+          const rememberedSellers = new Set(remembered.rows.map(sellerKey).filter(Boolean));
+          if (rememberedSellers.size > freshSellers.size) {
+            log.info("Search", "first paint served the complete seller set from last-known-good", {
+              vertical: String(input.vertical || ""),
+              fastSellers: freshSellers.size,
+              fullSellers: rememberedSellers.size,
+              fastRows: freshRows.length,
+              fullRows: remembered.rows.length
+            });
+            response = {
+              ...response || {},
+              results: remembered.rows,
+              state: { ...response?.state || {}, servedFrom: "last_verified", pendingRefresh: true }
+            };
+          }
+        }
+      } catch {
+      }
       if (response && response.results?.length) {
         const r = response;
         if (!r.state?.pendingRefresh) {

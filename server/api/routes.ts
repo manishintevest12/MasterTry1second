@@ -1465,6 +1465,33 @@ apiRouter.post('/search', async (req, res) => {
     : (Number(process.env.T1S_FAST_SWEEP_MS) || 2_200);
   const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || fastSweepMs)));
   let response = (await awaitSettledAnswer(input, sweepBudget)) as Awaited<ReturnType<typeof runSearch>> | null;
+  // OWNER 8 Dec ("haan muje first paint pr hi sb answer chaiye super fast"): measured on production, the ~2.2 s first
+  // paint returned whatever the sweep had landed by then - 3 sellers / 40 rows on BLR-COK while the settled answer for
+  // the same question was 15 sellers / 342 rows. The fast answer is now compared with the last COMPLETE answer for the
+  // same question (lastKnownGood, which only ever stores real finished sweeps): when the fast snapshot covers fewer
+  // sellers, the complete set is what the first paint shows, flagged pendingRefresh so the client's next poll still
+  // replaces it with fresh prices. Nothing is invented - these are rows that sellers really returned minutes ago, and
+  // every card carries its own "checked N min ago".
+  try {
+    const freshRows = (((response as any)?.results) || []) as any[];
+    const sellerKey = (r: any) => String(r?.seller || r?.vendor || '').toLowerCase().trim();
+    const freshSellers = new Set(freshRows.map(sellerKey).filter(Boolean));
+    const remembered = recallGood(input);
+    if (remembered && Array.isArray(remembered.rows) && remembered.rows.length) {
+      const rememberedSellers = new Set(remembered.rows.map(sellerKey).filter(Boolean));
+      if (rememberedSellers.size > freshSellers.size) {
+        log.info('Search', 'first paint served the complete seller set from last-known-good', {
+          vertical: String(input.vertical || ''), fastSellers: freshSellers.size, fullSellers: rememberedSellers.size,
+          fastRows: freshRows.length, fullRows: remembered.rows.length,
+        });
+        response = {
+          ...((response as any) || {}),
+          results: remembered.rows,
+          state: { ...(((response as any)?.state) || {}), servedFrom: 'last_verified', pendingRefresh: true },
+        } as any;
+      }
+    }
+  } catch { /* a fast answer is still a valid answer on its own */ }
   if (response && (response as any).results?.length) {
     // Everything the feed learns is remembered too, so "Ask Try1Second" starts from real history
     // rather than only from questions asked inside the assistant.
