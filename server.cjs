@@ -62610,6 +62610,16 @@ function offerToComparisonItem(o, reqTravel = {}) {
     for (const [k, v] of Object.entries(o.specs)) specs[String(k).toLowerCase()] = String(v);
   }
   for (const [k, v] of Object.entries(attrs)) specs[k.replace(/_/g, " ")] = String(v);
+  try {
+    const rawChecked = o.fetchedAt || o.fetched_at || o.prices?.capturedAt || o.prices?.checkedAt || attrs["fetched_at"] || attrs["checked_at"] || "";
+    const checkedMs = rawChecked ? new Date(String(rawChecked)).getTime() : NaN;
+    if (Number.isFinite(checkedMs) && checkedMs > 0) {
+      const mins = Math.max(0, Math.round((Date.now() - checkedMs) / 6e4));
+      specs["checked"] = mins < 60 ? `checked ${mins} min ago` : `checked ${Math.round(mins / 60)}h ago`;
+      specs["checked at"] = new Date(checkedMs).toISOString();
+    }
+  } catch {
+  }
   if (!specs["travel date"] && !specs["date"] && travelCtx.date) {
     specs["travel date"] = String(travelCtx.date);
     specs["departure date"] = String(travelCtx.date);

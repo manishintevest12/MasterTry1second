@@ -78,6 +78,15 @@ class _CompareButton extends StatelessWidget {
 /// Owner 22 Oct: retail verticals (food, 10-min grocery, e-commerce) sell an
 /// order, not a booking — every CTA that used to read 'Book' on those rows
 /// now reads 'Order Now', matching the web buttons.
+/// "checked 2h ago" -> "Checked 2h ago"; anything unexpected passes through untouched.
+/// OWNER 8 Dec: the flight card used to claim "Available now" for a price captured hours earlier, so the seller
+/// looked wrong against its own site. The server now sends when the price was checked; the card shows that.
+String _checkedLabel(String raw) {
+  final t = raw.trim();
+  if (t.isEmpty) return '';
+  return t[0].toUpperCase() + t.substring(1);
+}
+
 String ctaLabelFor(String vertical) {
   const retail = {'food', 'grocery', 'ecommerce'};
   return retail.contains(vertical) ? 'Order Now' : 'Book';
@@ -785,8 +794,15 @@ class TravelTile extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
+              // OWNER 8 Dec: "same date pr same airlines ka price alag bata raha hai" — the card used to say
+              // "Available now" for a price captured hours earlier, which read as a live quote and made the
+              // seller look wrong against its own site. When the row knows when it was checked, say that instead.
               Pill(
-                g.rows.length > 1 ? 'Compare ${g.rows.length} sites' : 'Available now',
+                g.rows.length > 1
+                    ? 'Compare ${g.rows.length} sites'
+                    : (g.best.item.spec('checked').isNotEmpty
+                        ? _checkedLabel(g.best.item.spec('checked'))
+                        : 'Available now'),
                 fg: T1SColors.red,
                 bg: T1SColors.red50,
                 size: 9,

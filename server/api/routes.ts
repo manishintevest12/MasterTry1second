@@ -1805,6 +1805,19 @@ export function offerToComparisonItem(o: any, reqTravel: { date?: string; return
     for (const [k, v] of Object.entries(o.specs)) specs[String(k).toLowerCase()] = String(v);
   }
   for (const [k, v] of Object.entries(attrs)) specs[k.replace(/_/g, ' ')] = String(v);
+  // OWNER 8 Dec ("same date pr same airlines ka price alag bata raha hai makemytrip pr, aisa kyun"): the card said
+  // "Available now" for a price we captured hours earlier, so MakeMyTrip looked wrong when its own live quote was
+  // cheaper. Every card now carries WHEN its price was checked, so the number is never mistaken for a live quote.
+  try {
+    const rawChecked = (o as any).fetchedAt || (o as any).fetched_at || (o as any).prices?.capturedAt
+      || (o as any).prices?.checkedAt || attrs['fetched_at'] || attrs['checked_at'] || '';
+    const checkedMs = rawChecked ? new Date(String(rawChecked)).getTime() : NaN;
+    if (Number.isFinite(checkedMs) && checkedMs > 0) {
+      const mins = Math.max(0, Math.round((Date.now() - checkedMs) / 60_000));
+      specs['checked'] = mins < 60 ? `checked ${mins} min ago` : `checked ${Math.round(mins / 60)}h ago`;
+      specs['checked at'] = new Date(checkedMs).toISOString();
+    }
+  } catch { /* a missing timestamp must never break a card */ }
   // The journey day must survive the mapping even when the row published it only as travel.date.
   if (!specs['travel date'] && !specs['date'] && travelCtx.date) {
     specs['travel date'] = String(travelCtx.date);
