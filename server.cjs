@@ -41086,9 +41086,11 @@ async function buildFlightSellerPresence(parsed, combined, succeededSourceIds) {
     return dep.length > 0 && arr.length > 0;
   }).length;
   const presenceAllowed = timedPricedRows < 3;
+  const presenceEnabled = process.env.T1S_PRESENCE_CARDS === "1";
   const out = [];
   const succeeded = new Set((succeededSourceIds || []).map((x) => String(x)));
   for (const cfg of PRESENCE_SELLERS) {
+    if (!presenceEnabled && !cfg.always) continue;
     if (!presenceAllowed && !cfg.always) break;
     if (presentSellers.has(cfg.seller.toLowerCase())) continue;
     if (carrierPresent(cfg.seller)) continue;
@@ -43712,7 +43714,7 @@ async function awaitSettledAnswer(input, budgetMs = Number(process.env.T1S_FULL_
 }
 async function progressiveCatalogueResponse(vertical, inputQuery, offers, start, pending) {
   const anyOffers = offers;
-  if (String(vertical) === "flights" && process.env.T1S_PRESENCE_CARDS === "1") {
+  if (String(vertical) === "flights") {
     const presence = await buildFlightSellerPresence(inputQuery, anyOffers);
     if (presence.length) anyOffers.push(...withBrandImages(presence));
   }
@@ -44723,8 +44725,9 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist5 = 
   }
   if (String(vertical) === "flights") {
     const honestEmpty = (outcome.failed || []).filter((f) => f.failureClass === "EMPTY_RESPONSE").map((f) => f.sourceId).filter((id) => !PRESENCE_SHOW_ON_EMPTY_IDS.has(id));
-    if (process.env.T1S_PRESENCE_CARDS === "1") {
-      combined = [...combined, ...await buildFlightSellerPresence(parsed, combined, [...outcome.succeeded || [], ...honestEmpty])];
+    {
+      const presence = await buildFlightSellerPresence(parsed, combined, [...outcome.succeeded || [], ...honestEmpty]);
+      if (presence.length) combined = [...combined, ...presence];
     }
     combined = await backfillFlightTimes(combined);
     const timed = hideFlightRowsWithoutTimes(combined);

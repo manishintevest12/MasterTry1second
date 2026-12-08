@@ -383,7 +383,9 @@ async function progressiveCatalogueResponse(
   // NO price while real fares were 3): the 3 Nov rule is absolute - NO PRICE, NO CARD. Unpriced
   // seller-presence cards are OFF by default now (env T1S_PRESENCE_CARDS=1 re-enables them for a
   // deliberate experiment); the module and its deeplinks stay, they just never count as results.
-  if (String(vertical) === 'flights' && process.env.T1S_PRESENCE_CARDS === '1') {
+  if (String(vertical) === 'flights') {
+    // The builder itself decides who may appear (owner 8 Dec: mandated sellers always, the rest only when
+    // T1S_PRESENCE_CARDS=1 and fewer than three timed fares are on screen).
     const presence = await buildFlightSellerPresence(inputQuery, anyOffers);
     // The catalogue partial skips the full pipeline's image steps, so brand
     // logos are resolved here for the injected rows (cheap favicon chain).
@@ -1946,8 +1948,10 @@ async function finalizeLive(
       // captured", not "no service on this route" — their honest presence
       // card must survive (handled via showOnEmpty inside the builder).
       .filter((id: string) => !PRESENCE_SHOW_ON_EMPTY_IDS.has(id));
-    if (process.env.T1S_PRESENCE_CARDS === '1') {
-      combined = [...combined, ...(await buildFlightSellerPresence(parsed, combined, [...(outcome.succeeded || []), ...honestEmpty]))];
+    {
+      // Builder-level gate (owner 8 Dec): mandated sellers such as Yatra always get their labelled card.
+      const presence = await buildFlightSellerPresence(parsed, combined, [...(outcome.succeeded || []), ...honestEmpty]);
+      if (presence.length) combined = [...combined, ...presence];
     }
 
     // 7.6 FLIGHT TIME BACKFILL + HONEST HIDE (owner 30 Oct: "flight mai time ni aa

@@ -228,6 +228,10 @@ export async function buildFlightSellerPresence(
     return dep.length > 0 && arr.length > 0;
   }).length;
   const presenceAllowed = timedPricedRows < 3;
+  // OWNER 8 Dec: T1S_PRESENCE_CARDS is not set on the host, so the builder was never reached for gated sellers -
+  // Yatra vanished from every route with real data. A seller marked `always` is emitted regardless of the env flag;
+  // every other seller keeps the old env + threshold behaviour (NO PRICE, NO CARD).
+  const presenceEnabled = process.env.T1S_PRESENCE_CARDS === '1';
   const out: NormalizedOffer[] = [];
   // HONEST NO-SERVICE (owner 24 Oct): when a seller's own live source SUCCEEDED
   // this search (its API answered us) yet returned no priced row, that is a
@@ -239,6 +243,7 @@ export async function buildFlightSellerPresence(
   // brand-visibility rule (22 Oct) was written for.
   const succeeded = new Set((succeededSourceIds || []).map((x) => String(x)));
   for (const cfg of PRESENCE_SELLERS) {
+    if (!presenceEnabled && !cfg.always) continue;
     if (!presenceAllowed && !cfg.always) break; // real timed fares are on screen: no timeless cards (except mandated)
     if (presentSellers.has(cfg.seller.toLowerCase())) continue;
     if (carrierPresent(cfg.seller)) continue; // airline already answering with priced fares
