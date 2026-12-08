@@ -43508,6 +43508,7 @@ __export(searchOrchestrator_exports, {
   floorWindows: () => floorWindows,
   gateTravelDateResponse: () => gateTravelDateResponse,
   namesOtherCity: () => namesOtherCity,
+  peekCachedAnswer: () => peekCachedAnswer,
   questionKeyOf: () => questionKeyOf,
   rescueLateSellers: () => rescueLateSellers,
   routeFloorMatches: () => routeFloorMatches,
@@ -44074,6 +44075,40 @@ function gateEcommerceResponse(input, response, parsedVertical) {
   response.results = backfillRowImages(gated.kept);
   response.results = collapseSellerVariants(response.results, priceOf4);
   return response;
+}
+async function peekCachedAnswer(input) {
+  try {
+    const vertical = String(input.vertical || "");
+    if (!vertical) return null;
+    const parsed = understandQuery(input.query, {
+      pincode: input.pincode,
+      city: queryCityOf(input),
+      lat: input.lat,
+      lng: input.lng
+    });
+    parsed.vertical = vertical;
+    if (input.travelDates?.depart) parsed.travelDates = { ...parsed.travelDates, depart: input.travelDates.depart, ...input.travelDates.return ? { return: input.travelDates.return } : {} };
+    if (input.from?.trim() && input.to?.trim()) parsed.pudo = { from: input.from.trim().slice(0, 120), to: input.to.trim().slice(0, 120) };
+    if (input.guests) parsed.parties = { ...parsed.parties, guests: input.guests };
+    const key = buildCacheKey({
+      rev: 7,
+      vertical,
+      q: input.query,
+      pin: input.pincode,
+      city: queryCityOf(input),
+      dates: parsed.travelDates?.depart,
+      ret: parsed.travelDates?.return,
+      from: parsed.pudo?.from || "",
+      to: parsed.pudo?.to || "",
+      pax: parsed.parties?.passengers || parsed.parties?.guests,
+      cfg: parsed.configuration ? JSON.stringify(parsed.configuration) : ""
+    });
+    const hit = (await cacheGet(key)).value;
+    if (!hit || !(hit.results || []).length) return null;
+    return hit;
+  } catch {
+    return null;
+  }
 }
 async function catalogueFloorAnswer(input, startMs = Date.now()) {
   const vertical = String(input.vertical || "");
@@ -64150,7 +64185,7 @@ var init_routes = __esm({
       const searched = runLiveSearch(input, { signal: searchAbort.signal });
       searched.catch(() => void 0);
       if (process.env.T1S_FAST_FLOOR !== "0") {
-        const sendFast = async (answer, from) => {
+        const sendFast = async (answer, from, pending = true) => {
           let fast = reconcileResponseSources(answer);
           const fastGate = gateRowsForDate(fast.results || [], String(input.vertical), input.travelDates);
           if (fastGate.dropped) {
@@ -64165,7 +64200,9 @@ var init_routes = __esm({
           }
           if (!(fast.results || []).length) return false;
           fast = await withPartnerRow(fast, String(input.vertical));
-          fast.state = { ...fast.state || {}, servedFrom: from, pendingRefresh: true };
+          fast.state = { ...fast.state || {}, servedFrom: from, pendingRefresh: pending };
+          fast.servedFrom = from;
+          fast.pendingRefresh = pending;
           log.info("Search", "answered before the sweep settled", {
             vertical: String(input.vertical),
             from,
@@ -64175,6 +64212,11 @@ var init_routes = __esm({
           res.json({ ...fast, latencyMs: Date.now() - searchStart });
           return true;
         };
+        const warm2 = await peekCachedAnswer(input).catch(() => null);
+        if (warm2 && (warm2.results || []).length) {
+          const warmPending = warm2?.state?.pendingRefresh === true || warm2?.pendingRefresh === true;
+          if (await sendFast(warm2, warm2.servedFrom || "cache", warmPending)) return;
+        }
         const remembered = recallGood(input);
         if (remembered && (remembered.rows || []).length) {
           if (await sendFast({

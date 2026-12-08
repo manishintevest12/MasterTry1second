@@ -9,7 +9,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import type { VerticalId } from '../types';
 import { normalizeVerticalId } from '../search/verticalAlias';
-import { awaitSettledAnswer, catalogueFloorAnswer, runSearch, runSearchPolled, runSearchFast, type SearchInput } from '../search/searchOrchestrator';
+import { awaitSettledAnswer, catalogueFloorAnswer, peekCachedAnswer, runSearch, runSearchPolled, runSearchFast, type SearchInput } from '../search/searchOrchestrator';
 import { runLiveSearch, liveGateStats } from '../search/liveSearchGate';
 import { clampSweepMs, RESPONSE_WALL_MS } from '../common/wallBudget';
 import { fillMoviePricesFromBand, movieAnswerIsUnpricedSnapshot } from '../search/moviesPriceFill';
@@ -1447,7 +1447,7 @@ apiRouter.post('/search', async (req, res) => {
   // Measured before this: 3.4s warm, because a pendingRefresh floor answer was discarded in favour of the settle
   // wait. T1S_FAST_FLOOR=0 restores that wait without a deploy.
   if (process.env.T1S_FAST_FLOOR !== '0') {
-    const sendFast = async (answer: any, from: string): Promise<boolean> => {
+    const sendFast = async (answer: any, from: string, pending = true): Promise<boolean> => {
       let fast: any = reconcileResponseSources(answer);
       const fastGate = gateRowsForDate((fast.results || []) as any[], String(input.vertical), input.travelDates);
       if (fastGate.dropped) {
@@ -1458,13 +1458,24 @@ apiRouter.post('/search', async (req, res) => {
       }
       if (!(fast.results || []).length) return false;
       fast = await withPartnerRow(fast, String(input.vertical));
-      fast.state = { ...(fast.state || {}), servedFrom: from, pendingRefresh: true };
+      fast.state = { ...(fast.state || {}), servedFrom: from, pendingRefresh: pending };
+      (fast as any).servedFrom = from;
+      (fast as any).pendingRefresh = pending;
       log.info('Search', 'answered before the sweep settled', {
         vertical: String(input.vertical), from, rows: (fast.results || []).length, ms: Date.now() - searchStart,
       });
       res.json({ ...fast, latencyMs: Date.now() - searchStart });
       return true;
     };
+    // 0. A settled answer already in the response cache is the best possible first byte - instant AND complete.
+    //    Step aside here so the normal path serves it; otherwise this fast floor would answer instead of it and the
+    //    client would poll forever at the floor's thinner seller set (measured: 3 sellers, pendingRefresh stuck true).
+    const warm = await peekCachedAnswer(input).catch(() => null);
+    if (warm && (warm.results || []).length) {
+      // A fresh cached answer is complete: keep its own pendingRefresh (normally false) so the client stops polling.
+      const warmPending = (warm as any)?.state?.pendingRefresh === true || (warm as any)?.pendingRefresh === true;
+      if (await sendFast(warm as any, (warm as any).servedFrom || 'cache', warmPending)) return;
+    }
     // 1. A complete finished sweep for this exact question: instant and every seller.
     const remembered = recallGood(input);
     if (remembered && (remembered.rows || []).length) {

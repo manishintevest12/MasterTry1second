@@ -1053,6 +1053,37 @@ const REPEAT_MAP_LIMIT = 500;
  *  - the answer is labelled CACHED_VERIFIED with pendingRefresh true, so the client re-polls and picks up the
  *    settled live set - the sweep itself is never cancelled, the caller keeps it running in the background.
  */
+/**
+ * OWNER 8 Dec, second pass: the route's fast floor must NEVER pre-empt an answer that is already sitting in the
+ * response cache. Measured after the first version shipped: "hotels in delhi" answered from the floor in 47 ms but
+ * stayed at 3 sellers with pendingRefresh true forever, because the fast path returned before runSearch() could
+ * replay the settled, complete answer the sweep had just cached. This peek lets the route see that cache first and
+ * step aside (the normal path then answers from it, instantly and with every seller).
+ */
+export async function peekCachedAnswer(input: SearchInput): Promise<SearchResponse | null> {
+  try {
+    const vertical = String(input.vertical || '');
+    if (!vertical) return null;
+    const parsed: ParsedQuery = understandQuery(input.query, {
+      pincode: input.pincode, city: queryCityOf(input), lat: input.lat, lng: input.lng,
+    });
+    parsed.vertical = vertical as any;
+    if (input.travelDates?.depart) parsed.travelDates = { ...parsed.travelDates, depart: input.travelDates.depart, ...(input.travelDates.return ? { return: input.travelDates.return } : {}) };
+    if (input.from?.trim() && input.to?.trim()) parsed.pudo = { from: input.from.trim().slice(0, 120), to: input.to.trim().slice(0, 120) };
+    if (input.guests) parsed.parties = { ...parsed.parties, guests: input.guests };
+    const key = buildCacheKey({
+      rev: 7, vertical, q: input.query, pin: input.pincode, city: queryCityOf(input),
+      dates: parsed.travelDates?.depart, ret: parsed.travelDates?.return,
+      from: parsed.pudo?.from || '', to: parsed.pudo?.to || '',
+      pax: parsed.parties?.passengers || parsed.parties?.guests,
+      cfg: parsed.configuration ? JSON.stringify(parsed.configuration) : '',
+    });
+    const hit = (await cacheGet<SearchResponse>(key)).value;
+    if (!hit || !(hit.results || []).length) return null;
+    return hit;
+  } catch { return null; }
+}
+
 export async function catalogueFloorAnswer(
   input: SearchInput,
   startMs = Date.now(),
