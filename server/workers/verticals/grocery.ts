@@ -448,6 +448,27 @@ export const groceryWorker: VerticalWorker = {
             cookies: { ...listingCookies, ...(sv.cookies || {}) },
           });
         }
+        if (r.status === 403) {
+          // OWNER 8 Dec ("add bigbasket as well"): Akamai samples per IP, and the host's own
+          // address can stay blocked while a reader elsewhere is served the same JSON. One
+          // reader rung, same URL and headers, before we call this source challenged.
+          try {
+            const { rescueFetch, rescueRungs } = await import('../../sources/rescueFetch');
+            // The host's own address is what Akamai blocks, so the ladder starts at a rung that
+            // fetches from somewhere else: our relay, then the render service, then the reader.
+            const rungs = (['relay', 'own', 'scraperapi', 'reader'] as const)
+              .filter((r) => rescueRungs().includes(r as any));
+            const rescued = await rescueFetch(listingUrl, {
+              timeoutMs: 18_000,
+              rungs: rungs.length ? (rungs as any) : (['reader'] as any),
+              minHtmlBytes: 500,
+            } as any);
+            if (rescued?.status === 200 && rescued.body) {
+              const viaReader = parseBigbasket(rescued.body, ctx.source, listingUrl, cityLabel, 16);
+              if (viaReader.length) return viaReader;
+            }
+          } catch { /* fall through to the honest challenge */ }
+        }
         if (r.status === 403) throw new AcquisitionError('ACCESS_CHALLENGE', `BigBasket listing API HTTP 403 (Akamai, homepage ${home.status === 200 ? 'ok' : 'blocked'})`);
         if (r.status === 400) throw new AcquisitionError('EMPTY_RESPONSE', `BigBasket listing API rejected the location handshake (HTTP 400)`);
         if (r.status !== 200 || !r.body) throw new AcquisitionError('SERVER_ERROR', `BigBasket listing API HTTP ${r.status}`, r.status);

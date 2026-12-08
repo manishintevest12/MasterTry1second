@@ -2046,7 +2046,7 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
     const verticalBudget = parsed.vertical === 'cab'
       ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
       : parsed.vertical === 'grocery'
-        ? (Number(process.env.T1S_GROCERY_SWEEP_MS) || 9_000)
+        ? (Number(process.env.T1S_GROCERY_SWEEP_MS) || 30_000)
         : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     // Owner 24 Oct OTA expansion: flights now carries 37 registered sources

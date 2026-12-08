@@ -29913,6 +29913,22 @@ var init_grocery = __esm({
                 cookies: { ...listingCookies, ...sv.cookies || {} }
               });
             }
+            if (r.status === 403) {
+              try {
+                const { rescueFetch: rescueFetch2, rescueRungs: rescueRungs2 } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
+                const rungs = ["relay", "own", "scraperapi", "reader"].filter((r2) => rescueRungs2().includes(r2));
+                const rescued = await rescueFetch2(listingUrl, {
+                  timeoutMs: 18e3,
+                  rungs: rungs.length ? rungs : ["reader"],
+                  minHtmlBytes: 500
+                });
+                if (rescued?.status === 200 && rescued.body) {
+                  const viaReader2 = parseBigbasket(rescued.body, ctx.source, listingUrl, cityLabel, 16);
+                  if (viaReader2.length) return viaReader2;
+                }
+              } catch {
+              }
+            }
             if (r.status === 403) throw new AcquisitionError("ACCESS_CHALLENGE", `BigBasket listing API HTTP 403 (Akamai, homepage ${home.status === 200 ? "ok" : "blocked"})`);
             if (r.status === 400) throw new AcquisitionError("EMPTY_RESPONSE", `BigBasket listing API rejected the location handshake (HTTP 400)`);
             if (r.status !== 200 || !r.body) throw new AcquisitionError("SERVER_ERROR", `BigBasket listing API HTTP ${r.status}`, r.status);
@@ -44575,7 +44591,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
   let outcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
     const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2e3;
-    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 9e3 : fastBudget;
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
