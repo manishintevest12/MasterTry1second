@@ -64410,6 +64410,8 @@ var init_routes = __esm({
       });
       const withCardFields = (rows) => (rows || []).map((o) => {
         if (!o || typeof o !== "object") return o;
+        const attrs = o.attributes || {};
+        const routeLevel = !attrs.flight_number && !attrs.departure;
         const eff = Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.fees?.basePrice ?? 0) || 0;
         const list = Number(o.prices?.listPrice ?? 0) || 0;
         return {
@@ -64418,11 +64420,18 @@ var init_routes = __esm({
           originalPrice: Number(o.originalPrice ?? 0) || (list > eff ? list : 0),
           priceAvailable: typeof o.priceAvailable === "boolean" ? o.priceAvailable : eff > 0,
           currency: o.currency || o.prices?.currency || "INR",
-          subtitle: o.subtitle || o.seller || o.vendor || ""
+          subtitle: o.subtitle || o.seller || o.vendor || "",
+          // OWNER 8 Dec ("goibibo, makemytrip, sb kaha gaya wo compulsory hai"): these sellers must stay in the feed,
+          // but a route-level fare must not read like a specific flight. Flagged so the card can say what it is.
+          ...routeLevel ? {
+            isRouteLevel: true,
+            fareBasis: "route_calendar",
+            subtitle: `${o.seller || o.vendor || "Seller"} \xB7 lowest fare on this route`
+          } : {}
         };
       });
       gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results) };
-      if (String(input.vertical) === "flights") {
+      if (String(input.vertical) === "flights" && process.env.T1S_DROP_ROUTE_LEVEL === "1") {
         const rows = gatedResponse.results || [];
         const sched = (r) => {
           const a = r?.attributes || {};
@@ -65027,7 +65036,7 @@ var init_routes = __esm({
       const routeLevelSeller = /^(makemytrip|goibibo|yatra)$/i;
       const routeLineTitle = /\bfrom\s*(?:\u20b9|rs\.?\s*)\s*\d/i;
       const routeLevelRow = (r) => !hasSchedule(r) && (routeLevelSeller.test(String(r?.seller || r?.vendor || "")) || routeLineTitle.test(String(r?.title || "")));
-      const keptResults = flightsAnswer && rawKept.some(hasSchedule) ? rawKept.filter((r) => !routeLevelRow(r)) : rawKept;
+      const keptResults = flightsAnswer && process.env.T1S_DROP_ROUTE_LEVEL === "1" && rawKept.some(hasSchedule) ? rawKept.filter((r) => !routeLevelRow(r)) : rawKept;
       if (keptResults.length !== rawKept.length) {
         log.info("Search", "dropped route-level flight cards at the live edge (owner 8 Dec)", {
           dropped: rawKept.length - keptResults.length,
@@ -65053,7 +65062,16 @@ var init_routes = __esm({
         return true;
       }).map((o) => {
         const item = memoComparisonItem(o, travelSig, () => offerToComparisonItem(o, reqTravelDates));
-        return req.body.vertical === "movie" ? { ...item, vertical: "movie", category: "movie" } : req.body.vertical === "account" ? { ...item, vertical: "account", category: "account" } : item;
+        const attrs = o?.attributes || {};
+        const routeLevel = String(o?.vertical) === "flights" && !attrs.flight_number && !attrs.departure;
+        const labelled = routeLevel ? {
+          ...item,
+          isRouteLevel: true,
+          fareBasis: "route_calendar",
+          subtitle: `${o?.seller || o?.vendor || "Seller"} \xB7 lowest fare on this route`,
+          sellerQuotes: (item.sellerQuotes || []).map((q3) => ({ ...q3, isLowest: false }))
+        } : item;
+        return req.body.vertical === "movie" ? { ...labelled, vertical: "movie", category: "movie" } : req.body.vertical === "account" ? { ...labelled, vertical: "account", category: "account" } : labelled;
       });
       const brandById = /* @__PURE__ */ new Map();
       for (const o of keptResults) {

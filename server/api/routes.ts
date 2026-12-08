@@ -1727,6 +1727,8 @@ apiRouter.post('/search', async (req, res) => {
   // fields additively - the raw prices/attributes stay untouched, so nothing that already read them changes.
   const withCardFields = (rows: any[]): any[] => (rows || []).map((o: any) => {
     if (!o || typeof o !== 'object') return o;
+    const attrs = o.attributes || {};
+    const routeLevel = !attrs.flight_number && !attrs.departure;
     const eff = Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.fees?.basePrice ?? 0) || 0;
     const list = Number(o.prices?.listPrice ?? 0) || 0;
     return {
@@ -1736,6 +1738,13 @@ apiRouter.post('/search', async (req, res) => {
       priceAvailable: typeof o.priceAvailable === 'boolean' ? o.priceAvailable : eff > 0,
       currency: o.currency || o.prices?.currency || 'INR',
       subtitle: o.subtitle || o.seller || o.vendor || '',
+      // OWNER 8 Dec ("goibibo, makemytrip, sb kaha gaya wo compulsory hai"): these sellers must stay in the feed,
+      // but a route-level fare must not read like a specific flight. Flagged so the card can say what it is.
+      ...(routeLevel ? {
+        isRouteLevel: true,
+        fareBasis: 'route_calendar',
+        subtitle: `${o.seller || o.vendor || 'Seller'} · lowest fare on this route`,
+      } : {}),
     };
   });
   gatedResponse = { ...gatedResponse, results: withCardFields(gatedResponse.results as any[]) } as any;
@@ -1744,7 +1753,7 @@ apiRouter.post('/search', async (req, res) => {
   // and the intent-hub attach AFTER the orchestrator's own no-time rule, so they were never filtered. Dropped here,
   // at the response edge, only when the same answer carries real scheduled flights - a cold route with no
   // per-flight data still keeps them (owner 23 Nov: Goibibo visible on every date).
-  if (String(input.vertical) === 'flights') {
+  if (String(input.vertical) === 'flights' && process.env.T1S_DROP_ROUTE_LEVEL === '1') {
     const rows = (gatedResponse.results || []) as any[];
     const sched = (r: any) => {
       const a = r?.attributes || {};
@@ -2986,7 +2995,7 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     routeLevelSeller.test(String(r?.seller || r?.vendor || ''))
     || routeLineTitle.test(String(r?.title || ''))
   );
-  const keptResults = flightsAnswer && rawKept.some(hasSchedule)
+  const keptResults = flightsAnswer && process.env.T1S_DROP_ROUTE_LEVEL === '1' && rawKept.some(hasSchedule)
     ? rawKept.filter((r) => !routeLevelRow(r))
     : rawKept;
   if (keptResults.length !== rawKept.length) {
@@ -3015,9 +3024,23 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     return true;
   }).map((o: any) => {
     const item = memoComparisonItem(o, travelSig, () => offerToComparisonItem(o, reqTravelDates));
-    return req.body.vertical === 'movie' ? { ...item, vertical: 'movie', category: 'movie' }
-      : req.body.vertical === 'account' ? { ...item, vertical: 'account', category: 'account' }
+    // Route-level catalogue fare (no flight number, no clock time): the seller stays in the feed (owner 8 Dec:
+    // "goibibo, makemytrip, sb kaha gaya wo compulsory hai") but the card says what it is and never takes the
+    // BEST PRICE badge from a real scheduled flight.
+    const attrs = ((o as any)?.attributes || {}) as any;
+    const routeLevel = String((o as any)?.vertical) === 'flights' && !attrs.flight_number && !attrs.departure;
+    const labelled = routeLevel
+      ? {
+        ...item,
+        isRouteLevel: true,
+        fareBasis: 'route_calendar',
+        subtitle: `${(o as any)?.seller || (o as any)?.vendor || 'Seller'} · lowest fare on this route`,
+        sellerQuotes: (item.sellerQuotes || []).map((q: any) => ({ ...q, isLowest: false })),
+      }
       : item;
+    return req.body.vertical === 'movie' ? { ...labelled, vertical: 'movie', category: 'movie' }
+      : req.body.vertical === 'account' ? { ...labelled, vertical: 'account', category: 'account' }
+      : labelled;
   });
   // Same product sold by several sellers -> ONE card with every seller's price (conservative matching).
   const brandById = new Map<string, { brand?: string; gtin?: string }>();
