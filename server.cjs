@@ -4652,7 +4652,20 @@ function isGatedResponse(status, body, opts) {
     "request unsuccessful. incapsula",
     "access denied",
     "pardon our interruption",
-    "unusual traffic"
+    "unusual traffic",
+    // OWNER 8 Dec ("results accurate ... bina kissi rukawat se"): DataDome is the wall in front of Booking.com and
+    // Trip.com. A rendered page that is still DataDome's challenge is NOT a result — treating it as one would put a
+    // captcha page where the hotel list should be, which is worse than an honest miss.
+    "captcha-delivery",
+    "datadome",
+    "geo.captcha-delivery",
+    "ddos-guard",
+    "px-captcha",
+    "please verify you are a human",
+    "verify you are human",
+    "are you a robot",
+    // Akamai's "200-OK" stub (measured on MMT: an 8-byte body that is not a page).
+    "200-ok"
   ];
   if (markers.some((m) => b.includes(m))) return true;
   const min = opts?.minHtmlBytes ?? 1200;
@@ -6794,14 +6807,14 @@ async function viaOwn(url, timeoutMs) {
 async function viaDeviceRender(url, timeoutMs) {
   const { deviceRenderFetch: deviceRenderFetch2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
   if (!deviceRenderAvailable(hostOf(url))) throw new Error("no WebView-capable phone online for this host");
-  const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 1e4), 25e3) });
+  const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8e3), 12e3) });
   if (!res) throw new Error("device render did not answer in time");
   return { status: res.status, body: res.body };
 }
 async function viaDevice(url, timeoutMs) {
   const { deviceEgressFetch: deviceEgressFetch2, deviceEgressAvailable: deviceEgressAvailable2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
   if (!deviceEgressAvailable2(hostOf(url))) throw new Error("no opted-in device online for this host");
-  const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 12e3) });
+  const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 8e3) });
   if (!res) throw new Error("device pool did not answer in time");
   return { status: res.status, body: res.body };
 }

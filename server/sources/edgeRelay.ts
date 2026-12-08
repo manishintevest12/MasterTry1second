@@ -96,6 +96,13 @@ export function isGatedResponse(status: number, body: string, opts?: { minHtmlBy
     'just a moment', 'cf-chl', 'checking your browser', 'enable javascript and cookies',
     'attention required! | cloudflare', 'request unsuccessful. incapsula',
     'access denied', 'pardon our interruption', 'unusual traffic',
+    // OWNER 8 Dec ("results accurate ... bina kissi rukawat se"): DataDome is the wall in front of Booking.com and
+    // Trip.com. A rendered page that is still DataDome's challenge is NOT a result — treating it as one would put a
+    // captcha page where the hotel list should be, which is worse than an honest miss.
+    'captcha-delivery', 'datadome', 'geo.captcha-delivery', 'ddos-guard', 'px-captcha',
+    'please verify you are a human', 'verify you are human', 'are you a robot',
+    // Akamai's "200-OK" stub (measured on MMT: an 8-byte body that is not a page).
+    '200-ok',
   ];
   if (markers.some((m) => b.includes(m))) return true;
   // Tiny HTML where a listing should be: a stub, not a page.

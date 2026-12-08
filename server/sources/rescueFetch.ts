@@ -280,7 +280,10 @@ async function viaOwn(url: string, timeoutMs: number): Promise<{ status: number;
 async function viaDeviceRender(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
   const { deviceRenderFetch } = await import('../egress/devicePool');
   if (!deviceRenderAvailable(hostOf(url))) throw new Error('no WebView-capable phone online for this host');
-  const res = await deviceRenderFetch(url, { timeoutMs: Math.min(Math.max(timeoutMs, 10_000), 25_000) });
+  // Speed (owner 8 Dec "results accurate and fast hone chaiye bina kissi rukawat se"): a phone render is the most
+  // expensive rung we have, so it gets a tight ceiling — if a phone cannot finish inside it, the ladder moves on
+  // instead of holding the whole answer.
+  const res = await deviceRenderFetch(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8_000), 12_000) });
   if (!res) throw new Error('device render did not answer in time');
   return { status: res.status, body: res.body };
 }
@@ -288,7 +291,7 @@ async function viaDeviceRender(url: string, timeoutMs: number): Promise<{ status
 async function viaDevice(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
   const { deviceEgressFetch, deviceEgressAvailable } = await import('../egress/devicePool');
   if (!deviceEgressAvailable(hostOf(url))) throw new Error('no opted-in device online for this host');
-  const res = await deviceEgressFetch(url, { timeoutMs: Math.min(timeoutMs, 12_000) });
+  const res = await deviceEgressFetch(url, { timeoutMs: Math.min(timeoutMs, 8_000) });
   if (!res) throw new Error('device pool did not answer in time');
   return { status: res.status, body: res.body };
 }
