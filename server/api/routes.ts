@@ -3160,9 +3160,15 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // words gets a full fresh window instead of inheriting an expired one.
   const stillPending = allowPending(chainKey, !!response.state.pendingRefresh);
   if (!stillPending) forgetPending(chainKey);
+  // OWNER 9 Dec ("cab vertical mai kabhi ola aata hai, kabhi rapido ... kabhi ni aata hai"): the shape notice added a
+  // moment ago only fired on the fresh-sweep path, so a cached cab answer still looked like partners had vanished.
+  // It is applied here, at the single place the payload is built, so EVERY exit path (live, cached, last-verified)
+  // carries the same honest sentence about who can price this shape and what to add.
+  const cabNotice = cabShapeNotice(String(input.vertical || ''), grouped as any[], String(input.query || ''));
+  const finalNotice = cabNotice || response.state.honestNotice;
   res.json({
     results: grouped,
-    honestNotice: response.state.honestNotice,
+    honestNotice: finalNotice,
     sourcesAttempted: response.state.sourcesAttempted,
     sourcesSucceeded: response.state.sourcesSucceeded,
     sourcesFailed: response.state.sourcesFailed,
@@ -6293,4 +6299,25 @@ export async function bootstrapBackend(): Promise<void> {
   const loaded = await loadSourcesFromDb();
   log.info('Bootstrap', `Sources loaded (db: ${loaded.dbKind}, overlay rows: ${loaded.loaded})`);
   await initCache();
+}/**
+ * Cab partners answer different questions (owner 9 Dec): Uber/Ola/Rapido price a TRIP, Bharat Taxi/InDrive price a
+ * CITY. When the trip partners are absent the answer says which shape it is and what to add, so a missing partner is
+ * never a mystery - and no fare is ever invented to fill the gap.
+ */
+function cabShapeNotice(vertical: string, rows: any[], query: string): string {
+  if (vertical !== 'cab') return '';
+  try {
+    const sellers = new Set(rows.map((r) => String(r?.seller || r?.provider || r?.site || '').toLowerCase()));
+    const missing = (['uber', 'ola', 'rapido'] as const).filter((p) => ![...sellers].some((n) => n.includes(p)));
+    if (!missing.length) return '';
+    const label = missing.map((p) => (p === 'ola' ? 'Ola' : p === 'uber' ? 'Uber' : 'Rapido')).join(', ');
+    const hasRoute = /\b(to|→)\b/i.test(query);
+    return hasRoute
+      ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} returns on the next scan.`
+      : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
+  } catch {
+    return '';
+  }
 }
+
+

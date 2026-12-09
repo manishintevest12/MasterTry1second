@@ -65450,6 +65450,19 @@ async function bootstrapBackend() {
   log.info("Bootstrap", `Sources loaded (db: ${loaded.dbKind}, overlay rows: ${loaded.loaded})`);
   await initCache();
 }
+function cabShapeNotice(vertical, rows, query) {
+  if (vertical !== "cab") return "";
+  try {
+    const sellers = new Set(rows.map((r) => String(r?.seller || r?.provider || r?.site || "").toLowerCase()));
+    const missing = ["uber", "ola", "rapido"].filter((p) => ![...sellers].some((n) => n.includes(p)));
+    if (!missing.length) return "";
+    const label = missing.map((p) => p === "ola" ? "Ola" : p === "uber" ? "Uber" : "Rapido").join(", ");
+    const hasRoute = /\b(to|→)\b/i.test(query);
+    return hasRoute ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} returns on the next scan.` : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
+  } catch {
+    return "";
+  }
+}
 var import_promises2, import_node_path10, import_express2, import_crypto32, apiRouter, clientDiag, startedAtIso, hotelLocationCache, busLocationCache, busStopsCache, upcomingCache2, nowShowingCache, genreMemo, GENRE_TTL_MS, NOW_SHOWING_FRESH_MS, nowShowingRefreshing, QUICK_APP_ALLOW_DOMAINS, QUICK_APP_HOME_SIX, PLACE_IN_QUERY_VERTICALS, HOTEL_SOURCE_LABEL, _lastEmergencyWarmAt, cuelinksProbe, tripPlanHits, lastGoodOffers, deepRefreshInFlight, deepRefreshLast, leadHits, PUBLIC_ORIGIN2, absoluteLogo, validHex, bannerGradient;
 var init_routes = __esm({
   "server/api/routes.ts"() {
@@ -67044,9 +67057,11 @@ var init_routes = __esm({
       }
       const stillPending = allowPending(chainKey, !!response.state.pendingRefresh);
       if (!stillPending) forgetPending(chainKey);
+      const cabNotice = cabShapeNotice(String(input.vertical || ""), grouped, String(input.query || ""));
+      const finalNotice = cabNotice || response.state.honestNotice;
       res.json({
         results: grouped,
-        honestNotice: response.state.honestNotice,
+        honestNotice: finalNotice,
         sourcesAttempted: response.state.sourcesAttempted,
         sourcesSucceeded: response.state.sourcesSucceeded,
         sourcesFailed: response.state.sourcesFailed,
