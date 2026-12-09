@@ -188,6 +188,12 @@ export async function cffiFetch(
   url: string,
   opts: Parameters<typeof cffiFetchDirect>[1] = {},
 ): Promise<CffiResponse & { via?: 'direct' | 'aws' | 'cf' | 'proxy' }> {
+  // OWNER 9 Dec ("rung se aane wale ka end point curl cffi ko mil jaayega ... bina rung ke v result"):
+  // a host that a rescue rung already cracked has a learned recipe (impersonation + the headers that
+  // mattered). Try it FIRST, so the common case is one direct call instead of a ladder walk.
+  const { applyLearnedRecipe, rememberLearnedRecipe, noteLearnedMiss } = await import('../sources/learnedEndpoint');
+  opts = applyLearnedRecipe(url, opts);
+
   let direct: CffiResponse | null = null;
   let directError: any = null;
   try {
@@ -195,6 +201,8 @@ export async function cffiFetch(
   } catch (e) {
     directError = e;
   }
+  // A learned recipe that comes back gated is a stale recipe: count the miss so it stops being used.
+  if (direct && (direct.status === 403 || direct.status === 429)) noteLearnedMiss(url);
 
   const { hostInPolicy, isGatedResponse, relayConfigured, edgeRelayFetch, noteDirectGate } = await import('../sources/edgeRelay');
   const policyHit = hostInPolicy(url);
@@ -233,7 +241,11 @@ export async function cffiFetch(
         error: err ? String(err.message || err) : undefined,
         ms: Date.now() - startedAt,
       });
-      if (res && !legGated) return { ...res, via: 'proxy' };
+      if (res && !legGated) {
+        // The proxy leg proved the request works; remember the recipe so the next call can be direct.
+        void rememberLearnedRecipe(url, { impersonate: (opts as any).impersonate, headers: (opts as any).headers, via: 'proxy' });
+        return { ...res, via: 'proxy' };
+      }
       if (res) {
         // Keep the least-bad response so the caller still reports honestly.
         direct = res;
@@ -244,7 +256,10 @@ export async function cffiFetch(
 
   if (policyHit && relayConfigured() && (gated || directError)) {
     const relayed = await edgeRelayFetch(url, opts);
-    if (relayed) {
+    if (relayed && relayed.status === 200 && relayed.body) {
+      // THE POINT OF THE WHOLE MODULE: the rung just cracked this host. Hand its recipe to curl_cffi
+      // so the next user's call goes direct - no relay, no ladder, no waiting.
+      void rememberLearnedRecipe(url, { impersonate: (opts as any).impersonate, headers: (opts as any).headers, via: String(relayed.via || 'relay') });
       return {
         status: relayed.status,
         body: relayed.body,
@@ -254,6 +269,11 @@ export async function cffiFetch(
     }
   }
 
-  if (direct) return { ...direct, via: 'direct' };
+  if (direct) {
+    if (direct.status === 200 && direct.body) {
+      void rememberLearnedRecipe(url, { impersonate: (opts as any).impersonate, headers: (opts as any).headers, via: 'direct' });
+    }
+    return { ...direct, via: 'direct' };
+  }
   throw directError || new AcquisitionError('SERVER_ERROR', 'curl_cffi bridge unavailable');
 }

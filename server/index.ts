@@ -257,6 +257,13 @@ export async function createApp(): Promise<express.Express> {
         if (!governor.backgroundAllowed()) return;
         import('./cron/warm').then(({ bootWarm }) => bootWarm()).catch(() => undefined);
       }, 60_000).unref?.();
+      // LEARNED ENDPOINTS (owner 9 Dec): the recipes a rescue rung proved are persisted, so after a
+      // restart the FIRST user of a gated host still walks in with the impersonation and headers that
+      // already worked instead of re-climbing the ladder. Cheap read, background only.
+      setTimeout(() => {
+        if (!governor.backgroundAllowed()) return;
+        import('./sources/learnedEndpoint').then(({ loadLearnedRecipes }) => loadLearnedRecipes()).catch(() => undefined);
+      }, 15_000).unref?.();
     };
     // T1S_BACKGROUND=off (or T1S_QUIET=1, or a restart storm) means: serve traffic,
     // run NO optional background work. Searches still work; the box just stops

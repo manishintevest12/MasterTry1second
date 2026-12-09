@@ -4761,7 +4761,7 @@ function recordFailure(sourceId, failureClass, error) {
     let cooldownMs = CIRCUIT_COOLDOWN_MS;
     if (failureClass === "CAPABILITY_UNAVAILABLE") {
       cooldownMs = CAPABILITY_COOLDOWN_MS;
-    } else if (failureClass === "ACCESS_CHALLENGE") {
+    } else if (failureClass === "ACCESS_CHALLENGE" || failureClass === "FORBIDDEN") {
       const n = (challengeOpenings.get(sourceId) ?? 0) + 1;
       challengeOpenings.set(sourceId, n);
       cooldownMs = CHALLENGE_COOLDOWN_STEPS_MS[Math.min(n - 1, CHALLENGE_COOLDOWN_STEPS_MS.length - 1)];
@@ -5019,6 +5019,198 @@ var init_proxyRotator = __esm({
     legs = [];
     cursor = 0;
     signature = "";
+  }
+});
+
+// server/sources/learnedEndpoint.ts
+var learnedEndpoint_exports = {};
+__export(learnedEndpoint_exports, {
+  applyLearnedRecipe: () => applyLearnedRecipe,
+  learnedCount: () => learnedCount,
+  learnedRecipeFor: () => learnedRecipeFor,
+  loadLearnedRecipes: () => loadLearnedRecipes,
+  noteLearnedMiss: () => noteLearnedMiss,
+  rememberLearnedRecipe: () => rememberLearnedRecipe,
+  resetLearnedForTests: () => resetLearnedForTests
+});
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+function pathKeyOf(url) {
+  try {
+    const p = new URL(url).pathname || "/";
+    const parts = p.split("/").filter(Boolean).slice(0, 2);
+    return parts.length ? `/${parts.join("/")}/` : "/";
+  } catch {
+    return "/";
+  }
+}
+function keyOf(host, pathPrefix) {
+  return `${host}|${pathPrefix}`;
+}
+function sanitizeHeaders(headers) {
+  const out = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (n >= MAX_HEADERS) break;
+    if (!k || VOLATILE.test(k)) continue;
+    const val = String(v ?? "").slice(0, HEADER_VALUE_MAX);
+    if (!val) continue;
+    out[k] = val;
+    n += 1;
+  }
+  return out;
+}
+async function ensureTable() {
+  if (!tableReady) {
+    tableReady = (async () => {
+      try {
+        const { getStore: getStore3 } = await Promise.resolve().then(() => (init_db(), db_exports));
+        await getStore3().execute(
+          `CREATE TABLE IF NOT EXISTS learned_endpoints (
+             host VARCHAR(190) NOT NULL,
+             path_prefix VARCHAR(120) NOT NULL,
+             impersonate VARCHAR(40) NULL,
+             headers_json TEXT NULL,
+             via VARCHAR(20) NULL,
+             wins INT NOT NULL DEFAULT 0,
+             misses INT NOT NULL DEFAULT 0,
+             last_ok_at DATETIME NULL,
+             updated_at DATETIME NULL,
+             PRIMARY KEY (host, path_prefix)
+           )`
+        );
+      } catch {
+      }
+    })();
+  }
+  return tableReady;
+}
+function learnedRecipeFor(url) {
+  const host = hostOf(url);
+  if (!host) return null;
+  const key = keyOf(host, pathKeyOf(url));
+  const hit = cache2.get(key);
+  if (!hit) return null;
+  if (hit.misses >= 3) return null;
+  if (hit.lastOkAt && Date.now() - Date.parse(hit.lastOkAt) > TTL_MS2) return null;
+  return hit;
+}
+function applyLearnedRecipe(url, opts) {
+  const recipe = learnedRecipeFor(url);
+  if (!recipe) return opts;
+  const mergedHeaders = { ...recipe.headers, ...opts.headers || {} };
+  return {
+    ...opts,
+    impersonate: opts.impersonate || recipe.impersonate || void 0,
+    headers: Object.keys(mergedHeaders).length ? mergedHeaders : opts.headers
+  };
+}
+async function rememberLearnedRecipe(url, info) {
+  const host = hostOf(url);
+  if (!host) return;
+  const pathPrefix = pathKeyOf(url);
+  const key = keyOf(host, pathPrefix);
+  const headers = sanitizeHeaders(info.headers);
+  const prev = cache2.get(key);
+  const next = {
+    host,
+    pathPrefix,
+    impersonate: String(info.impersonate || prev?.impersonate || "chrome").slice(0, 40),
+    headers: Object.keys(headers).length ? headers : prev?.headers || {},
+    via: String(info.via || prev?.via || "direct").slice(0, 20),
+    wins: (prev?.wins || 0) + 1,
+    misses: 0,
+    lastOkAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  cache2.set(key, next);
+  try {
+    await ensureTable();
+    const { getStore: getStore3 } = await Promise.resolve().then(() => (init_db(), db_exports));
+    await getStore3().execute(
+      `INSERT INTO learned_endpoints (host, path_prefix, impersonate, headers_json, via, wins, misses, last_ok_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, 0, NOW(), NOW())
+       ON DUPLICATE KEY UPDATE impersonate = VALUES(impersonate), headers_json = VALUES(headers_json),
+         via = VALUES(via), wins = wins + 1, misses = 0, last_ok_at = NOW(), updated_at = NOW()`,
+      [next.host, next.pathPrefix, next.impersonate, JSON.stringify(next.headers), next.via]
+    );
+  } catch {
+  }
+  if (info.via && info.via !== "direct") {
+    log.info("Learned", "Rung recipe handed to curl_cffi", { host: next.host, path: pathPrefix, via: next.via, headers: Object.keys(next.headers).length });
+  }
+}
+function noteLearnedMiss(url) {
+  const host = hostOf(url);
+  if (!host) return;
+  const key = keyOf(host, pathKeyOf(url));
+  const hit = cache2.get(key);
+  if (!hit) return;
+  hit.misses += 1;
+  cache2.set(key, hit);
+  void (async () => {
+    try {
+      await ensureTable();
+      const { getStore: getStore3 } = await Promise.resolve().then(() => (init_db(), db_exports));
+      await getStore3().execute(
+        "UPDATE learned_endpoints SET misses = misses + 1, updated_at = NOW() WHERE host = ? AND path_prefix = ?",
+        [hit.host, hit.pathPrefix]
+      );
+    } catch {
+    }
+  })();
+}
+async function loadLearnedRecipes() {
+  try {
+    await ensureTable();
+    const { getStore: getStore3 } = await Promise.resolve().then(() => (init_db(), db_exports));
+    const rows = await getStore3().query(
+      `SELECT host, path_prefix, impersonate, headers_json, via, wins, misses, last_ok_at
+       FROM learned_endpoints WHERE misses < 3 AND (last_ok_at IS NULL OR last_ok_at > DATE_SUB(NOW(), INTERVAL 6 HOUR))`
+    );
+    for (const r of rows || []) {
+      let headers = {};
+      try {
+        headers = JSON.parse(String(r.headers_json || "{}"));
+      } catch {
+      }
+      cache2.set(keyOf(String(r.host), String(r.path_prefix)), {
+        host: String(r.host),
+        pathPrefix: String(r.path_prefix),
+        impersonate: String(r.impersonate || "chrome"),
+        headers,
+        via: String(r.via || "direct"),
+        wins: Number(r.wins) || 0,
+        misses: Number(r.misses) || 0,
+        lastOkAt: r.last_ok_at ? new Date(r.last_ok_at).toISOString() : null
+      });
+    }
+    if (cache2.size) log.info("Learned", "Learned endpoints warmed", { recipes: cache2.size });
+    return cache2.size;
+  } catch {
+    return 0;
+  }
+}
+function resetLearnedForTests() {
+  cache2.clear();
+}
+function learnedCount() {
+  return cache2.size;
+}
+var TTL_MS2, MAX_HEADERS, HEADER_VALUE_MAX, VOLATILE, cache2, tableReady;
+var init_learnedEndpoint = __esm({
+  "server/sources/learnedEndpoint.ts"() {
+    init_logger();
+    TTL_MS2 = 6 * 60 * 6e4;
+    MAX_HEADERS = 12;
+    HEADER_VALUE_MAX = 200;
+    VOLATILE = /^(cookie|authorization|auth|x-csrf|csrf|set-cookie|x-request-id|x-correlation-id|x-amz-|x-goog-|date|content-length)$/i;
+    cache2 = /* @__PURE__ */ new Map();
+    tableReady = null;
   }
 });
 
@@ -5337,6 +5529,8 @@ async function cffiFetchDirect(url, opts = {}) {
   });
 }
 async function cffiFetch(url, opts = {}) {
+  const { applyLearnedRecipe: applyLearnedRecipe2, rememberLearnedRecipe: rememberLearnedRecipe2, noteLearnedMiss: noteLearnedMiss2 } = await Promise.resolve().then(() => (init_learnedEndpoint(), learnedEndpoint_exports));
+  opts = applyLearnedRecipe2(url, opts);
   let direct = null;
   let directError = null;
   try {
@@ -5344,6 +5538,7 @@ async function cffiFetch(url, opts = {}) {
   } catch (e2) {
     directError = e2;
   }
+  if (direct && (direct.status === 403 || direct.status === 429)) noteLearnedMiss2(url);
   const { hostInPolicy: hostInPolicy2, isGatedResponse: isGatedResponse2, relayConfigured: relayConfigured2, edgeRelayFetch: edgeRelayFetch2, noteDirectGate: noteDirectGate2 } = await Promise.resolve().then(() => (init_edgeRelay(), edgeRelay_exports));
   const policyHit = hostInPolicy2(url);
   let gated = direct ? isGatedResponse2(direct.status, direct.body) : false;
@@ -5371,7 +5566,10 @@ async function cffiFetch(url, opts = {}) {
         error: err ? String(err.message || err) : void 0,
         ms: Date.now() - startedAt
       });
-      if (res && !legGated) return { ...res, via: "proxy" };
+      if (res && !legGated) {
+        void rememberLearnedRecipe2(url, { impersonate: opts.impersonate, headers: opts.headers, via: "proxy" });
+        return { ...res, via: "proxy" };
+      }
       if (res) {
         direct = res;
         gated = legGated;
@@ -5380,7 +5578,8 @@ async function cffiFetch(url, opts = {}) {
   }
   if (policyHit && relayConfigured2() && (gated || directError)) {
     const relayed = await edgeRelayFetch2(url, opts);
-    if (relayed) {
+    if (relayed && relayed.status === 200 && relayed.body) {
+      void rememberLearnedRecipe2(url, { impersonate: opts.impersonate, headers: opts.headers, via: String(relayed.via || "relay") });
       return {
         status: relayed.status,
         body: relayed.body,
@@ -5389,7 +5588,12 @@ async function cffiFetch(url, opts = {}) {
       };
     }
   }
-  if (direct) return { ...direct, via: "direct" };
+  if (direct) {
+    if (direct.status === 200 && direct.body) {
+      void rememberLearnedRecipe2(url, { impersonate: opts.impersonate, headers: opts.headers, via: "direct" });
+    }
+    return { ...direct, via: "direct" };
+  }
   throw directError || new AcquisitionError("SERVER_ERROR", "curl_cffi bridge unavailable");
 }
 var import_node_child_process, import_node_path2, import_node_fs2, import_node_url, import_meta, liveChildren, HELPER, PY_CANDIDATES, pyChoice, probeResults;
@@ -6927,7 +7131,7 @@ function __throughDeviceCacheForTest(kind, url, load10) {
 }
 async function viaDeviceRender(url, timeoutMs) {
   const { deviceRenderFetch: deviceRenderFetch2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
-  if (!deviceRenderAvailable(hostOf(url))) throw new Error("no WebView-capable phone online for this host");
+  if (!deviceRenderAvailable(hostOf2(url))) throw new Error("no WebView-capable phone online for this host");
   return throughDeviceCache("render", url, async () => {
     const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8e3), 12e3) });
     if (!res) throw new Error("device render did not answer in time");
@@ -6936,7 +7140,7 @@ async function viaDeviceRender(url, timeoutMs) {
 }
 async function viaDevice(url, timeoutMs) {
   const { deviceEgressFetch: deviceEgressFetch2, deviceEgressAvailable: deviceEgressAvailable2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
-  if (!deviceEgressAvailable2(hostOf(url))) throw new Error("no opted-in device online for this host");
+  if (!deviceEgressAvailable2(hostOf2(url))) throw new Error("no opted-in device online for this host");
   return throughDeviceCache("fetch", url, async () => {
     const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 8e3) });
     if (!res) throw new Error("device pool did not answer in time");
@@ -6993,7 +7197,7 @@ async function ensureScoreboard() {
     schemaReady = false;
   }
 }
-async function learn(host, via) {
+async function learn(host, via, url = "") {
   await ensureScoreboard();
   const current2 = rescueOrderFor(host);
   const next = [via, ...current2.filter((v) => v !== via)];
@@ -7005,6 +7209,11 @@ async function learn(host, via) {
        ON DUPLICATE KEY UPDATE wins = wins + 1, last_ok_at = NOW()`,
       [host, via]
     );
+  } catch {
+  }
+  try {
+    const { rememberLearnedRecipe: rememberLearnedRecipe2 } = await Promise.resolve().then(() => (init_learnedEndpoint(), learnedEndpoint_exports));
+    if (url) void rememberLearnedRecipe2(url, { impersonate: "chrome", via: String(via) });
   } catch {
   }
 }
@@ -7020,7 +7229,7 @@ async function penalise(host, via) {
   } catch {
   }
 }
-function hostOf(url) {
+function hostOf2(url) {
   try {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
   } catch {
@@ -7074,7 +7283,7 @@ function looksUsable(status, body, minHtmlBytes, validate) {
   return { ok: true };
 }
 async function rescueFetch(url, opts = {}) {
-  const host = opts.host || hostOf(url);
+  const host = opts.host || hostOf2(url);
   const minHtmlBytes = opts.minHtmlBytes ?? 2e3;
   const timeoutMs = opts.timeoutMs ?? 25e3;
   const maxRungs = Math.max(1, opts.maxRungs ?? 4);
@@ -7093,7 +7302,7 @@ async function rescueFetch(url, opts = {}) {
       if (res.body.length > best.body.length) best = res;
       attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started4 });
       if (verdict.ok) {
-        if (via !== "direct") await learn(host, via);
+        if (via !== "direct") await learn(host, via, url);
         log.info("Rescue", `${host} answered via ${via}`, { bytes: res.body.length, ms: Date.now() - started4 });
         return { status: res.status, body: res.body, via, attempts, exhausted: false };
       }
@@ -9570,7 +9779,7 @@ async function fetchRateFrom(source) {
   }
 }
 async function usdToInrRate() {
-  if (cache2 && Date.now() - cache2.fetchedAt < TTL_MS2) return { rate: cache2.rate, source: cache2.source };
+  if (cache3 && Date.now() - cache3.fetchedAt < TTL_MS3) return { rate: cache3.rate, source: cache3.source };
   const sources2 = [
     "https://open.er-api.com/v6/latest/USD",
     "https://api.exchangerate-api.com/v4/latest/USD"
@@ -9578,18 +9787,18 @@ async function usdToInrRate() {
   for (const src2 of sources2) {
     const rate = await fetchRateFrom(src2);
     if (rate) {
-      cache2 = { rate, source: new URL(src2).host, fetchedAt: Date.now() };
-      return { rate, source: cache2.source };
+      cache3 = { rate, source: new URL(src2).host, fetchedAt: Date.now() };
+      return { rate, source: cache3.source };
     }
   }
   return null;
 }
-var cache2, TTL_MS2;
+var cache3, TTL_MS3;
 var init_fxRates = __esm({
   "server/common/fxRates.ts"() {
     init_curlCffiFetch();
-    cache2 = null;
-    TTL_MS2 = 60 * 60 * 1e3;
+    cache3 = null;
+    TTL_MS3 = 60 * 60 * 1e3;
   }
 });
 
@@ -10397,7 +10606,7 @@ async function resolveAirport(city, codeHint) {
   return cityToAirport(city);
 }
 async function loadAirports() {
-  if (cache3 && Date.now() - cache3.at < TTL_OK) return cache3.byCity;
+  if (cache4 && Date.now() - cache4.at < TTL_OK) return cache4.byCity;
   const res = await fetch(URL_DAT, { signal: AbortSignal.timeout(15e3) });
   if (!res.ok) throw new Error(`airports.dat HTTP ${res.status}`);
   const text2 = await res.text();
@@ -10435,7 +10644,7 @@ async function loadAirports() {
     if (bucket) bucket.push(ap);
     else byCity.set(key, [ap]);
   }
-  cache3 = { at: Date.now(), byCity };
+  cache4 = { at: Date.now(), byCity };
   return byCity;
 }
 async function cityToAirport(city) {
@@ -10466,7 +10675,7 @@ async function cityToAirport(city) {
     return { code: null, city, country: "" };
   }
 }
-var URL_DAT, PREFERRED, PREF_RANK, IATA, TTL_OK, TTL_MISS, cache3, missCache, norm3;
+var URL_DAT, PREFERRED, PREF_RANK, IATA, TTL_OK, TTL_MISS, cache4, missCache, norm3;
 var init_airportLookup = __esm({
   "server/common/airportLookup.ts"() {
     init_logger();
@@ -10616,7 +10825,7 @@ var init_airportLookup = __esm({
     };
     TTL_OK = 24 * 36e5;
     TTL_MISS = 10 * 6e4;
-    cache3 = null;
+    cache4 = null;
     missCache = /* @__PURE__ */ new Map();
     norm3 = (s) => s.toLowerCase().replace(/[’'’.]/g, "").replace(/\s+/g, " ").trim();
   }
@@ -10688,7 +10897,7 @@ var init_mmtListing = __esm({
 });
 
 // server/nearby/webImages.ts
-function hostOf2(url) {
+function hostOf3(url) {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
@@ -10696,7 +10905,7 @@ function hostOf2(url) {
   }
 }
 function hostAllowed2(url) {
-  const host = hostOf2(url);
+  const host = hostOf3(url);
   if (!host || !/^https?:\/\//i.test(url)) return false;
   if (BAD_HOSTS.some((b) => host.includes(b))) return false;
   const path22 = (() => {
@@ -10716,7 +10925,7 @@ async function bingImages(query, opts = {}) {
   const q5 = String(query || "").trim();
   if (!q5) return [];
   const key = q5.toLowerCase();
-  const hit = cache4.get(key);
+  const hit = cache5.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.rows;
   const url = `https://www.bing.com/images/search?q=${encodeURIComponent(q5)}&form=HDRSC2&mkt=en-IN&first=1&count=${Math.min(30, Math.max(5, opts.count || 20))}`;
   let rows = [];
@@ -10734,7 +10943,7 @@ async function bingImages(query, opts = {}) {
         if (!hostAllowed2(image)) continue;
         const title = decodeEntities((chunk2.match(/t&quot;:&quot;(.*?)&quot;/) || [])[1] || "");
         const page = decodeEntities((chunk2.match(/purl&quot;:&quot;(.*?)&quot;/) || [])[1] || "");
-        rows.push({ image, page, title, host: hostOf2(image) });
+        rows.push({ image, page, title, host: hostOf3(image) });
       }
     }
   } catch (e2) {
@@ -10742,9 +10951,9 @@ async function bingImages(query, opts = {}) {
     rows = [];
   }
   const ttl = rows.length ? CACHE_TTL_MS : 15 * 6e4;
-  cache4.set(key, { at: Date.now() - (rows.length ? 0 : CACHE_TTL_MS - ttl), rows });
-  if (cache4.size > 600) {
-    for (const [k] of [...cache4.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 200)) cache4.delete(k);
+  cache5.set(key, { at: Date.now() - (rows.length ? 0 : CACHE_TTL_MS - ttl), rows });
+  if (cache5.size > 600) {
+    for (const [k] of [...cache5.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 200)) cache5.delete(k);
   }
   return rows;
 }
@@ -10790,7 +10999,7 @@ function resolveProxiedImage(token) {
     if (!/^https?:\/\//i.test(url)) return null;
     if (Number(j?.e) < Date.now()) return null;
     if (!hostAllowed2(url)) return null;
-    const host = hostOf2(url);
+    const host = hostOf3(url);
     if (!host.includes(".") || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return null;
     if (/(^|\.)(localhost|internal|local|arpa)$/.test(host)) return null;
     return url;
@@ -10798,7 +11007,7 @@ function resolveProxiedImage(token) {
     return null;
   }
 }
-var import_node_crypto3, BAD_HOSTS, BAD_WORDS, IMAGE_EXT, IMAGE_CDN_HINT, cache4, CACHE_TTL_MS, PROXY_TTL_MS;
+var import_node_crypto3, BAD_HOSTS, BAD_WORDS, IMAGE_EXT, IMAGE_CDN_HINT, cache5, CACHE_TTL_MS, PROXY_TTL_MS;
 var init_webImages = __esm({
   "server/nearby/webImages.ts"() {
     import_node_crypto3 = __toESM(require("node:crypto"), 1);
@@ -10853,7 +11062,7 @@ var init_webImages = __esm({
     BAD_WORDS = /logo|icon|favicon|sprite|placeholder|avatar|map\b|maps|screenshot|banner-ad|watermark|noimage|no-image|default[-_]?image|coming[-_]?soon|storefront-icon/i;
     IMAGE_EXT = /\.(jpe?g|png|webp)(\?|$)/i;
     IMAGE_CDN_HINT = /(^|\.)(images?|img|cdn|static|media|assets|photo|photos|pic|pics)\./i;
-    cache4 = /* @__PURE__ */ new Map();
+    cache5 = /* @__PURE__ */ new Map();
     CACHE_TTL_MS = 12 * 60 * 6e4;
     PROXY_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
   }
@@ -11045,7 +11254,7 @@ async function resolvePlacePhoto(input) {
   const city = input.city || null;
   const category = input.category || null;
   const key = cacheKey(ev, input.name, city, category);
-  const hit = cache5.get(key);
+  const hit = cache6.get(key);
   if (hit && Date.now() - hit.at < (hit.hit ? CACHE_TTL_MS2 : MISS_TTL_MS)) return hit.hit;
   const deadline = Date.now() + Math.max(800, Number(input.timeoutMs) || 4e3);
   const left = () => Math.max(700, deadline - Date.now());
@@ -11078,10 +11287,10 @@ async function resolvePlacePhoto(input) {
   if (!found && (!addressLike || tokens3.length >= 2)) {
     found = await webImageForPlace(input.name, city, tokens3, category, left());
   }
-  cache5.set(key, { hit: found, at: Date.now() });
-  if (cache5.size > 1200) {
-    const drop = [...cache5.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 400);
-    for (const [k] of drop) cache5.delete(k);
+  cache6.set(key, { hit: found, at: Date.now() });
+  if (cache6.size > 1200) {
+    const drop = [...cache6.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 400);
+    for (const [k] of drop) cache6.delete(k);
   }
   if (found) log.info("nearby", `photo resolved (${found.tier}) for "${input.name}"`, { city });
   return found;
@@ -11112,7 +11321,7 @@ function isTileUrl(url) {
   const u = String(url || "");
   return /\/nearby-assets\//.test(u) || u.includes("/api/nearby/tile");
 }
-var import_node_fs4, import_node_path4, GENERIC_TOKENS, CATEGORY_WORDS, NOT_A_PLACE2, NOT_A_PHOTO, IS_PHOTO, UA2, COMMONS_WIDTH, MAX_KM, cache5, CACHE_TTL_MS2, MISS_TTL_MS, ASSET_ORIGIN, PHOTO_POOL;
+var import_node_fs4, import_node_path4, GENERIC_TOKENS, CATEGORY_WORDS, NOT_A_PLACE2, NOT_A_PHOTO, IS_PHOTO, UA2, COMMONS_WIDTH, MAX_KM, cache6, CACHE_TTL_MS2, MISS_TTL_MS, ASSET_ORIGIN, PHOTO_POOL;
 var init_photos = __esm({
   "server/nearby/photos.ts"() {
     import_node_fs4 = __toESM(require("node:fs"), 1);
@@ -11249,7 +11458,7 @@ var init_photos = __esm({
     UA2 = "Try1Second/1.0 (nearby photos; https://try1second.com)";
     COMMONS_WIDTH = 640;
     MAX_KM = 40;
-    cache5 = /* @__PURE__ */ new Map();
+    cache6 = /* @__PURE__ */ new Map();
     CACHE_TTL_MS2 = 12 * 60 * 6e4;
     MISS_TTL_MS = 20 * 6e4;
     ASSET_ORIGIN = (process.env.PUBLIC_ORIGIN || process.env.SITE_ORIGIN || "https://www.try1second.com").replace(/\/+$/, "");
@@ -25369,7 +25578,7 @@ var init_indriveIntercity = __esm({
 
 // server/common/geoProxy.ts
 async function throttledNominatim(path22) {
-  const hit = cache6.get(path22);
+  const hit = cache7.get(path22);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const wait = lastCallAt + MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -25384,8 +25593,8 @@ async function throttledNominatim(path22) {
       return null;
     }
     const value = await r.json();
-    if (cache6.size >= CACHE_MAX) cache6.delete(cache6.keys().next().value);
-    cache6.set(path22, { at: Date.now(), value });
+    if (cache7.size >= CACHE_MAX) cache7.delete(cache7.keys().next().value);
+    cache7.set(path22, { at: Date.now(), value });
     return value;
   } catch (e2) {
     log.warn("GeoProxy", `Nominatim unreachable: ${String(e2?.message || e2).slice(0, 80)}`);
@@ -25463,7 +25672,7 @@ async function nominatimFallbackForPhoton(path22) {
   };
 }
 async function throttledPhoton(path22) {
-  const hit = cache6.get(`photon:${path22}`);
+  const hit = cache7.get(`photon:${path22}`);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   if (Date.now() < photonDownUntil) return nominatimFallbackForPhoton(path22);
   const wait = lastPhotonAt + PHOTON_MIN_INTERVAL_MS - Date.now();
@@ -25476,8 +25685,8 @@ async function throttledPhoton(path22) {
     });
     if (r.ok) {
       const value = await r.json();
-      if (cache6.size >= CACHE_MAX) cache6.delete(cache6.keys().next().value);
-      cache6.set(`photon:${path22}`, { at: Date.now(), value });
+      if (cache7.size >= CACHE_MAX) cache7.delete(cache7.keys().next().value);
+      cache7.set(`photon:${path22}`, { at: Date.now(), value });
       return value;
     }
     if (r.status >= 500 || r.status === 429) photonDownUntil = Date.now() + PHOTON_DOWN_MS;
@@ -25487,7 +25696,7 @@ async function throttledPhoton(path22) {
     log.warn("GeoProxy", `Photon unreachable: ${String(e2?.message || e2).slice(0, 80)}; using Nominatim fallback for 5 min`);
   }
   const fallback = await nominatimFallbackForPhoton(path22);
-  if (fallback && cache6.size < CACHE_MAX) cache6.set(`photon:${path22}`, { at: Date.now(), value: fallback });
+  if (fallback && cache7.size < CACHE_MAX) cache7.set(`photon:${path22}`, { at: Date.now(), value: fallback });
   return fallback;
 }
 function photonFeatureToPlace(f, near) {
@@ -25548,14 +25757,14 @@ async function geoSuggest(q5, opts = {}) {
   const near = Number.isFinite(opts.lat) && Number.isFinite(opts.lng) ? { lat: opts.lat, lng: opts.lng } : void 0;
   return feats.map((f) => photonFeatureToPlace(f, near)).filter((p) => p !== null).slice(0, limit);
 }
-var UA3, NOMINATIM, cache6, CACHE_MS, CACHE_MAX, lastCallAt, MIN_INTERVAL_MS, PHOTON, lastPhotonAt, PHOTON_MIN_INTERVAL_MS, photonDownUntil, PHOTON_DOWN_MS, PHOTON_TIMEOUT_MS;
+var UA3, NOMINATIM, cache7, CACHE_MS, CACHE_MAX, lastCallAt, MIN_INTERVAL_MS, PHOTON, lastPhotonAt, PHOTON_MIN_INTERVAL_MS, photonDownUntil, PHOTON_DOWN_MS, PHOTON_TIMEOUT_MS;
 var init_geoProxy = __esm({
   "server/common/geoProxy.ts"() {
     init_logger();
     init_cityAlias();
     UA3 = "Try1SecondBot/1.0 (https://www.try1second.com; independent metasearch)";
     NOMINATIM = "https://nominatim.openstreetmap.org";
-    cache6 = /* @__PURE__ */ new Map();
+    cache7 = /* @__PURE__ */ new Map();
     CACHE_MS = 24 * 60 * 6e4;
     CACHE_MAX = 800;
     lastCallAt = 0;
@@ -30239,7 +30448,7 @@ function pickImage3(hit, imageHost) {
 }
 async function resolveOpenProductImage(want, opts = {}) {
   const key = `${String(want.brand || "").toLowerCase()}|${String(want.name || "").toLowerCase()}`;
-  const hit = cache7.get(key);
+  const hit = cache8.get(key);
   const ttl = hit?.url ? CACHE_TTL_MS4 : MISS_TTL_MS2;
   if (hit && Date.now() - hit.at < ttl) {
     return hit.url ? { url: hit.url, source: hit.source || CATALOGUES[0].id, score: 1 } : null;
@@ -30281,13 +30490,13 @@ async function resolveOpenProductImage(want, opts = {}) {
     }
     if (best) break;
   }
-  cache7.set(key, { at: Date.now(), url: best?.url || null, source: best?.source });
+  cache8.set(key, { at: Date.now(), url: best?.url || null, source: best?.source });
   return best ? { url: best.url, source: best.source, score: best.score } : null;
 }
 function resetOpenImageBudget() {
   lookupsThisSweep = 0;
 }
-var SEARCH_URL, CATALOGUES, CACHE_TTL_MS4, MISS_TTL_MS2, MAX_LOOKUPS_PER_SWEEP, cache7, lookupsThisSweep, STOP;
+var SEARCH_URL, CATALOGUES, CACHE_TTL_MS4, MISS_TTL_MS2, MAX_LOOKUPS_PER_SWEEP, cache8, lookupsThisSweep, STOP;
 var init_openProductImage = __esm({
   "server/images/openProductImage.ts"() {
     SEARCH_URL = "https://search.openfoodfacts.org/search";
@@ -30299,7 +30508,7 @@ var init_openProductImage = __esm({
     CACHE_TTL_MS4 = 6 * 60 * 6e4;
     MISS_TTL_MS2 = 30 * 6e4;
     MAX_LOOKUPS_PER_SWEEP = Math.max(12, Number(process.env.T1S_OPEN_IMAGE_LOOKUPS || 60));
-    cache7 = /* @__PURE__ */ new Map();
+    cache8 = /* @__PURE__ */ new Map();
     lookupsThisSweep = 0;
     STOP = /* @__PURE__ */ new Set([
       "with",
@@ -32892,7 +33101,7 @@ function runHarvester(target, timeoutMs) {
     }
   });
 }
-function hostOf3(u) {
+function hostOf4(u) {
   try {
     return new URL(u).host;
   } catch {
@@ -32910,7 +33119,7 @@ async function harvestRecipe(id, target) {
   }
   const recipe = {
     id,
-    host: hostOf3(target.url),
+    host: hostOf4(target.url),
     pageUrl: raw.finalUrl || target.url,
     capturedAt: Date.now(),
     userAgent: raw.userAgent,
@@ -33521,7 +33730,7 @@ var init_movies = __esm({
             const gwBundle = gwCity ? await cachedGwAggregates(gwCity, GW_COLD_WAIT_MS, queryTerm) : null;
             const aggs = gwBundle?.aggs || null;
             const host = gwBundle?.host || "district";
-            const keyOf4 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
+            const keyOf5 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
             for (const o of cards.slice(0, 14)) {
               try {
                 const agg = matchAgg(aggs, String(o.title || ""));
@@ -33545,9 +33754,9 @@ var init_movies = __esm({
                   delete o.attributes["seat_url"];
                   delete o.attributes["book_note"];
                   o.evidence.extractedFields = [...o.evidence.extractedFields || [], "price_min", "price_max", "theatres", "shows_today"];
-                  bmsLastPrice.set(keyOf4(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
+                  bmsLastPrice.set(keyOf5(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
                 } else {
-                  const last = bmsLastPrice.get(keyOf4(o));
+                  const last = bmsLastPrice.get(keyOf5(o));
                   if (last && Date.now() - last.at < 24 * 36e5) {
                     o.price = last.price;
                     o.attributes = o.attributes || {};
@@ -37627,13 +37836,13 @@ var init_freshness = __esm({
 
 // server/pipeline/lenderLogo.ts
 function load7() {
-  if (cache8) return cache8;
+  if (cache9) return cache9;
   try {
-    cache8 = JSON.parse(import_node_fs7.default.readFileSync(CACHE_FILE, "utf8"));
+    cache9 = JSON.parse(import_node_fs7.default.readFileSync(CACHE_FILE, "utf8"));
   } catch {
-    cache8 = {};
+    cache9 = {};
   }
-  return cache8;
+  return cache9;
 }
 function persist2() {
   if (saveTimer2) return;
@@ -37641,7 +37850,7 @@ function persist2() {
     saveTimer2 = null;
     try {
       import_node_fs7.default.mkdirSync(import_node_path7.default.dirname(CACHE_FILE), { recursive: true });
-      import_node_fs7.default.writeFileSync(CACHE_FILE, JSON.stringify(cache8 || {}));
+      import_node_fs7.default.writeFileSync(CACHE_FILE, JSON.stringify(cache9 || {}));
     } catch {
     }
   }, 1500);
@@ -37725,7 +37934,7 @@ function resolveLenderLogo(rawName) {
   inflight3.set(key, p);
   return p;
 }
-var import_node_fs7, import_node_path7, UA5, CACHE_FILE, MISS_TTL_MS3, FETCH_TIMEOUT_MS, cache8, inflight3, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
+var import_node_fs7, import_node_path7, UA5, CACHE_FILE, MISS_TTL_MS3, FETCH_TIMEOUT_MS, cache9, inflight3, saveTimer2, LENDER_ALIAS, OTHER_BANK_TOKENS, STOP_TOKENS, normTokens;
 var init_lenderLogo = __esm({
   "server/pipeline/lenderLogo.ts"() {
     import_node_fs7 = __toESM(require("node:fs"), 1);
@@ -37734,7 +37943,7 @@ var init_lenderLogo = __esm({
     CACHE_FILE = import_node_path7.default.join(process.cwd(), "data", "lender-logos-v2.json");
     MISS_TTL_MS3 = 7 * 864e5;
     FETCH_TIMEOUT_MS = 4e3;
-    cache8 = null;
+    cache9 = null;
     inflight3 = /* @__PURE__ */ new Map();
     saveTimer2 = null;
     LENDER_ALIAS = {
@@ -38056,7 +38265,7 @@ async function convert(dest) {
   if (!ekaroEnabled()) return null;
   const url = new URL(dest);
   const host = url.hostname.replace(/^www\./, "");
-  const hit = cache9.get(host);
+  const hit = cache10.get(host);
   if (hit && Date.now() - hit.at < (hit.link ? POS_TTL_MS : NEG_TTL_MS)) return hit.link;
   const pending = inFlight.get(host);
   if (pending) return pending;
@@ -38076,19 +38285,19 @@ async function convert(dest) {
           console.warn("[Ekaro] API key rejected (401/403) \u2014 exits stay direct until a valid EKARO_API_KEY is set");
           authWarned = true;
         }
-        cache9.set(host, { link: null, at: Date.now() });
+        cache10.set(host, { link: null, at: Date.now() });
         return null;
       }
       if (!res.ok) {
-        cache9.set(host, { link: null, at: Date.now() });
+        cache10.set(host, { link: null, at: Date.now() });
         return null;
       }
       const json = await res.json().catch(() => null);
       const link = extractLink(json, dest);
-      cache9.set(host, { link, at: Date.now() });
+      cache10.set(host, { link, at: Date.now() });
       return link;
     } catch {
-      cache9.set(host, { link: null, at: Date.now() });
+      cache10.set(host, { link: null, at: Date.now() });
       return null;
     } finally {
       inFlight.delete(host);
@@ -38106,16 +38315,16 @@ async function ekaroTrackingUrl(dest) {
   }
 }
 function ekaroStats() {
-  return { enabled: ekaroEnabled(), domainsCached: cache9.size };
+  return { enabled: ekaroEnabled(), domainsCached: cache10.size };
 }
-var EKARO_ENDPOINT, POS_TTL_MS, NEG_TTL_MS, FETCH_TIMEOUT_MS2, cache9, inFlight, authWarned, trimUrl;
+var EKARO_ENDPOINT, POS_TTL_MS, NEG_TTL_MS, FETCH_TIMEOUT_MS2, cache10, inFlight, authWarned, trimUrl;
 var init_ekaro = __esm({
   "server/affiliate/ekaro/index.ts"() {
     EKARO_ENDPOINT = "https://ekaro-api.affiliaters.in/api/converter";
     POS_TTL_MS = 6 * 60 * 60 * 1e3;
     NEG_TTL_MS = 60 * 60 * 1e3;
     FETCH_TIMEOUT_MS2 = 2500;
-    cache9 = /* @__PURE__ */ new Map();
+    cache10 = /* @__PURE__ */ new Map();
     inFlight = /* @__PURE__ */ new Map();
     authWarned = false;
     trimUrl = (u) => u.replace(/[.,;!)'"\]]+$/, "");
@@ -40106,7 +40315,7 @@ var init_merchantLogos = __esm({
 });
 
 // server/pipeline/brandImage.ts
-function hostOf4(u) {
+function hostOf5(u) {
   try {
     return u ? new URL(u).hostname.replace(/^www\./, "") : void 0;
   } catch {
@@ -40131,7 +40340,7 @@ function brandImageFor(o) {
   if (hd) return hd;
   let dom = BRAND_DOMAIN.find(([re]) => re.test(label))?.[1];
   if (!dom) {
-    const h = hostOf4(o.sellerUrl);
+    const h = hostOf5(o.sellerUrl);
     if (h && !DATA_HOST.test(h)) dom = h;
   }
   return dom ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=128` : void 0;
@@ -40440,7 +40649,7 @@ var init_brandImage = __esm({
 });
 
 // server/pipeline/productImages.ts
-async function ensureTable() {
+async function ensureTable2() {
   if (ensured2) return;
   await getStore().execute(`CREATE TABLE IF NOT EXISTS product_images (
     img_key VARCHAR(160) PRIMARY KEY,
@@ -40517,13 +40726,13 @@ async function lookupProductImage(seller, dish) {
   return null;
 }
 async function cachedImage(key) {
-  await ensureTable();
+  await ensureTable2();
   const rows = await getStore().query("SELECT url FROM product_images WHERE img_key = ?", [key]);
   const row = rows?.[0] || rows?.rows?.[0];
   return row?.url ? String(row.url) : null;
 }
 async function rememberImage(key, url) {
-  await ensureTable();
+  await ensureTable2();
   await getStore().execute("INSERT IGNORE INTO product_images (img_key, url, source) VALUES (?, ?, ?)", [key, url, "bing-images"]);
 }
 async function withProductImages(offers, budget2 = 5) {
@@ -42983,7 +43192,7 @@ function normalizeClockTime(value) {
   return null;
 }
 function remember(entry) {
-  const key = keyOf(entry.flightNo, entry.route);
+  const key = keyOf2(entry.flightNo, entry.route);
   const prev = memory2.get(key);
   if (prev && prev.observedAt > entry.observedAt) return;
   memory2.set(key, entry);
@@ -42993,8 +43202,8 @@ function remember(entry) {
   }
   void persist3(entry);
 }
-async function ensureTable2() {
-  if (tableReady) return true;
+async function ensureTable3() {
+  if (tableReady2) return true;
   try {
     await getStore().execute(
       `CREATE TABLE IF NOT EXISTS flight_schedules (
@@ -43009,7 +43218,7 @@ async function ensureTable2() {
          PRIMARY KEY (flight_no, route)
        )`
     );
-    tableReady = true;
+    tableReady2 = true;
     return true;
   } catch {
     return false;
@@ -43017,11 +43226,11 @@ async function ensureTable2() {
 }
 async function persist3(entry) {
   if (!persistEnabled()) return;
-  const key = keyOf(entry.flightNo, entry.route);
+  const key = keyOf2(entry.flightNo, entry.route);
   if (pendingWrites.has(key)) return;
   pendingWrites.add(key);
   try {
-    if (!await ensureTable2()) return;
+    if (!await ensureTable3()) return;
     await getStore().execute(
       `INSERT INTO flight_schedules (flight_no, route, departure, arrival, duration_minutes, stops, airline, observed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -43061,10 +43270,10 @@ function learnFlightSchedules(offers) {
 }
 function lookup2(flightNo2, route2) {
   if (route2) {
-    const exact = memory2.get(keyOf(flightNo2, route2));
+    const exact = memory2.get(keyOf2(flightNo2, route2));
     if (exact) return exact;
   }
-  const global = memory2.get(keyOf(flightNo2, null));
+  const global = memory2.get(keyOf2(flightNo2, null));
   if (global) return global;
   let found = null;
   for (const entry of memory2.values()) {
@@ -43125,16 +43334,16 @@ function hasFlightSchedule(item) {
   const fromRow = timesOf(item);
   return !!(fromRow.departure && fromRow.arrival);
 }
-var MAX_ENTRIES2, persistEnabled, memory2, tableReady, pendingWrites, keyOf, attr, DEP_KEYS2, ARR_KEYS2, textTimes, timesOf, routeOf, flightNoOf;
+var MAX_ENTRIES2, persistEnabled, memory2, tableReady2, pendingWrites, keyOf2, attr, DEP_KEYS2, ARR_KEYS2, textTimes, timesOf, routeOf, flightNoOf;
 var init_flightSchedule = __esm({
   "server/common/flightSchedule.ts"() {
     init_db();
     MAX_ENTRIES2 = 4e3;
     persistEnabled = () => process.env.NODE_ENV !== "test" && process.env.T1S_SCHEDULE_DB !== "off";
     memory2 = /* @__PURE__ */ new Map();
-    tableReady = false;
+    tableReady2 = false;
     pendingWrites = /* @__PURE__ */ new Set();
-    keyOf = (flightNo2, route2) => `${flightNo2}|${route2 || "*"}`;
+    keyOf2 = (flightNo2, route2) => `${flightNo2}|${route2 || "*"}`;
     attr = (offer, ...keys) => {
       const src2 = offer?.attributes || offer?.specs || {};
       for (const k of keys) {
@@ -49688,7 +49897,7 @@ var init_interstitial = __esm({
 });
 
 // server/affiliate/appTargets.ts
-function hostOf5(url) {
+function hostOf6(url) {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
@@ -49696,13 +49905,13 @@ function hostOf5(url) {
   }
 }
 function directAppTarget(destinationUrl) {
-  const host = hostOf5(destinationUrl);
+  const host = hostOf6(destinationUrl);
   if (!host) return null;
   for (const [re, target] of BY_HOST) if (re.test(host)) return target;
   return null;
 }
 function keepsWebviewExit(destinationUrl) {
-  const host = hostOf5(destinationUrl);
+  const host = hostOf6(destinationUrl);
   if (!host) return false;
   return WEBVIEW_ONLY_HOSTS.some(([re]) => re.test(host));
 }
@@ -49790,7 +49999,7 @@ var init_appTargets = __esm({
 
 // server/common/cabDeeplink.ts
 async function getCabDeeplinkConfig() {
-  if (cache10 && Date.now() - cache10.at < CACHE_MS2) return cache10.v;
+  if (cache11 && Date.now() - cache11.at < CACHE_MS2) return cache11.v;
   let merged = { ...DEFAULTS2 };
   try {
     const rows = await getStore().query("SELECT v FROM app_settings WHERE k = ?", [KEY]);
@@ -49801,7 +50010,7 @@ async function getCabDeeplinkConfig() {
   } catch (e2) {
     log.debug("CabDeeplink", `app_settings read skipped: ${String(e2?.message || e2).slice(0, 60)}`);
   }
-  cache10 = { at: Date.now(), v: merged };
+  cache11 = { at: Date.now(), v: merged };
   return merged;
 }
 async function saveCabDeeplinkConfig(patch) {
@@ -49820,7 +50029,7 @@ async function saveCabDeeplinkConfig(patch) {
     "INSERT INTO app_settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)",
     [KEY, JSON.stringify(next)]
   );
-  cache10 = { at: Date.now(), v: next };
+  cache11 = { at: Date.now(), v: next };
   return next;
 }
 function sanitizeParams(raw) {
@@ -49915,7 +50124,7 @@ function numParam(v) {
   const n = Number(v);
   return Number.isFinite(n) && (n !== 0 || String(v).trim() === "0") ? n : null;
 }
-var DEFAULTS2, KEY, cache10, CACHE_MS2, encJson;
+var DEFAULTS2, KEY, cache11, CACHE_MS2, encJson;
 var init_cabDeeplink = __esm({
   "server/common/cabDeeplink.ts"() {
     init_db();
@@ -49932,7 +50141,7 @@ var init_cabDeeplink = __esm({
       rapidoEnabled: true
     };
     KEY = "cab_deeplinks";
-    cache10 = null;
+    cache11 = null;
     CACHE_MS2 = 6e4;
     encJson = (v) => encodeURIComponent(JSON.stringify(v));
   }
@@ -49940,13 +50149,13 @@ var init_cabDeeplink = __esm({
 
 // server/pipeline/merchantCrispLogo.ts
 function load8() {
-  if (cache11) return cache11;
+  if (cache12) return cache12;
   try {
-    cache11 = JSON.parse(import_node_fs9.default.readFileSync(CACHE_FILE2, "utf8"));
+    cache12 = JSON.parse(import_node_fs9.default.readFileSync(CACHE_FILE2, "utf8"));
   } catch {
-    cache11 = {};
+    cache12 = {};
   }
-  return cache11;
+  return cache12;
 }
 function persist4() {
   if (saveTimer3) return;
@@ -49954,7 +50163,7 @@ function persist4() {
     saveTimer3 = null;
     try {
       import_node_fs9.default.mkdirSync(import_node_path9.default.dirname(CACHE_FILE2), { recursive: true });
-      import_node_fs9.default.writeFileSync(CACHE_FILE2, JSON.stringify(cache11 || {}));
+      import_node_fs9.default.writeFileSync(CACHE_FILE2, JSON.stringify(cache12 || {}));
     } catch {
     }
   }, 1500);
@@ -50014,7 +50223,7 @@ function resolveMerchantCrispLogo(rawName) {
   inflight5.set(key, p);
   return p;
 }
-var import_node_fs9, import_node_path9, UA6, CACHE_FILE2, MISS_TTL_MS4, FETCH_TIMEOUT_MS3, cache11, inflight5, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
+var import_node_fs9, import_node_path9, UA6, CACHE_FILE2, MISS_TTL_MS4, FETCH_TIMEOUT_MS3, cache12, inflight5, saveTimer3, MERCHANT_ALIAS, MERCHANT_DESC_RX;
 var init_merchantCrispLogo = __esm({
   "server/pipeline/merchantCrispLogo.ts"() {
     import_node_fs9 = __toESM(require("node:fs"), 1);
@@ -50023,7 +50232,7 @@ var init_merchantCrispLogo = __esm({
     CACHE_FILE2 = import_node_path9.default.join(process.cwd(), "data", "merchant-crisp-logos.json");
     MISS_TTL_MS4 = 7 * 864e5;
     FETCH_TIMEOUT_MS3 = 4e3;
-    cache11 = null;
+    cache12 = null;
     inflight5 = /* @__PURE__ */ new Map();
     saveTimer3 = null;
     MERCHANT_ALIAS = {
@@ -50347,11 +50556,11 @@ function techCategoryOf(title) {
   for (const [rx, c] of TECH_CATS) if (rx.test(s)) return c;
   return "gadget";
 }
-function roundRobinSpread(items, keyOf4, maxPerKey, target) {
+function roundRobinSpread(items, keyOf5, maxPerKey, target) {
   const byKey = /* @__PURE__ */ new Map();
   const order = [];
   for (const it of items) {
-    const k = keyOf4(it);
+    const k = keyOf5(it);
     if (!byKey.has(k)) {
       byKey.set(k, []);
       order.push(k);
@@ -52243,7 +52452,7 @@ function readSubject(sessionId) {
   if (!sessionId) return null;
   const slot2 = store6.get(sessionId);
   if (!slot2) return null;
-  if (Date.now() - slot2.touchedAt > TTL_MS3) {
+  if (Date.now() - slot2.touchedAt > TTL_MS4) {
     store6.delete(sessionId);
     return null;
   }
@@ -52355,10 +52564,10 @@ function subjectFromAnswer(vertical, query, rows, ctx = {}) {
     at: Date.now()
   };
 }
-var TTL_MS3, MAX_SESSIONS, store6, SITE_NAMES, FOLLOW_VOCAB, ASK_MORE, ASK_WHY_ONLY, ASK_CHEAPER, ASK_DETAIL, ASK_REPEAT, UNITS, CONSTRAINT_WORDS, PARTICLES, inr2;
+var TTL_MS4, MAX_SESSIONS, store6, SITE_NAMES, FOLLOW_VOCAB, ASK_MORE, ASK_WHY_ONLY, ASK_CHEAPER, ASK_DETAIL, ASK_REPEAT, UNITS, CONSTRAINT_WORDS, PARTICLES, inr2;
 var init_assistantThread = __esm({
   "server/lens/assistantThread.ts"() {
-    TTL_MS3 = 60 * 6e4;
+    TTL_MS4 = 60 * 6e4;
     MAX_SESSIONS = 2e3;
     store6 = /* @__PURE__ */ new Map();
     SITE_NAMES = /\b(blinkit|zepto|instamart|swiggy\s*instamart|bigbasket|big\s*basket|jiomart|jio\s*mart|dmart|d\s*mart|dunzo|flipkart\s*minutes|flipkart|amazon|ajio|myntra|shopsy|nykaa|tatacliq|tata\s*cliq|croma|reliance\s*digital|snapdeal|paytm\s*mall|swiggy|zomato|dominos|domino'?s|eatsure|faasos|behrouz|ola\s*dash|uber\s*eats|makemytrip|goibibo|yatra|cleartrip|ixigo|easemytrip|ease\s*my\s*trip|agoda|booking|oyo|expedia|hotels\.com|redbus|abhibus|ola|uber|rapido)\b/gi;
@@ -52885,17 +53094,17 @@ async function resolveUnknown(raw) {
   }
 }
 async function learnedAnswers(force = false) {
-  if (!force && Date.now() - cache12.at < CACHE_MS3) return cache12.rows;
+  if (!force && Date.now() - cache13.at < CACHE_MS3) return cache13.rows;
   try {
     await ensureBrainTables();
     const rows = await getStore().query(
       `SELECT question, answer FROM ${LEARNED_TABLE} ORDER BY times_used DESC LIMIT 400`
     );
     const mapped = (rows || []).map((r) => ({ question: String(r.question), answer: String(r.answer) }));
-    cache12 = { at: Date.now(), rows: mapped };
+    cache13 = { at: Date.now(), rows: mapped };
     return mapped;
   } catch {
-    return cache12.rows;
+    return cache13.rows;
   }
 }
 async function teach(question, answer, source = "admin") {
@@ -52909,7 +53118,7 @@ async function teach(question, answer, source = "admin") {
      ON DUPLICATE KEY UPDATE answer = VALUES(answer), source = VALUES(source)`,
     [qKey, String(question).slice(0, 250), a.slice(0, 4e3), source]
   );
-  cache12 = { at: 0, rows: [] };
+  cache13 = { at: 0, rows: [] };
   await getStore().execute(`UPDATE ${UNKNOWN_TABLE} SET resolved = 1 WHERE q_key = ?`, [qKey]).catch(() => void 0);
   return true;
 }
@@ -52954,7 +53163,7 @@ async function brainDigest(limit = 40) {
     }
   };
 }
-var UNKNOWN_TABLE, LEARNED_TABLE, norm10, tablesReady, cache12, CACHE_MS3;
+var UNKNOWN_TABLE, LEARNED_TABLE, norm10, tablesReady, cache13, CACHE_MS3;
 var init_brainLearning = __esm({
   "server/lens/brainLearning.ts"() {
     init_db();
@@ -52963,7 +53172,7 @@ var init_brainLearning = __esm({
     LEARNED_TABLE = "assistant_brain_learned";
     norm10 = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 190);
     tablesReady = false;
-    cache12 = { at: 0, rows: [] };
+    cache13 = { at: 0, rows: [] };
     CACHE_MS3 = 5 * 60 * 1e3;
   }
 });
@@ -55066,15 +55275,15 @@ function proxiedImage2(url, width = 480) {
   return `${PUBLIC_BASE()}/api/img?u=${encodeURIComponent(raw)}&w=${Math.max(64, Math.min(1600, Math.round(width)))}`;
 }
 function remember2(key, entry) {
-  const prev = cache13.get(key);
+  const prev = cache14.get(key);
   if (prev) cacheBytes -= prev.body.length;
-  cache13.set(key, entry);
+  cache14.set(key, entry);
   cacheBytes += entry.body.length;
-  while (cache13.size > CACHE_MAX_ENTRIES || cacheBytes > CACHE_MAX_BYTES) {
-    const oldest = cache13.keys().next().value;
+  while (cache14.size > CACHE_MAX_ENTRIES || cacheBytes > CACHE_MAX_BYTES) {
+    const oldest = cache14.keys().next().value;
     if (!oldest) break;
-    const gone = cache13.get(oldest);
-    cache13.delete(oldest);
+    const gone = cache14.get(oldest);
+    cache14.delete(oldest);
     if (gone) cacheBytes -= gone.body.length;
   }
 }
@@ -55084,7 +55293,7 @@ async function handleImageProxy(req, res) {
     res.status(400).end();
     return;
   }
-  const hit = cache13.get(target);
+  const hit = cache14.get(target);
   if (hit) {
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Content-Type", hit.type);
@@ -55132,16 +55341,16 @@ async function handleImageProxy(req, res) {
   }
 }
 function imageProxyStats() {
-  return { entries: cache13.size, bytes: cacheBytes };
+  return { entries: cache14.size, bytes: cacheBytes };
 }
-var MAX_BYTES, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES, FETCH_TIMEOUT_MS4, cache13, cacheBytes, PUBLIC_BASE;
+var MAX_BYTES, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES, FETCH_TIMEOUT_MS4, cache14, cacheBytes, PUBLIC_BASE;
 var init_imageProxy = __esm({
   "server/common/imageProxy.ts"() {
     MAX_BYTES = 6 * 1024 * 1024;
     CACHE_MAX_ENTRIES = 600;
     CACHE_MAX_BYTES = 60 * 1024 * 1024;
     FETCH_TIMEOUT_MS4 = 6e3;
-    cache13 = /* @__PURE__ */ new Map();
+    cache14 = /* @__PURE__ */ new Map();
     cacheBytes = 0;
     PUBLIC_BASE = () => String(process.env.T1S_PUBLIC_BASE || "https://www.try1second.com").replace(/\/$/, "");
   }
@@ -62259,7 +62468,7 @@ function view(r) {
   };
 }
 async function save(rec) {
-  cachePut(keyOf2(rec.jobId), rec, JOB_TTL_SEC, JOB_TTL_SEC);
+  cachePut(keyOf3(rec.jobId), rec, JOB_TTL_SEC, JOB_TTL_SEC);
 }
 async function startTripJob(input) {
   const rec = {
@@ -62300,11 +62509,11 @@ async function startTripJob(input) {
 async function readTripJob(jobId) {
   const id = String(jobId || "").trim();
   if (!/^tj_[a-z0-9_]{4,40}$/.test(id)) return null;
-  const { value } = await cacheGet(keyOf2(id));
+  const { value } = await cacheGet(keyOf3(id));
   if (!value) return { jobId: id, status: "building", etaSec: ETA_SEC, elapsedSec: 0, destination: "", days: 0 };
   return view(value);
 }
-var JOB_TTL_SEC, ETA_SEC, keyOf2;
+var JOB_TTL_SEC, ETA_SEC, keyOf3;
 var init_tripJobs = __esm({
   "server/trip/tripJobs.ts"() {
     init_cache();
@@ -62314,7 +62523,7 @@ var init_tripJobs = __esm({
     init_tripImages();
     JOB_TTL_SEC = 45 * 60;
     ETA_SEC = 300;
-    keyOf2 = (id) => `trip:job:${id}`;
+    keyOf3 = (id) => `trip:job:${id}`;
   }
 });
 
@@ -63089,13 +63298,13 @@ function parseOfferPage(html2, page) {
   return out.slice(0, 12);
 }
 async function fetchPage(page) {
-  const cached3 = await cacheGet(keyOf3(page.key));
+  const cached3 = await cacheGet(keyOf4(page.key));
   if (cached3.value && Array.isArray(cached3.value)) return cached3.value;
   try {
     const r = await cffiFetch(page.url, { impersonate: "chrome", timeoutMs: 12e3, headers: { Accept: "text/html,application/xhtml+xml" } });
     if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
     const rows = parseOfferPage(r.body || "", page);
-    cachePut(keyOf3(page.key), rows, TTL_SEC2, TTL_SEC2);
+    cachePut(keyOf4(page.key), rows, TTL_SEC2, TTL_SEC2);
     log.info("Offers", "live seller offers read", { seller: page.key, rows: rows.length });
     return rows;
   } catch (e2) {
@@ -63136,7 +63345,7 @@ async function liveOffersAll() {
   for (const p of PAGES3) out.push({ seller: p.key, rows: (await fetchPage(p)).length });
   return out;
 }
-var PAGES3, TTL_SEC2, keyOf3, strip;
+var PAGES3, TTL_SEC2, keyOf4, strip;
 var init_liveSellerOffers = __esm({
   "server/marketing/liveSellerOffers.ts"() {
     init_curlCffiFetch();
@@ -63150,7 +63359,7 @@ var init_liveSellerOffers = __esm({
       { key: "paytm", name: "Paytm", url: "https://paytm.com/offers", vertical: "movies" }
     ];
     TTL_SEC2 = 15 * 60;
-    keyOf3 = (k) => `seller:offers:${k}`;
+    keyOf4 = (k) => `seller:offers:${k}`;
     strip = (s) => String(s || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
   }
 });
@@ -66496,7 +66705,7 @@ var init_routes = __esm({
       const priced = search.results.map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 })).filter((x) => x.price > 0);
       const relevant = vertical === "ecommerce" || !vertical ? priced.filter((x) => isSameProduct(scanQuery, String(x.o.title || ""))) : priced;
       const cheapestFirst = relevant.sort((a, b) => a.price - b.price).slice(0, 8);
-      const hostOf6 = (u) => {
+      const hostOf7 = (u) => {
         try {
           return new URL(u).hostname.replace(/^www\./, "");
         } catch {
@@ -66505,7 +66714,7 @@ var init_routes = __esm({
       };
       const sellerQuotes = cheapestFirst.map((x, i) => ({
         id: `sq-${x.o.id || i}`,
-        sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf6(String(x.o.sellerUrl || "")) || "Verified source")),
+        sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf7(String(x.o.sellerUrl || "")) || "Verified source")),
         price: x.price,
         currency: "\u20B9",
         url: (() => {
@@ -66516,7 +66725,7 @@ var init_routes = __esm({
         isLowest: i === 0 && !/calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || "").toLowerCase()),
         badge: /calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || "").toLowerCase()) ? "FROM" : void 0,
         isLiveScraped: true,
-        sourceDomain: hostOf6(String(x.o.sellerUrl || "")),
+        sourceDomain: hostOf7(String(x.o.sellerUrl || "")),
         deliveryOrEta: x.o.attributes?.eta ? `Delivers in ${x.o.attributes.eta}` : void 0
       }));
       if (product.pagePrice && Number(product.pagePrice) > 0) {
@@ -68503,7 +68712,7 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
 
 // server/admin/referralReport.ts
 async function timeColumn(store7, table) {
-  const hit = cache14.get(table);
+  const hit = cache15.get(table);
   if (hit) return hit;
   let col = "created_at";
   try {
@@ -68518,7 +68727,7 @@ async function timeColumn(store7, table) {
     else if (names.has("created_date")) col = "created_date";
   } catch {
   }
-  cache14.set(table, col);
+  cache15.set(table, col);
   return col;
 }
 async function referralsReport(store7, daysInput) {
@@ -68607,10 +68816,10 @@ async function referralsReport(store7, daysInput) {
     recent
   };
 }
-var cache14;
+var cache15;
 var init_referralReport = __esm({
   "server/admin/referralReport.ts"() {
-    cache14 = /* @__PURE__ */ new Map();
+    cache15 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -69132,7 +69341,7 @@ function parsePsiResponse(json, strategy) {
     return { strategy, score: null, lcp_ms: null, tbt_ms: null, cls: null, url: "", scanned_at, error: e2?.message || "Could not parse PageSpeed response" };
   }
 }
-async function ensureTable3() {
+async function ensureTable4() {
   if (ensured6) return;
   const store7 = await getStore();
   await store7.execute(`CREATE TABLE IF NOT EXISTS speed_scores (
@@ -69190,7 +69399,7 @@ async function lastGood(strategy) {
   return rows?.[0] || null;
 }
 async function latestScores() {
-  await ensureTable3();
+  await ensureTable4();
   const store7 = await getStore();
   const out = [];
   for (const strategy of STRATEGIES) {
@@ -69238,14 +69447,14 @@ function rowToScore(r) {
   };
 }
 async function scoreHistory(strategy, limit = 20) {
-  await ensureTable3();
+  await ensureTable4();
   const store7 = await getStore();
   const lim = Math.min(Math.max(Number(limit) || 20, 1), 50);
   const rows = await store7.query(`SELECT * FROM speed_scores WHERE strategy = ? ORDER BY scanned_at DESC LIMIT ${lim}`, [String(strategy).slice(0, 10)]);
   return rows.map(rowToScore);
 }
 async function persistScore(s) {
-  await ensureTable3();
+  await ensureTable4();
   const store7 = await getStore();
   await store7.execute(
     "INSERT INTO speed_scores (strategy, score, lcp_ms, tbt_ms, cls, url, error, scanned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -69254,7 +69463,7 @@ async function persistScore(s) {
   await pruneScoreHistory(s.strategy);
 }
 async function pruneScoreHistory(strategy) {
-  await ensureTable3();
+  await ensureTable4();
   const store7 = await getStore();
   const rows = await store7.query("SELECT id FROM speed_scores WHERE strategy = ? ORDER BY scanned_at DESC LIMIT 200", [String(strategy).slice(0, 10)]);
   const drop = rows.slice(MAX_ROWS_PER_STRATEGY).map((r) => Number(r.id)).filter((n) => Number.isFinite(n) && n > 0);
@@ -69272,7 +69481,7 @@ async function fetchWithTimeout2(url) {
 }
 async function runSpeedTest(siteUrl, opts = {}) {
   const url = String(siteUrl || "https://www.try1second.com").trim().slice(0, 300);
-  await ensureTable3();
+  await ensureTable4();
   const store7 = await getStore();
   const now2 = Date.now();
   const gaps = await Promise.all(STRATEGIES.map(async (strategy) => {
@@ -69627,7 +69836,7 @@ function splitCsv(line) {
   return out.map((s) => s.trim());
 }
 async function loadOpenFlights(fetchFn) {
-  if (cache15 && Date.now() - cache15.at < 24 * 36e5) return cache15;
+  if (cache16 && Date.now() - cache16.at < 24 * 36e5) return cache16;
   const [apRaw, alRaw, rtRaw] = await Promise.all([
     fetchFn(`${BASE}/airports.dat`),
     fetchFn(`${BASE}/airlines.dat`),
@@ -69645,7 +69854,7 @@ async function loadOpenFlights(fetchFn) {
     const f = l.split(",");
     return { airlineIata: f[0], srcIata: f[2], dstIata: f[4], stops: Number(f[7]) };
   }).filter((r) => r.srcIata && r.dstIata && r.srcIata !== "\\N" && r.dstIata !== "\\N");
-  cache15 = { at: Date.now(), airports, airlines, routes };
+  cache16 = { at: Date.now(), airports, airlines, routes };
   return { airports, airlines, routes };
 }
 function matchAirports(airports, input) {
@@ -69718,12 +69927,12 @@ function parseRoute(airports, airlines, routes, source, fromCity, toCity, date, 
   }
   return out.slice(0, 20);
 }
-var BASE, cache15, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
+var BASE, cache16, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
 var init_openflights = __esm({
   "server/workers/parsers/openflights.ts"() {
     init_contract();
     BASE = "https://raw.githubusercontent.com/jpatokal/openflights/master/data";
-    cache15 = null;
+    cache16 = null;
     CITY_ALIASES2 = {
       "new delhi": "delhi",
       "bengaluru": "bangalore",
@@ -74672,14 +74881,14 @@ async function fetchOffers() {
 }
 async function loadPriceIndex() {
   const now2 = Date.now();
-  if (cache16.entries.length && now2 - cache16.at < CACHE_TTL_MS7) return cache16.entries;
-  if (cache16.building) return cache16.entries;
-  cache16.building = true;
+  if (cache17.entries.length && now2 - cache17.at < CACHE_TTL_MS7) return cache17.entries;
+  if (cache17.building) return cache17.entries;
+  cache17.building = true;
   try {
     const offers = await fetchOffers();
     const entries3 = groupOffers(offers, now2).slice(0, MAX_PAGES);
-    const grew = entries3.length !== cache16.entries.length;
-    cache16 = { at: now2, entries: entries3, building: false };
+    const grew = entries3.length !== cache17.entries.length;
+    cache17 = { at: now2, entries: entries3, building: false };
     log.info("Seo", `price pages built: ${entries3.length} product x city comparisons from ${offers.length} offers`);
     if (grew) {
       void (async () => {
@@ -74693,14 +74902,14 @@ async function loadPriceIndex() {
     }
     return entries3;
   } catch (e2) {
-    cache16.building = false;
+    cache17.building = false;
     log.warn("Seo", "price page index failed (kept the previous one)", { error: String(e2?.message || e2).slice(0, 120) });
-    return cache16.entries;
+    return cache17.entries;
   }
 }
 function pricePathsNow() {
   const now2 = Date.now();
-  return cache16.entries.filter((e2) => isPriceFresh(e2, now2));
+  return cache17.entries.filter((e2) => isPriceFresh(e2, now2));
 }
 function findPriceEntry(path22) {
   const p = path22.replace(/\/+$/, "").toLowerCase();
@@ -74857,7 +75066,7 @@ ${sections || '<p class="lede">Our catalogue is still filling. Comparisons appea
 <p class="muted">Prices are checked through the day and stamped per page. No markup, no invented discounts.</p>
 </main></body></html>`;
 }
-var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS7, cache16;
+var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS7, cache17;
 var init_pricePages = __esm({
   "server/seo/pricePages.ts"() {
     init_logger();
@@ -74867,7 +75076,7 @@ var init_pricePages = __esm({
     MIN_VENDORS = 2;
     MAX_PAGES = 4e3;
     CACHE_TTL_MS7 = 6 * 60 * 60 * 1e3;
-    cache16 = { at: 0, entries: [], building: false };
+    cache17 = { at: 0, entries: [], building: false };
   }
 });
 
@@ -78410,11 +78619,11 @@ function isStateAnswerPath(path22) {
   return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path22 || "").replace(/\/+$/, ""));
 }
 function rememberSnapshot(key, entry) {
-  cache17.set(key, entry);
-  while (cache17.size > SNAPSHOT_CACHE_MAX) {
-    const oldest = cache17.keys().next().value;
+  cache18.set(key, entry);
+  while (cache18.size > SNAPSHOT_CACHE_MAX) {
+    const oldest = cache18.keys().next().value;
     if (oldest === void 0) break;
-    cache17.delete(oldest);
+    cache18.delete(oldest);
   }
 }
 function within(p, ms) {
@@ -78439,7 +78648,7 @@ async function buildSnapshotForPath(path22) {
   const page = stateAnswer ? null : resolveSeoPage(path22);
   if (!page && !stateAnswer) return null;
   const key = (path22 || "/").replace(/\/+$/, "") || "/";
-  const hit = cache17.get(key);
+  const hit = cache18.get(key);
   if (hit && Date.now() - hit.at < (hit.ttl ?? SNAPSHOT_TTL_MS)) return hit.snap;
   let snap = null;
   const stateMatch = /^\/best\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(key);
@@ -78524,15 +78733,15 @@ async function buildSnapshotForPath(path22) {
   return snap;
 }
 function clearSnapshotCache() {
-  cache17.clear();
+  cache18.clear();
 }
-var SNAPSHOT_TTL_MS, MAX_ROWS, cache17, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
+var SNAPSHOT_TTL_MS, MAX_ROWS, cache18, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
 var init_liveSnapshot = __esm({
   "server/seo/liveSnapshot.ts"() {
     init_data();
     SNAPSHOT_TTL_MS = 10 * 6e4;
     MAX_ROWS = 6;
-    cache17 = /* @__PURE__ */ new Map();
+    cache18 = /* @__PURE__ */ new Map();
     SNAPSHOT_CACHE_MAX = Number(process.env.T1S_SNAPSHOT_CACHE_MAX || 400);
     esc8 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
@@ -78932,11 +79141,11 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   if (!citySlug2 || !filmSlug) return null;
   if (!/^[a-z][a-z-]{2,}$/.test(citySlug2)) return null;
   const key = `${citySlug2}|${filmSlug}`;
-  const hit = cache18.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS4) return hit.html;
+  const hit = cache19.get(key);
+  if (hit && Date.now() - hit.at < TTL_MS5) return hit.html;
   const data = await fetchFilm(citySlug2, filmSlug);
   const out = data ? html(data) : null;
-  cache18.set(key, { at: Date.now(), data, html: out });
+  cache19.set(key, { at: Date.now(), data, html: out });
   if (data && out && data.cheapest) {
     rememberFilm({
       path: `/movies/${data.citySlug}/${data.filmSlug}`,
@@ -78950,17 +79159,17 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   }
   return out;
 }
-var ORIGIN2, TTL_MS4, FILM_CITY_SLUGS, titleCase3, cache18, esc10, rupees5;
+var ORIGIN2, TTL_MS5, FILM_CITY_SLUGS, titleCase3, cache19, esc10, rupees5;
 var init_filmPages = __esm({
   "server/seo/filmPages.ts"() {
     init_searchOrchestrator();
     init_movieCities();
     init_filmIndex();
     ORIGIN2 = "https://www.try1second.com";
-    TTL_MS4 = 10 * 6e4;
+    TTL_MS5 = 10 * 6e4;
     FILM_CITY_SLUGS = Object.keys(MOVIE_CITY_CONTENT);
     titleCase3 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-    cache18 = /* @__PURE__ */ new Map();
+    cache19 = /* @__PURE__ */ new Map();
     esc10 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     rupees5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
   }
@@ -79664,6 +79873,10 @@ async function createApp() {
         if (!governor.backgroundAllowed()) return;
         Promise.resolve().then(() => (init_warm(), warm_exports)).then(({ bootWarm: bootWarm2 }) => bootWarm2()).catch(() => void 0);
       }, 6e4).unref?.();
+      setTimeout(() => {
+        if (!governor.backgroundAllowed()) return;
+        Promise.resolve().then(() => (init_learnedEndpoint(), learnedEndpoint_exports)).then(({ loadLearnedRecipes: loadLearnedRecipes2 }) => loadLearnedRecipes2()).catch(() => void 0);
+      }, 15e3).unref?.();
     };
     const armBackgroundDuties = () => {
       void runSingleton2("background", startBackgroundDuties).then((owned) => {

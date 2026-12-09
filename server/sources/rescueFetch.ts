@@ -412,7 +412,7 @@ async function ensureScoreboard(): Promise<void> {
   } catch { schemaReady = false; }
 }
 
-async function learn(host: string, via: RescueVia): Promise<void> {
+async function learn(host: string, via: RescueVia, url = ''): Promise<void> {
   await ensureScoreboard();
   const current = rescueOrderFor(host);
   const next = [via, ...current.filter((v) => v !== via)];
@@ -425,6 +425,12 @@ async function learn(host: string, via: RescueVia): Promise<void> {
       [host, via],
     );
   } catch { /* scoreboard is an optimisation, not a dependency */ }
+  // OWNER 9 Dec: the rung that just worked hands its endpoint to curl_cffi (learnedEndpoint), so the
+  // NEXT call to this host is a direct impersonated request instead of another ladder walk.
+  try {
+    const { rememberLearnedRecipe } = await import('./learnedEndpoint');
+    if (url) void rememberLearnedRecipe(url, { impersonate: 'chrome', via: String(via) });
+  } catch { /* learning is an optimisation */ }
 }
 
 async function penalise(host: string, via: RescueVia): Promise<void> {
@@ -543,7 +549,7 @@ export async function rescueFetch(url: string, opts: RescueOpts = {}): Promise<R
       if (res.body.length > best.body.length) best = res;
       attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started });
       if (verdict.ok) {
-        if (via !== 'direct') await learn(host, via);
+        if (via !== 'direct') await learn(host, via, url);
         log.info('Rescue', `${host} answered via ${via}`, { bytes: res.body.length, ms: Date.now() - started });
         return { status: res.status, body: res.body, via, attempts, exhausted: false };
       }

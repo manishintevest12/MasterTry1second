@@ -173,7 +173,11 @@ export function recordFailure(sourceId: string, failureClass: FailureClass, erro
     if (failureClass === 'CAPABILITY_UNAVAILABLE') {
       // A missing credential/dependency is not a transient failure: stay out of the way for hours.
       cooldownMs = CAPABILITY_COOLDOWN_MS;
-    } else if (failureClass === 'ACCESS_CHALLENGE') {
+    } else if (failureClass === 'ACCESS_CHALLENGE' || failureClass === 'FORBIDDEN') {
+      // OWNER 9 Dec ("pvr aata hai usko aane do usko pareshan mt kr naa"): a 403 from a fingerprinting
+      // edge (PVR INOX) is IP reputation, not a broken source. Every extra probe extends the block, so
+      // FORBIDDEN now rides the same quiet-time ladder as ACCESS_CHALLENGE instead of the generic
+      // 60-second one: 1 min, 5 min, 25 min, then an hour of silence.
       // Step the ladder once per circuit OPENING (not per failure).
       const n = (challengeOpenings.get(sourceId) ?? 0) + 1;
       challengeOpenings.set(sourceId, n);
