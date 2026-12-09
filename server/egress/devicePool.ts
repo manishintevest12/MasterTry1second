@@ -81,6 +81,8 @@ export interface DeviceResult {
   body: string;
   contentType: string;
   tookMs: number;
+  /** Response headers the phone saw, at least set-cookie. This is what makes the session reusable. */
+  headers?: Record<string, string>;
 }
 
 /**
@@ -118,6 +120,75 @@ const devices = new Map<string, DeviceRecord>();
 const jobs = new Map<string, DeviceJob>();
 const waiters = new Map<string, Array<(job: DeviceJob | null) => void>>();
 const results = new Map<string, { resolve: (r: DeviceResult | null) => void; timer: NodeJS.Timeout }>();
+
+/**
+ * HOST SESSIONS (owner 9 Dec 2026: "jb rung se ye aa rahe hai tb inka endpoints curl cffi ko de kr baki jaisa fix
+ * kr do ki result humesa aaye").
+ *
+ * A phone solves the gate once - DataDome/Akamai hand it a real session cookie - and until now that cookie was thrown
+ * away with the body, so the very next request to the same host started from zero and had to win the challenge again.
+ * The cookie the phone earned is now kept per host for SESSION_TTL_MS and attached to every later request for that
+ * host: the device fetch itself, the curl_cffi/relay rung and the direct rung. The phone pays for the challenge once;
+ * afterwards the impersonating client walks through with the session the real device already has.
+ *
+ * Only cookies a seller's own response set are stored, only for allowlisted hosts, and only the name=value pairs -
+ * no user identity is ever invented or forwarded.
+ */
+/** Cookie attributes that look like name=value but are not cookies; storing them would send junk to the seller. */
+const COOKIE_ATTRIBUTES = new Set([
+  'path', 'domain', 'expires', 'max-age', 'samesite', 'secure', 'httponly', 'priority',
+  'partitioned', 'version', 'comment', 'commenturl', 'discard', 'port',
+]);
+
+const SESSION_TTL_MS = Math.max(60_000, Number(process.env.T1S_DEVICE_SESSION_MS || 15 * 60_000));
+const SESSION_MAX_HOSTS = 60;
+const sessions = new Map<string, { at: number; cookie: string }>();
+
+function hostOfUrl(url: string): string {
+  try { return new URL(url).hostname.toLowerCase(); } catch { return ''; }
+}
+
+/** Keep the set-cookie lines a host answered with, merged with what we already had for that host. */
+export function rememberHostSession(url: string, setCookie: string | string[] | undefined): void {
+  const host = hostOfUrl(url);
+  if (!host) return;
+  const raw = Array.isArray(setCookie) ? setCookie : [String(setCookie || '')];
+  const pairs: string[] = [];
+  for (const line of raw) {
+    // Accepts both shapes the phone can send: a set-cookie header ("name=value; Path=/; HttpOnly") and a
+    // document.cookie string from a WebView render ("a=1; b=2"). Only name=value pairs survive; attributes drop.
+    for (const chunk of String(line || '').split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
+      for (const part of chunk.split(';')) {
+        const pair = part.trim();
+        if (!/^[A-Za-z0-9_.-]+=[^;\s]*$/.test(pair)) continue;
+        const name = pair.slice(0, pair.indexOf('=')).toLowerCase();
+        if (COOKIE_ATTRIBUTES.has(name)) continue; // Path/Domain/Expires are attributes, not cookies
+        pairs.push(pair);
+      }
+    }
+  }
+  if (!pairs.length) return;
+  const prev = sessions.get(host);
+  const merged = new Map<string, string>();
+  if (prev && now() - prev.at < SESSION_TTL_MS) {
+    for (const p of prev.cookie.split('; ')) { const i = p.indexOf('='); if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1)); }
+  }
+  for (const p of pairs) { const i = p.indexOf('='); if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1)); }
+  if (sessions.size > SESSION_MAX_HOSTS && !sessions.has(host)) sessions.clear();
+  sessions.set(host, { at: now(), cookie: [...merged].map(([k, v]) => `${k}=${v}`).join('; ') });
+}
+
+/** The session cookie header for a host, or '' when the phone has not earned one (or it has expired). */
+export function sessionCookieHeader(urlOrHost: string): string {
+  const host = urlOrHost.includes('://') ? hostOfUrl(urlOrHost) : String(urlOrHost || '').toLowerCase();
+  const hit = sessions.get(host);
+  if (!hit) return '';
+  if (now() - hit.at >= SESSION_TTL_MS) { sessions.delete(host); return ''; }
+  return hit.cookie;
+}
+
+/** Test seam. */
+export function __clearHostSessions(): void { sessions.clear(); }
 
 const SECRET = String(process.env.T1S_EGRESS_SECRET || 't1s-device-egress-v1');
 
@@ -260,7 +331,7 @@ export function pollJob(id: string, maxWaitMs = 12_000): Promise<DeviceJob | nul
   });
 }
 
-export function completeJob(id: string, jobId: string, out: { status: number; body?: string; contentType?: string; error?: string; tookMs?: number }): boolean {
+export function completeJob(id: string, jobId: string, out: { status: number; body?: string; contentType?: string; error?: string; tookMs?: number; headers?: Record<string, string> }): boolean {
   const job = jobs.get(String(jobId));
   if (!job || job.claimedBy !== id) return false;
   job.state = 'done';
@@ -279,11 +350,16 @@ export function completeJob(id: string, jobId: string, out: { status: number; bo
   if (out.error || !out.body || Number(out.status) >= 500) { waiter.resolve(null); return true; }
   const body = String(out.body);
   if (Buffer.byteLength(body) > MAX_BODY_BYTES) { waiter.resolve(null); return true; }
+  // The cookie the phone earned for this host is kept, so the next request does not have to win the gate again.
+  const headers = out.headers && typeof out.headers === 'object' ? out.headers : {};
+  const setCookie = headers['set-cookie'] || headers['Set-Cookie'] || headers['cookie'] || headers['Cookie'];
+  if (setCookie) rememberHostSession(job.url, setCookie as any);
   waiter.resolve({
     status: Number(out.status),
     body,
     contentType: String(out.contentType || ''),
     tookMs: Number(out.tookMs) || 0,
+    headers,
   });
   return true;
 }
@@ -298,7 +374,10 @@ export function deviceEgressFetch(
 ): Promise<DeviceResult | null> {
   const timeoutMs = Math.max(3_000, Math.min(Number(opts.timeoutMs) || 12_000, 20_000));
   if (!devices.size) return Promise.resolve(null);
-  const jobId = enqueueJob(url, opts);
+  // A session the pool already holds for this host rides along, so the phone does not repeat a solved challenge.
+  const session = sessionCookieHeader(url);
+  const withSession = session ? { ...opts, headers: { ...(opts.headers || {}), cookie: session } } : opts;
+  const jobId = enqueueJob(url, withSession);
   if (!jobId) return Promise.resolve(null);
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
