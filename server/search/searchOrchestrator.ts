@@ -2308,7 +2308,11 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
         : parsed.vertical === 'flights'
           ? (Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22_000 : 15_000))
           : parsed.vertical === 'hotels'
-            ? (Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26_000 : 12_000))
+            // OWNER 9 Dec ("airbnb aata tha wo v ni aa raha"): Airbnb answers correctly but takes ~18s
+            // (measured: 17 properties in 17.9s for Indore), so the 12s server sweep cut it every time and it
+            // vanished from the answer while Agoda (2.8s) survived. Hotels now gets the same generous window on
+            // the server as it already had for a device with a banked session.
+            ? (Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26_000 : 25_000))
             // OWNER 9 Dec ("movies vertical mai result consistent ni hai, sirf bookmyshow batata hai ... muje sb
             // wala chahiye hr jagah"): movies was still on the 2s fast sweep, and a 2s wall only ever lets the
             // fastest source finish. Live Bhopal check, query "eetha": TicketNew, District and Cinepolis were all

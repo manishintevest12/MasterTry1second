@@ -959,7 +959,11 @@ export const hotelsWorker: VerticalWorker = {
         let lastErr: any = null;
         // One overall deadline across the three profiles: a gated profile can take 7-9s to say 429, so without this
         // the fallbacks alone outlived the worker budget (measured 14,001ms TIMEOUT with three profiles).
-        const hcDeadline = Date.now() + 7_000;
+        // OWNER 9 Dec ("booking.com, hotels.com ... hotels mai ni aa rahe"): 7s was shorter than the time a
+        // single gated profile needs to answer 429, so the loop spent the whole budget on the FIRST profile and
+        // hotels.com reported "exceeded 7000ms budget" on every run. Measured live in Indore: the source answers
+        // in ~1.3s when chrome is accepted, so 18s across the ladder is enough for chrome plus one fallback.
+        const hcDeadline = Date.now() + (Number(process.env.T1S_HOTELSCOM_BUDGET_MS) || 18_000);
         for (const imp of ['chrome', 'chrome_android', 'safari17_0'] as const) {
           const left = hcDeadline - Date.now();
           if (left < 2_500) break;
