@@ -299,6 +299,15 @@ class DeviceEgress {
           .runJavaScriptReturningResult('document.documentElement.outerHTML')
           .timeout(const Duration(seconds: 10));
       final body = html is String ? html : '$html';
+      // OWNER 9 Dec: the session this WebView just earned is sent back with the page, so the server can hand the
+      // same cookies to curl_cffi and the next fetch does not have to beat the challenge again.
+      String jar = '';
+      try {
+        final c = await controller.runJavaScriptReturningResult('document.cookie').timeout(const Duration(seconds: 4));
+        jar = c is String ? c : '$c';
+      } catch (_) {
+        /* a page with no readable cookies simply hands back none */
+      }
       _served++;
       return {
         'jobId': jobId,
@@ -306,6 +315,7 @@ class DeviceEgress {
         'body': body,
         'contentType': 'text/html',
         'tookMs': DateTime.now().difference(started).inMilliseconds,
+        if (jar.isNotEmpty) 'headers': {'cookie': jar},
       };
     } catch (e) {
       _failed++;
@@ -337,6 +347,17 @@ class DeviceEgress {
       if (bodyText is String && bodyText.isNotEmpty) req.write(bodyText);
       final resp = await req.close().timeout(const Duration(seconds: 15));
       final bytes = await resp.fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk));
+      // The seller's own set-cookie lines travel back with the body: the server keeps that session and reuses it for
+      // curl_cffi, so one solved challenge serves every later request for that host.
+      final cookies = <String>[];
+      try {
+        resp.headers.forEach((name, values) {
+          // HttpHeaders.forEach hands back a List<String> per name.
+          if (name.toLowerCase() == 'set-cookie') cookies.addAll(values);
+        });
+      } catch (_) {
+        /* no header access: nothing to hand back */
+      }
       client.close(force: true);
       _served++;
       return {
@@ -345,6 +366,7 @@ class DeviceEgress {
         'body': utf8.decode(bytes, allowMalformed: true),
         'contentType': resp.headers.contentType?.toString() ?? '',
         'tookMs': DateTime.now().difference(started).inMilliseconds,
+        if (cookies.isNotEmpty) 'headers': {'set-cookie': cookies.join(', ')},
       };
     } catch (e) {
       _failed++;

@@ -5918,6 +5918,8 @@ apiRouter.post('/egress/result', async (req, res) => {
     contentType: String(req.body?.contentType || ''),
     error: req.body?.error ? String(req.body.error).slice(0, 200) : undefined,
     tookMs: Number(req.body?.tookMs) || 0,
+    // The phone's own response headers (set-cookie above all): the session it earned is reused instead of re-won.
+    headers: req.body?.headers && typeof req.body.headers === 'object' ? req.body.headers : undefined,
   });
   res.json({ success: accepted });
 });

@@ -21,7 +21,7 @@
  * module only moves bytes.
  */
 import { cffiFetch } from '../common/curlCffiFetch';
-import { deviceEgressAvailable, deviceRenderAvailable } from '../egress/devicePool';
+import { deviceEgressAvailable, deviceRenderAvailable, sessionCookieHeader } from '../egress/devicePool';
 import { edgeRelayFetch, isGatedResponse, relayConfigured } from './edgeRelay';
 import { getStore } from '../common/db';
 import { log } from '../common/logger';
@@ -357,6 +357,7 @@ async function viaDevice(url: string, timeoutMs: number): Promise<{ status: numb
   return throughDeviceCache('fetch', url, async () => {
     const res = await deviceEgressFetch(url, { timeoutMs: Math.min(timeoutMs, 8_000) });
     if (!res) throw new Error('device pool did not answer in time');
+    // The cookie the phone earned is already remembered by the pool; nothing else to do here.
     return { status: res.status, body: res.body };
   });
 }
@@ -442,13 +443,31 @@ function hostOf(url: string): string {
   try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; }
 }
 
+/** "a=1; b=2" -> {a:'1', b:'2'} for cffiFetch's session jar. Empty when there is no session yet. */
+function cookieRecord(header: string): Record<string, string> | null {
+  const out: Record<string, string> = {};
+  for (const part of String(header || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (k) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 async function viaDirect(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
-  const res = await cffiFetch(url, { impersonate: 'chrome', timeoutMs });
+  // OWNER 9 Dec ("inka endpoints curl cffi ko de kr ... fix kr do ki result humesa aaye"): the session a phone already
+  // earned for this host is handed to curl_cffi, so the impersonating client walks in with a real device's cookie
+  // instead of meeting the gate from scratch.
+  const cookies = cookieRecord(sessionCookieHeader(url));
+  const res = await cffiFetch(url, { impersonate: 'chrome', timeoutMs, ...(cookies ? { cookies } : {}) });
   return { status: Number((res as any).status || 0), body: String((res as any).body || '') };
 }
 
 async function viaRelay(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
-  const r = await edgeRelayFetch(url, { timeoutMs } as any);
+  const cookie = sessionCookieHeader(url);
+  const r = await edgeRelayFetch(url, { timeoutMs, ...(cookie ? { headers: { cookie } } : {}) } as any);
   if (!r) throw new Error('relay unavailable');
   return { status: Number((r as any).status || 0), body: String((r as any).body || '') };
 }

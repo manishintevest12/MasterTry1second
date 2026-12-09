@@ -4402,6 +4402,7 @@ var init_health = __esm({
 // server/egress/devicePool.ts
 var devicePool_exports = {};
 __export(devicePool_exports, {
+  __clearHostSessions: () => __clearHostSessions,
   completeJob: () => completeJob,
   deviceEgressAvailable: () => deviceEgressAvailable,
   deviceEgressFetch: () => deviceEgressFetch,
@@ -4413,7 +4414,9 @@ __export(devicePool_exports, {
   hostAllowed: () => hostAllowed,
   pollJob: () => pollJob,
   registerDevice: () => registerDevice,
+  rememberHostSession: () => rememberHostSession,
   resetDevicePool: () => resetDevicePool,
+  sessionCookieHeader: () => sessionCookieHeader,
   tokenFor: () => tokenFor,
   verifyDeviceToken: () => verifyDeviceToken
 });
@@ -4425,6 +4428,58 @@ function hostAllowed(url) {
     return false;
   }
   return ALLOWED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+function hostOfUrl(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+function rememberHostSession(url, setCookie) {
+  const host = hostOfUrl(url);
+  if (!host) return;
+  const raw = Array.isArray(setCookie) ? setCookie : [String(setCookie || "")];
+  const pairs = [];
+  for (const line of raw) {
+    for (const chunk2 of String(line || "").split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
+      for (const part of chunk2.split(";")) {
+        const pair = part.trim();
+        if (!/^[A-Za-z0-9_.-]+=[^;\s]*$/.test(pair)) continue;
+        const name = pair.slice(0, pair.indexOf("=")).toLowerCase();
+        if (COOKIE_ATTRIBUTES.has(name)) continue;
+        pairs.push(pair);
+      }
+    }
+  }
+  if (!pairs.length) return;
+  const prev = sessions.get(host);
+  const merged = /* @__PURE__ */ new Map();
+  if (prev && now() - prev.at < SESSION_TTL_MS) {
+    for (const p of prev.cookie.split("; ")) {
+      const i = p.indexOf("=");
+      if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+    }
+  }
+  for (const p of pairs) {
+    const i = p.indexOf("=");
+    if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+  }
+  if (sessions.size > SESSION_MAX_HOSTS && !sessions.has(host)) sessions.clear();
+  sessions.set(host, { at: now(), cookie: [...merged].map(([k, v]) => `${k}=${v}`).join("; ") });
+}
+function sessionCookieHeader(urlOrHost) {
+  const host = urlOrHost.includes("://") ? hostOfUrl(urlOrHost) : String(urlOrHost || "").toLowerCase();
+  const hit = sessions.get(host);
+  if (!hit) return "";
+  if (now() - hit.at >= SESSION_TTL_MS) {
+    sessions.delete(host);
+    return "";
+  }
+  return hit.cookie;
+}
+function __clearHostSessions() {
+  sessions.clear();
 }
 function deviceId(deviceKey) {
   return (0, import_node_crypto.createHmac)("sha256", SECRET).update(String(deviceKey)).digest("hex").slice(0, 32);
@@ -4606,18 +4661,24 @@ function completeJob(id, jobId, out) {
     waiter.resolve(null);
     return true;
   }
+  const headers = out.headers && typeof out.headers === "object" ? out.headers : {};
+  const setCookie = headers["set-cookie"] || headers["Set-Cookie"] || headers["cookie"] || headers["Cookie"];
+  if (setCookie) rememberHostSession(job.url, setCookie);
   waiter.resolve({
     status: Number(out.status),
     body,
     contentType: String(out.contentType || ""),
-    tookMs: Number(out.tookMs) || 0
+    tookMs: Number(out.tookMs) || 0,
+    headers
   });
   return true;
 }
 function deviceEgressFetch(url, opts = {}) {
   const timeoutMs = Math.max(3e3, Math.min(Number(opts.timeoutMs) || 12e3, 2e4));
   if (!devices.size) return Promise.resolve(null);
-  const jobId = enqueueJob(url, opts);
+  const session = sessionCookieHeader(url);
+  const withSession = session ? { ...opts, headers: { ...opts.headers || {}, cookie: session } } : opts;
+  const jobId = enqueueJob(url, withSession);
   if (!jobId) return Promise.resolve(null);
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -4691,7 +4752,7 @@ function resetDevicePool() {
   for (const w of results.values()) clearTimeout(w.timer);
   results.clear();
 }
-var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, SECRET;
+var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, COOKIE_ATTRIBUTES, SESSION_TTL_MS, SESSION_MAX_HOSTS, sessions, SECRET;
 var init_devicePool = __esm({
   "server/egress/devicePool.ts"() {
     import_node_crypto = require("node:crypto");
@@ -4731,6 +4792,25 @@ var init_devicePool = __esm({
     jobs = /* @__PURE__ */ new Map();
     waiters = /* @__PURE__ */ new Map();
     results = /* @__PURE__ */ new Map();
+    COOKIE_ATTRIBUTES = /* @__PURE__ */ new Set([
+      "path",
+      "domain",
+      "expires",
+      "max-age",
+      "samesite",
+      "secure",
+      "httponly",
+      "priority",
+      "partitioned",
+      "version",
+      "comment",
+      "commenturl",
+      "discard",
+      "port"
+    ]);
+    SESSION_TTL_MS = Math.max(6e4, Number(process.env.T1S_DEVICE_SESSION_MS || 15 * 6e4));
+    SESSION_MAX_HOSTS = 60;
+    sessions = /* @__PURE__ */ new Map();
     SECRET = String(process.env.T1S_EGRESS_SECRET || "t1s-device-egress-v1");
   }
 });
@@ -6947,12 +7027,25 @@ function hostOf(url) {
     return "";
   }
 }
+function cookieRecord(header) {
+  const out = {};
+  for (const part of String(header || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (k) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
 async function viaDirect(url, timeoutMs) {
-  const res = await cffiFetch(url, { impersonate: "chrome", timeoutMs });
+  const cookies = cookieRecord(sessionCookieHeader(url));
+  const res = await cffiFetch(url, { impersonate: "chrome", timeoutMs, ...cookies ? { cookies } : {} });
   return { status: Number(res.status || 0), body: String(res.body || "") };
 }
 async function viaRelay(url, timeoutMs) {
-  const r = await edgeRelayFetch(url, { timeoutMs });
+  const cookie = sessionCookieHeader(url);
+  const r = await edgeRelayFetch(url, { timeoutMs, ...cookie ? { headers: { cookie } } : {} });
   if (!r) throw new Error("relay unavailable");
   return { status: Number(r.status || 0), body: String(r.body || "") };
 }
@@ -31832,15 +31925,15 @@ function splitNowPlaying(rows, today2 = /* @__PURE__ */ new Date()) {
     if (!raw || typeof raw.Title !== "string" || !raw.Title.trim()) continue;
     const mv = normalizeNowPlayingRow(raw);
     const rel = raw?.movie_release_date ? String(raw.movie_release_date).slice(0, 10) : "";
-    const sessions = Number(raw?.sessions_count) || 0;
+    const sessions2 = Number(raw?.sessions_count) || 0;
     if (!rel) {
-      if (sessions > 0) nowPlaying.push(mv);
+      if (sessions2 > 0) nowPlaying.push(mv);
       else comingSoon.push(mv);
       continue;
     }
     if (rel <= todayIso) nowPlaying.push(mv);
     else {
-      mv.advance_booking = sessions > 0 ? "Advance booking open on Cinepolis India" : null;
+      mv.advance_booking = sessions2 > 0 ? "Advance booking open on Cinepolis India" : null;
       comingSoon.push(mv);
     }
   }
@@ -31940,8 +32033,8 @@ function districtPriceBands(body) {
     const win = body.slice(m.index, Math.min(body.length, m.index + 400));
     if (!/price_[0-9_]+/.test(win)) continue;
     const sc = win.match(/sessionCount\\?"?:\s*(\d+)/);
-    const sessions = sc ? Number(sc[1]) : 0;
-    buckets4.push({ lo: Number(m[1].replace(/,/g, "")), hi: Number(m[2].replace(/,/g, "")), sessions });
+    const sessions2 = sc ? Number(sc[1]) : 0;
+    buckets4.push({ lo: Number(m[1].replace(/,/g, "")), hi: Number(m[2].replace(/,/g, "")), sessions: sessions2 });
   }
   const live = buckets4.filter((b) => b.sessions > 0);
   if (!live.length) return null;
@@ -32434,8 +32527,8 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
     }
     const posterByMid = /* @__PURE__ */ new Map();
     for (const mv of moviesMeta) posterByMid.set(String(mv?.id || ""), String(mv?.appImgPath || "") || "");
-    const sessions = d?.pageData?.sessions || d?.pageData?.showtimes || [];
-    for (const ss of sessions) {
+    const sessions2 = d?.pageData?.sessions || d?.pageData?.showtimes || [];
+    for (const ss of sessions2) {
       const mid = String(ss?.mid || "");
       const title = titleByMid.get(mid) || "";
       if (!title) continue;
@@ -50761,17 +50854,17 @@ function send429(res, slot2, vertical) {
     activeSessions: active.size
   });
 }
-var SESSION_TTL_MS, RETRY_AFTER_SEC, active, sweep2;
+var SESSION_TTL_MS2, RETRY_AFTER_SEC, active, sweep2;
 var init_requestGuard = __esm({
   "server/api/requestGuard.ts"() {
     init_loadGovernor();
     init_logger();
-    SESSION_TTL_MS = 45e3;
+    SESSION_TTL_MS2 = 45e3;
     RETRY_AFTER_SEC = 3;
     active = /* @__PURE__ */ new Map();
     sweep2 = (now2) => {
       for (const [key, entry] of active) {
-        if (now2 - entry.startedAt > SESSION_TTL_MS) active.delete(key);
+        if (now2 - entry.startedAt > SESSION_TTL_MS2) active.delete(key);
       }
     };
   }
@@ -52008,7 +52101,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
   const perEvent = /* @__PURE__ */ new Map();
   const perVertical = /* @__PURE__ */ new Map();
   const perDay = /* @__PURE__ */ new Map();
-  const sessions = /* @__PURE__ */ new Set();
+  const sessions2 = /* @__PURE__ */ new Set();
   const sessionDays = /* @__PURE__ */ new Map();
   let emptySearches = 0;
   for (const r of inWindow) {
@@ -52021,7 +52114,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
     if (session) ev.sessions.add(session);
     perEvent.set(event, ev);
     if (session) {
-      sessions.add(session);
+      sessions2.add(session);
       const d = sessionDays.get(session) || /* @__PURE__ */ new Set();
       d.add(day);
       sessionDays.set(session, d);
@@ -52050,7 +52143,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
   return {
     ok: true,
     days,
-    totals: { events: inWindow.length, sessions: sessions.size, searches, resultsViews, cardClicks, outbound, shares },
+    totals: { events: inWindow.length, sessions: sessions2.size, searches, resultsViews, cardClicks, outbound, shares },
     conversion: {
       searchToResults: pct(resultsViews, searches),
       searchToCard: pct(cardClicks, searches),
@@ -52068,7 +52161,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
       outbound_click: d.outbound_click || 0,
       share: d.share || 0
     })),
-    repeatSessions: { sessions: sessions.size, returning, rate: pct(returning, sessions.size) }
+    repeatSessions: { sessions: sessions2.size, returning, rate: pct(returning, sessions2.size) }
   };
 }
 var import_node_crypto8, FUNNEL_EVENTS, VERTICALS, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
@@ -68231,7 +68324,9 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
         body: typeof req.body?.body === "string" ? req.body.body : "",
         contentType: String(req.body?.contentType || ""),
         error: req.body?.error ? String(req.body.error).slice(0, 200) : void 0,
-        tookMs: Number(req.body?.tookMs) || 0
+        tookMs: Number(req.body?.tookMs) || 0,
+        // The phone's own response headers (set-cookie above all): the session it earned is reused instead of re-won.
+        headers: req.body?.headers && typeof req.body.headers === "object" ? req.body.headers : void 0
       });
       res.json({ success: accepted });
     });
