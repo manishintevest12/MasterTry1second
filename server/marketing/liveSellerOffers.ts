@@ -31,7 +31,7 @@ export interface LiveOffer {
   terms: string | null;
   dest_url: string;
   valid_till: string | null;
-  source: 'live_page';
+  source: 'live_page' | 'grabon';
 }
 
 /** Each seller's own offers page, and the vertical the row belongs to. */
@@ -126,13 +126,44 @@ async function fetchPage(page: { key: string; name: string; url: string; vertica
   }
 }
 
-/** Live offers for one seller name ("BookMyShow", "District by Zomato (Paytm)"). */
+/**
+ * Live offers for one seller name ("BookMyShow", "District by Zomato (Paytm)").
+ *
+ * OWNER 9 Dec: "hr vertical mai jitne v sites hai unke coupon, offers real time pr aane chaiye kyunki redirection ke
+ * samay wo best coupon dikhta hai". The four hand-listed pages above only covered movies, so at the exit sheet a
+ * hotel, flight, grocery or e-commerce seller looked like it was running nothing. GrabOn publishes a coupon page for
+ * almost every Indian merchant with the code and validity printed on it, so those rows join here — code-bearing
+ * coupons first, because a coupon the user can paste is the one that makes the redirect worth it.
+ */
 export async function liveOffersFor(seller: string): Promise<LiveOffer[]> {
   const key = merchantKeyOf(seller);
   const lower = String(seller || '').toLowerCase();
   const page = PAGES.find((p) => p.key === key) || PAGES.find((p) => lower.includes(p.key));
-  if (!page) return [];
-  return fetchPage(page);
+  const own = page ? await fetchPage(page) : [];
+
+  let fromCoupons: LiveOffer[] = [];
+  try {
+    const { couponsForSeller } = await import('./sellerCoupons');
+    const rows = await couponsForSeller(seller);
+    fromCoupons = rows.map((c) => ({
+      merchant_key: c.seller_key,
+      merchant_name: c.seller_name,
+      kind: 'coupon' as const,
+      vertical: c.vertical,
+      title: c.title,
+      description: c.offer_type ? `${c.offer_type}${c.valid_till ? ` · valid till ${c.valid_till.slice(0, 10)}` : ''}` : null,
+      code: c.code,
+      discount_text: c.discount_text,
+      terms: null,
+      dest_url: c.dest_url,
+      valid_till: c.valid_till,
+      source: 'grabon' as const,
+    }));
+  } catch { /* the seller's own page still answers */ }
+
+  const merged = [...fromCoupons, ...own];
+  // A coupon with a code outranks a headline offer without one; otherwise the source order is kept.
+  return merged.sort((a, b) => (b.code ? 1 : 0) - (a.code ? 1 : 0)).slice(0, 16);
 }
 
 /** Every seller we can read live, for the admin view. */

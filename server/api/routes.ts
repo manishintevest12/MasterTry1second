@@ -5142,12 +5142,24 @@ apiRouter.get('/deals/for-seller', async (req, res) => {
         const rank: Record<string, number> = { coupon: 0, bank_offer: 1, cashback: 2, gift_card: 3, sale: 4 };
         const merged = [...live, ...deals].sort((a: any, b: any) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9)).slice(0, limit);
         deals = merged;
-        if (!best.coupon) best = { ...best, coupon: merged.find((d: any) => d.kind === 'coupon') || null };
+        // OWNER 9 Dec ("redirection ke samay wo best coupon dikhta hai"): the exit sheet must show the coupon the
+        // shopper can actually paste, so a code-bearing coupon wins the slot; a code-less headline only fills it when
+        // nothing with a code exists.
+        const codeCoupon = merged.find((d: any) => d.kind === 'coupon' && d.code) || null;
+        if (!best.coupon || (!best.coupon.code && codeCoupon)) best = { ...best, coupon: codeCoupon || merged.find((d: any) => d.kind === 'coupon') || null };
         if (!best.offer) best = { ...best, offer: merged[0] || null };
       }
     } catch { /* live read is optional: the stored deals still answer */ }
     res.json({ success: true, deals, best });
   } catch { res.json({ success: true, deals: [], best: { offer: null, coupon: null } }); }
+});
+
+/** Admin: coupon coverage per vertical — how many of our sellers have a live coupon page right now. */
+apiRouter.get('/admin/coupon-coverage', authMiddleware, requireAdmin, async (_req, res) => {
+  try {
+    const { couponCoverage } = await import('../marketing/sellerCoupons');
+    res.json({ success: true, ...(await couponCoverage()) });
+  } catch (e: any) { res.status(500).json({ success: false, error: String(e?.message || e) }); }
 });
 
 /** Admin: prove which sellers' live offers pages are readable right now. */

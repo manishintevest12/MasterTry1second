@@ -3170,13 +3170,13 @@ function istToday(now2 = /* @__PURE__ */ new Date()) {
   return new Date(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
 }
 function interpretAssistantQuestion(raw, now2 = istToday()) {
-  const norm13 = normalizeAssistantQuestion(raw);
-  const text2 = norm13.text;
+  const norm14 = normalizeAssistantQuestion(raw);
+  const text2 = norm14.text;
   if (text2.replace(/\s/g, "").length < 2) return { understood: false, vertical: null, query: "", reply: 'Type or say what you want to compare, e.g. "Delhi to Mumbai flight".' };
   const parsed = understandQuery(text2);
   let vertical = parsed.vertical || null;
   const lower = text2.toLowerCase();
-  const route2 = extractRoute(text2) || norm13.routeHint || null;
+  const route2 = extractRoute(text2) || norm14.routeHint || null;
   if (!vertical && route2) vertical = "flights";
   if (vertical === "movies" || vertical === "movie") vertical = "movies";
   if (vertical === "banking") vertical = "account";
@@ -3184,16 +3184,16 @@ function interpretAssistantQuestion(raw, now2 = istToday()) {
   const category = detectCategoryVertical(text2);
   if (category && (!vertical || vertical === "ecommerce")) vertical = category;
   if (category && (vertical === "grocery" || vertical === "food") && vertical !== category) vertical = category;
-  const keyword = norm13.keywordVertical;
+  const keyword = norm14.keywordVertical;
   if (keyword && keyword in LABEL && (!vertical || vertical === "ecommerce" && !category)) vertical = keyword;
   const STRONG_SUPPORTED = /\b(flight|flights|hotel|hotels|bus|buses|cab|cabs|taxi|movie|movies|loan|loans|insurance|policy|grocery|groceries|food|biryani|pizza|account|savings)\b/i;
-  const unsupportedWins = norm13.unsupported && !STRONG_SUPPORTED.test(text2);
+  const unsupportedWins = norm14.unsupported && !STRONG_SUPPORTED.test(text2);
   if (unsupportedWins) {
     return {
       understood: false,
       vertical: null,
-      query: norm13.text,
-      reply: `We do not compare ${norm13.unsupported} yet. Try flights, hotels, bus, cabs, movie tickets, shopping, grocery, food delivery, loans, insurance, credit cards or bank accounts.`
+      query: norm14.text,
+      reply: `We do not compare ${norm14.unsupported} yet. Try flights, hotels, bus, cabs, movie tickets, shopping, grocery, food delivery, loans, insurance, credit cards or bank accounts.`
     };
   }
   if (!vertical || !(vertical in LABEL)) {
@@ -3224,7 +3224,7 @@ function interpretAssistantQuestion(raw, now2 = istToday()) {
     }
   }
   if (!query) query = text2;
-  const assumed = vertical === "ecommerce" && !norm13.keywordVertical;
+  const assumed = vertical === "ecommerce" && !norm14.keywordVertical;
   const when = date ? ` for ${date}` : "";
   const categoryReply = vertical === "grocery" ? `"${query}" is a grocery staple, so I am checking the 10-minute delivery apps (Blinkit, Zepto, Instamart, BigBasket, Flipkart Minutes) for the lowest price.` : vertical === "food" ? `"${query}" is a food order, so I am checking the restaurant delivery apps (Zomato, Swiggy, Domino's, EatSure\u2026) for the lowest price.` : `Opening ${LABEL[vertical]} and searching "${query}"${when}. Live prices from every site are loading.`;
   return {
@@ -3232,9 +3232,9 @@ function interpretAssistantQuestion(raw, now2 = istToday()) {
     vertical,
     query,
     ...date ? { date } : {},
-    ...norm13.budget ? { budget: norm13.budget } : {},
+    ...norm14.budget ? { budget: norm14.budget } : {},
     ...assumed ? { assumed: true } : {},
-    ...norm13.transliterated || norm13.repaired.length ? { normalized: { transliterated: norm13.transliterated, repaired: norm13.repaired } } : {},
+    ...norm14.transliterated || norm14.repaired.length ? { normalized: { transliterated: norm14.transliterated, repaired: norm14.repaired } } : {},
     reply: categoryReply
   };
 }
@@ -3354,15 +3354,15 @@ function readQuestion(raw, now2 = /* @__PURE__ */ new Date()) {
   if (original.replace(/\s/g, "").length < 2) {
     return { vertical: null, query: "", evidence: ["too-short"] };
   }
-  const norm13 = normalizeAssistantQuestion(original);
-  const text2 = norm13.text || original;
+  const norm14 = normalizeAssistantQuestion(original);
+  const text2 = norm14.text || original;
   const evidence = [];
-  if (norm13.transliterated) evidence.push("transliterated");
-  const repaired = (norm13.repaired || []).slice(0, 6);
+  if (norm14.transliterated) evidence.push("transliterated");
+  const repaired = (norm14.repaired || []).slice(0, 6);
   if (repaired.length) evidence.push(`repaired:${repaired.length}`);
   const route2 = readRoute(text2);
   const quantity = parseRequestedQuantity(text2) || void 0;
-  const budget2 = norm13.budget ?? readBudget(text2) ?? readBudget(original);
+  const budget2 = norm14.budget ?? readBudget(text2) ?? readBudget(original);
   const pincode = readPincode(text2);
   const passengers = readPassengers(text2);
   const nearMe = isNearMe(text2);
@@ -3372,14 +3372,14 @@ function readQuestion(raw, now2 = /* @__PURE__ */ new Date()) {
   if (budget2) evidence.push(`budget:${budget2}`);
   if (nearMe) evidence.push("near-me");
   if (passengers) evidence.push(`passengers:${passengers}`);
-  const decided = readVertical(text2, norm13.keywordVertical);
+  const decided = readVertical(text2, norm14.keywordVertical);
   let vertical = decided.vertical;
   evidence.push(...decided.evidence);
   if (!vertical && route2) {
     vertical = "flights";
     evidence.push("route-default:flights");
   }
-  let city = String(norm13.city || "").trim() || void 0;
+  let city = String(norm14.city || "").trim() || void 0;
   if (!city) {
     const places2 = findPlaces(text2);
     if (places2.length) city = places2[0];
@@ -25134,26 +25134,26 @@ var init_bharatTaxi = __esm({
 function parseQuickRideCabs(html2, source, pageUrl, from, to) {
   const items = [];
   const rows = html2.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
-  const norm13 = (s) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const norm14 = (s) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
   const fare = (s) => {
-    const m = /([\d,]{3,7})/.exec(norm13(s).replace(/[₹]/g, ""));
+    const m = /([\d,]{3,7})/.exec(norm14(s).replace(/[₹]/g, ""));
     return m ? Number(m[1].replace(/,/g, "")) : null;
   };
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   for (const row of rows) {
     const cells = row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/g) || [];
     if (cells.length < 4) continue;
-    const rf = norm13(cells[0] || "").toLowerCase();
-    const rt = norm13(cells[1] || "").toLowerCase();
-    const f = norm13(from || "").toLowerCase();
-    const t = norm13(to || "").toLowerCase();
+    const rf = norm14(cells[0] || "").toLowerCase();
+    const rt = norm14(cells[1] || "").toLowerCase();
+    const f = norm14(from || "").toLowerCase();
+    const t = norm14(to || "").toLowerCase();
     const routeMatch = f && t && (rf.includes(f) || f.includes(rf)) && (rt.includes(t) || t.includes(rt));
     if (!routeMatch) continue;
     const oneWay = fare(cells[2] || "");
     const roundTrip = fare(cells[3] || "");
     if (oneWay && oneWay > 0) {
       items.push(newRawItem(source, {
-        title: `${norm13(cells[0] || "")} to ${norm13(cells[1] || "")} cab (one-way)`,
+        title: `${norm14(cells[0] || "")} to ${norm14(cells[1] || "")} cab (one-way)`,
         brand: "Quick Ride",
         price: Math.round(oneWay),
         currency: "INR",
@@ -25163,7 +25163,7 @@ function parseQuickRideCabs(html2, source, pageUrl, from, to) {
         attributes: {
           pickup: from,
           drop: to,
-          route: `${norm13(cells[0] || "")} to ${norm13(cells[1] || "")}`,
+          route: `${norm14(cells[0] || "")} to ${norm14(cells[1] || "")}`,
           vehicle_type: "cab (outstation)",
           trip_type: "one-way",
           round_trip_fare: roundTrip ? String(roundTrip) : "",
@@ -25204,10 +25204,10 @@ async function indriveCityLookup(term) {
 function indrivePickCity(cities, q5) {
   const t = q5.trim().replace(/\s+/g, " ").toLowerCase();
   if (!t) return null;
-  const norm13 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
+  const norm14 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
   const esc12 = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rx = new RegExp(`^${esc12}\\b`);
-  return cities.find((c) => norm13(c.name) === t) || cities.find((c) => rx.test(norm13(c.name))) || cities.find((c) => norm13(c.name).includes(t)) || null;
+  return cities.find((c) => norm14(c.name) === t) || cities.find((c) => rx.test(norm14(c.name))) || cities.find((c) => norm14(c.name).includes(t)) || null;
 }
 async function indrivePrices(fromId, toId) {
   const url = `${HOST_API}/web/v1/prices?city_from_id=${fromId}&city_to_id=${toId}`;
@@ -31476,13 +31476,13 @@ function parsePvrCities(json) {
 function pvrCityFor(cities, city) {
   if (!cities.length || !String(city || "").trim()) return null;
   const variants = cityVariants(city);
-  const norm13 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  const norm14 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
   for (const v of variants) {
-    const exact = cities.find((c) => norm13(c.cityName) === v);
+    const exact = cities.find((c) => norm14(c.cityName) === v);
     if (exact) return exact;
   }
   for (const v of variants) {
-    const prefix = cities.find((c) => norm13(c.cityName).startsWith(`${v} `) || norm13(c.cityName).startsWith(`${v}-`));
+    const prefix = cities.find((c) => norm14(c.cityName).startsWith(`${v} `) || norm14(c.cityName).startsWith(`${v}-`));
     if (prefix) return prefix;
   }
   return null;
@@ -32376,7 +32376,7 @@ function movieTitleMatches(movies, query) {
   return out.sort((a, b) => b.sessionCount - a.sessionCount);
 }
 async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3, query) {
-  const norm13 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const norm14 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const byTitle = /* @__PURE__ */ new Map();
   const movies = await gwCityMovies(host, citySlug2, timeoutMs).catch(() => []);
   if (movies.length) {
@@ -32396,7 +32396,7 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
     for (const { movie, feed } of feeds) {
       const agg = gwAggFromFeed(citySlug2, movie, feed);
       if (!agg) continue;
-      const key = norm13(agg.title);
+      const key = norm14(agg.title);
       if (key) byTitle.set(key, agg);
     }
     if (byTitle.size) return byTitle;
@@ -32405,7 +32405,7 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
 }
 async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
   const byTitle = /* @__PURE__ */ new Map();
-  const norm13 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const norm14 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const cinemas = await gwCityCinemas(host, citySlug2, timeoutMs);
   const walkOne = async (cinema) => ({
     cinema,
@@ -32429,7 +32429,7 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
     for (const mv of moviesMeta) titleByMid.set(String(mv?.id || ""), String(mv?.name || "").trim());
     const contentByTitle = /* @__PURE__ */ new Map();
     for (const g of grouped) {
-      const lbl = norm13(String(g?.label || ""));
+      const lbl = norm14(String(g?.label || ""));
       if (lbl && Number(g?.contentId)) contentByTitle.set(lbl, Number(g.contentId));
     }
     const posterByMid = /* @__PURE__ */ new Map();
@@ -32439,7 +32439,7 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
       const mid = String(ss?.mid || "");
       const title = titleByMid.get(mid) || "";
       if (!title) continue;
-      const key = norm13(title);
+      const key = norm14(title);
       if (!key) continue;
       const areas = [];
       for (const a of ss?.areas || []) {
@@ -35216,6 +35216,17 @@ var init_creditcards = __esm({
 });
 
 // server/workers/parsers/grabon.ts
+function realCouponCode(raw) {
+  const code = String(raw || "").trim();
+  if (!code || code.length > 20) return null;
+  if (/\s/.test(code)) return null;
+  if (!CODE_SHAPE.test(code)) return null;
+  if (CODE_NOISE.test(code)) return null;
+  return code;
+}
+function isSellerOffer(title) {
+  return !SELF_PROMO.test(String(title || ""));
+}
 function text(html2) {
   return String(html2 || "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -35231,13 +35242,14 @@ function parseGrabonCoupons(html2, pageUrl) {
     const titleRaw = block.match(/<p[^>]*class="[^"]*title[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
     const title = text(titleRaw ? titleRaw[1] : "").slice(0, 200);
     if (!title) continue;
+    if (!isSellerOffer(title)) continue;
     const key = title.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     const offerType = (block.match(/data-gcpn-type="([^"]*)"/i) || [])[1] || "";
     const validTill = (block.match(/data-date="([^"]*)"/i) || [])[1] || "";
     const rawCode = (block.match(/data-code="([^"]*)"/i) || [])[1] || "";
-    const code = CODE_NOISE.test(rawCode.trim()) ? "" : rawCode.trim().slice(0, 40);
+    const code = realCouponCode(rawCode) || "";
     const discountRaw = block.match(/<span[^>]*class="[^"]*\bbm\b[^"]*"[^>]*>([\s\S]*?)<\/span>\s*<div/i);
     const discount = text(discountRaw ? discountRaw[1] : "").slice(0, 60);
     out.push({
@@ -35258,10 +35270,12 @@ function storeSlugFromQuery(query) {
   const slug5 = cleaned.split(" ")[0];
   return slug5.length >= 3 ? slug5 : null;
 }
-var CODE_NOISE;
+var CODE_NOISE, CODE_SHAPE, SELF_PROMO;
 var init_grabon = __esm({
   "server/workers/parsers/grabon.ts"() {
     CODE_NOISE = /^(deal activated|activate offer|get deal|show coupon|view deal|grab deal)$/i;
+    CODE_SHAPE = /^[A-Z0-9][A-Z0-9_-]{2,19}$/;
+    SELF_PROMO = /grabon\s*(app|telegram|channel|whatsapp|newsletter)|join\s+(our|us on)\s+telegram|download\s+the\s+grabon/i;
   }
 });
 
@@ -41754,10 +41768,10 @@ function numericTokens(text2) {
   return String(text2 || "").replace(ATTRIBUTE_NUMBER, " ").toLowerCase().match(/\d+/g) || [];
 }
 function coversQuery(title, product) {
-  const norm13 = (x) => " " + String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
-  const words4 = norm13(product).trim().split(/\s+/).filter((w) => w.length >= 3 || /\d/.test(w));
+  const norm14 = (x) => " " + String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
+  const words4 = norm14(product).trim().split(/\s+/).filter((w) => w.length >= 3 || /\d/.test(w));
   if (!words4.length) return false;
-  const t = norm13(title);
+  const t = norm14(title);
   return words4.every((w) => t.includes(` ${w} `) || t.includes(`${w} `) || t.includes(` ${w}`));
 }
 function containsNumber(title, token) {
@@ -62715,6 +62729,203 @@ var init_partners = __esm({
   }
 });
 
+// server/marketing/sellerCoupons.ts
+var sellerCoupons_exports = {};
+__export(sellerCoupons_exports, {
+  COUPON_SELLERS: () => COUPON_SELLERS,
+  bestCouponOf: () => bestCouponOf,
+  couponCoverage: () => couponCoverage,
+  couponsForSeller: () => couponsForSeller,
+  discountValue: () => discountValue,
+  grabonSellerFor: () => grabonSellerFor,
+  sellerCouponPack: () => sellerCouponPack
+});
+function grabonSellerFor(seller) {
+  const n = norm13(seller);
+  if (!n) return null;
+  const exact = SELLERS.find((s) => s.key === n || norm13(s.name) === n);
+  if (exact) return exact;
+  const alias = SELLERS.find((s) => (s.aliases || []).some((a) => norm13(a) === n));
+  if (alias) return alias;
+  const partial = SELLERS.find((s) => n.includes(s.key) || n.includes(norm13(s.name)));
+  if (partial) return partial;
+  return SELLERS.find((s) => (s.aliases || []).some((a) => n.includes(norm13(a)))) || null;
+}
+function discountValue(text2) {
+  const t = String(text2 || "");
+  const pct2 = t.match(/(\d{1,3})\s*%/);
+  const flat = t.match(/(?:rs\.?|\u20b9)\s*([\d,]{2,7})/i);
+  return {
+    pct: pct2 ? Number(pct2[1]) : 0,
+    flat: flat ? Number(String(flat[1]).replace(/,/g, "")) : 0
+  };
+}
+function toCoupon(c, seller, url) {
+  return {
+    seller_key: seller.key,
+    seller_name: seller.name,
+    vertical: seller.vertical,
+    title: c.title,
+    code: c.code || null,
+    discount_text: c.discount || null,
+    valid_till: c.validTill || null,
+    offer_type: c.offerType || null,
+    dest_url: url,
+    source: "grabon"
+  };
+}
+async function fetchCoupons(seller) {
+  const cached3 = await cacheGet(cacheKeyOf(seller.slug));
+  if (cached3.value && Array.isArray(cached3.value)) return cached3.value;
+  const url = `https://www.grabon.in/${seller.slug}-coupons/`;
+  try {
+    const r = await cffiFetch(url, {
+      impersonate: "chrome",
+      timeoutMs: 12e3,
+      headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-IN,en;q=0.9" }
+    });
+    if (r.status !== 200 || !r.body) {
+      cachePut(cacheKeyOf(seller.slug), [], 5 * 60, 5 * 60);
+      return [];
+    }
+    const rows = parseGrabonCoupons(r.body, url).map((c) => toCoupon(c, seller, url));
+    cachePut(cacheKeyOf(seller.slug), rows, TTL_SEC, TTL_SEC);
+    log.info("Offers", "live coupons read", { seller: seller.key, rows: rows.length });
+    return rows;
+  } catch (e2) {
+    log.warn("Offers", "live coupons unavailable", { seller: seller.key, error: String(e2?.message || e2).slice(0, 100) });
+    return [];
+  }
+}
+async function couponsForSeller(seller) {
+  const target = grabonSellerFor(seller);
+  if (!target) return [];
+  return fetchCoupons(target);
+}
+function bestCouponOf(rows) {
+  if (!rows.length) return null;
+  const scored = rows.map((r, i) => {
+    const v = discountValue(r.discount_text || r.title);
+    return { r, i, score: (r.code ? 1e3 : 0) + v.pct * 2 + Math.min(v.flat, 500) / 25 };
+  });
+  scored.sort((a, b) => b.score - a.score || a.i - b.i);
+  return scored[0].r;
+}
+async function sellerCouponPack(seller, limit = 6) {
+  const rows = await couponsForSeller(seller);
+  const sorted = [...rows].sort((a, b) => {
+    const va = discountValue(a.discount_text || a.title);
+    const vb = discountValue(b.discount_text || b.title);
+    return (b.code ? 1 : 0) - (a.code ? 1 : 0) || vb.pct - va.pct || vb.flat - va.flat;
+  });
+  return { coupons: sorted.slice(0, limit), best: bestCouponOf(rows) };
+}
+async function couponCoverage() {
+  const byVertical = {};
+  let withRows = 0;
+  for (const s of SELLERS) {
+    const rows = await fetchCoupons(s);
+    const v = byVertical[s.vertical] ||= { sellers: 0, withRows: 0 };
+    v.sellers += 1;
+    if (rows.length) {
+      v.withRows += 1;
+      withRows += 1;
+    }
+  }
+  return { total: SELLERS.length, withRows, byVertical };
+}
+var SELLERS, TTL_SEC, cacheKeyOf, norm13, COUPON_SELLERS;
+var init_sellerCoupons = __esm({
+  "server/marketing/sellerCoupons.ts"() {
+    init_curlCffiFetch();
+    init_cache();
+    init_logger();
+    init_grabon();
+    SELLERS = [
+      // e-commerce
+      { key: "amazon", name: "Amazon", slug: "amazon", vertical: "ecommerce" },
+      { key: "flipkart", name: "Flipkart", slug: "flipkart", vertical: "ecommerce" },
+      { key: "myntra", name: "Myntra", slug: "myntra", vertical: "ecommerce" },
+      { key: "ajio", name: "AJIO", slug: "ajio", vertical: "ecommerce" },
+      { key: "nykaa", name: "Nykaa", slug: "nykaa", vertical: "ecommerce" },
+      { key: "croma", name: "Croma", slug: "croma", vertical: "ecommerce" },
+      { key: "reliancedigital", name: "Reliance Digital", slug: "reliancedigital", vertical: "ecommerce", aliases: ["reliance digital"] },
+      { key: "tatacliq", name: "Tata CLiQ", slug: "tatacliq", vertical: "ecommerce", aliases: ["tata cliq", "tata neu"] },
+      { key: "shopsy", name: "Shopsy", slug: "shopsy", vertical: "ecommerce" },
+      { key: "meesho", name: "Meesho", slug: "meesho", vertical: "ecommerce" },
+      { key: "snapdeal", name: "Snapdeal", slug: "snapdeal", vertical: "ecommerce" },
+      { key: "lenskart", name: "Lenskart", slug: "lenskart", vertical: "ecommerce" },
+      { key: "firstcry", name: "FirstCry", slug: "firstcry", vertical: "ecommerce" },
+      // grocery
+      { key: "bigbasket", name: "BigBasket", slug: "bigbasket", vertical: "grocery" },
+      { key: "blinkit", name: "Blinkit", slug: "blinkit", vertical: "grocery" },
+      { key: "zepto", name: "Zepto", slug: "zepto", vertical: "grocery" },
+      { key: "dmart", name: "DMart", slug: "dmart", vertical: "grocery", aliases: ["dmart ready"] },
+      { key: "jiomart", name: "JioMart", slug: "jiomart", vertical: "grocery" },
+      { key: "instamart", name: "Swiggy Instamart", slug: "swiggy-instamart", vertical: "grocery", aliases: ["instamart"] },
+      { key: "amazonfresh", name: "Amazon Fresh", slug: "amazon-fresh", vertical: "grocery", aliases: ["amazon fresh"] },
+      { key: "spencers", name: "Spencer's", slug: "spencers", vertical: "grocery" },
+      { key: "more", name: "More Supermarket", slug: "more-supermarket", vertical: "grocery" },
+      // food
+      { key: "swiggy", name: "Swiggy", slug: "swiggy", vertical: "food" },
+      { key: "zomato", name: "Zomato", slug: "zomato", vertical: "food" },
+      { key: "dominos", name: "Domino's", slug: "dominos", vertical: "food", aliases: ["domino s", "domino"] },
+      { key: "pizzahut", name: "Pizza Hut", slug: "pizzahut", vertical: "food", aliases: ["pizza hut"] },
+      { key: "kfc", name: "KFC", slug: "kfc", vertical: "food" },
+      { key: "burgerking", name: "Burger King", slug: "burger-king", vertical: "food", aliases: ["burger king"] },
+      { key: "mcdonalds", name: "McDonald's", slug: "mcdonalds", vertical: "food", aliases: ["mcdonald s", "mcdonald"] },
+      { key: "faasos", name: "Faasos", slug: "faasos", vertical: "food" },
+      // hotels
+      { key: "makemytrip", name: "MakeMyTrip", slug: "makemytrip", vertical: "hotels", aliases: ["mmt", "make my trip"] },
+      { key: "goibibo", name: "Goibibo", slug: "goibibo", vertical: "hotels" },
+      { key: "agoda", name: "Agoda", slug: "agoda", vertical: "hotels" },
+      { key: "booking", name: "Booking.com", slug: "booking", vertical: "hotels", aliases: ["booking com", "booking.com"] },
+      { key: "yatra", name: "Yatra", slug: "yatra", vertical: "hotels" },
+      { key: "ixigo", name: "ixigo", slug: "ixigo", vertical: "hotels" },
+      { key: "easemytrip", name: "EaseMyTrip", slug: "easemytrip", vertical: "hotels", aliases: ["ease my trip"] },
+      { key: "oyo", name: "OYO", slug: "oyo", vertical: "hotels", aliases: ["oyo rooms"] },
+      { key: "airbnb", name: "Airbnb", slug: "airbnb", vertical: "hotels" },
+      { key: "cleartrip", name: "Cleartrip", slug: "cleartrip", vertical: "hotels" },
+      { key: "expedia", name: "Expedia", slug: "expedia", vertical: "hotels" },
+      { key: "hotelscom", name: "Hotels.com", slug: "hotels-com", vertical: "hotels", aliases: ["hotels com"] },
+      { key: "treebo", name: "Treebo", slug: "treebo", vertical: "hotels" },
+      { key: "fabhotels", name: "FabHotels", slug: "fabhotels", vertical: "hotels" },
+      // flights
+      { key: "indigo", name: "IndiGo", slug: "indigo", vertical: "flights" },
+      { key: "airindia", name: "Air India", slug: "air-india", vertical: "flights", aliases: ["air india"] },
+      { key: "akasa", name: "Akasa Air", slug: "akasa-air", vertical: "flights", aliases: ["akasa air"] },
+      { key: "spicejet", name: "SpiceJet", slug: "spicejet", vertical: "flights" },
+      { key: "airindiaexpress", name: "Air India Express", slug: "air-india-express", vertical: "flights", aliases: ["air india express"] },
+      // bus
+      { key: "redbus", name: "redBus", slug: "redbus", vertical: "bus" },
+      { key: "abhibus", name: "AbhiBus", slug: "abhibus", vertical: "bus" },
+      // cab
+      { key: "uber", name: "Uber", slug: "uber", vertical: "cab" },
+      { key: "ola", name: "Ola", slug: "ola", vertical: "cab", aliases: ["ola cabs"] },
+      { key: "rapido", name: "Rapido", slug: "rapido", vertical: "cab" },
+      { key: "blusmart", name: "BluSmart", slug: "blusmart", vertical: "cab" },
+      // movies
+      { key: "bookmyshow", name: "BookMyShow", slug: "bookmyshow", vertical: "movies" },
+      { key: "pvr", name: "PVR INOX", slug: "pvr", vertical: "movies", aliases: ["pvr inox", "inox"] },
+      { key: "district", name: "District by Zomato", slug: "district", vertical: "movies" },
+      // finance
+      { key: "bankbazaar", name: "BankBazaar", slug: "bankbazaar", vertical: "creditcards" },
+      { key: "paisabazaar", name: "Paisabazaar", slug: "paisabazaar", vertical: "loans" },
+      { key: "policybazaar", name: "PolicyBazaar", slug: "policybazaar", vertical: "insurance" },
+      { key: "coverfox", name: "Coverfox", slug: "coverfox", vertical: "insurance" },
+      { key: "insurancedekho", name: "InsuranceDekho", slug: "insurancedekho", vertical: "insurance" },
+      { key: "cred", name: "CRED", slug: "cred", vertical: "creditcards" },
+      // gift cards
+      { key: "woohoo", name: "Woohoo", slug: "woohoo", vertical: "giftcards" },
+      { key: "gyftr", name: "Gyftr", slug: "gyftr", vertical: "giftcards" }
+    ];
+    TTL_SEC = 10 * 60;
+    cacheKeyOf = (slug5) => `seller:grabon:${slug5}`;
+    norm13 = (s) => String(s || "").toLowerCase().replace(/\.com\b/g, " ").replace(/\(.*?\)/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+    COUPON_SELLERS = SELLERS;
+  }
+});
+
 // server/marketing/liveSellerOffers.ts
 var liveSellerOffers_exports = {};
 __export(liveSellerOffers_exports, {
@@ -62780,7 +62991,7 @@ async function fetchPage(page) {
     const r = await cffiFetch(page.url, { impersonate: "chrome", timeoutMs: 12e3, headers: { Accept: "text/html,application/xhtml+xml" } });
     if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
     const rows = parseOfferPage(r.body || "", page);
-    cachePut(keyOf3(page.key), rows, TTL_SEC, TTL_SEC);
+    cachePut(keyOf3(page.key), rows, TTL_SEC2, TTL_SEC2);
     log.info("Offers", "live seller offers read", { seller: page.key, rows: rows.length });
     return rows;
   } catch (e2) {
@@ -62792,15 +63003,36 @@ async function liveOffersFor(seller) {
   const key = merchantKeyOf(seller);
   const lower = String(seller || "").toLowerCase();
   const page = PAGES3.find((p) => p.key === key) || PAGES3.find((p) => lower.includes(p.key));
-  if (!page) return [];
-  return fetchPage(page);
+  const own = page ? await fetchPage(page) : [];
+  let fromCoupons = [];
+  try {
+    const { couponsForSeller: couponsForSeller2 } = await Promise.resolve().then(() => (init_sellerCoupons(), sellerCoupons_exports));
+    const rows = await couponsForSeller2(seller);
+    fromCoupons = rows.map((c) => ({
+      merchant_key: c.seller_key,
+      merchant_name: c.seller_name,
+      kind: "coupon",
+      vertical: c.vertical,
+      title: c.title,
+      description: c.offer_type ? `${c.offer_type}${c.valid_till ? ` \xB7 valid till ${c.valid_till.slice(0, 10)}` : ""}` : null,
+      code: c.code,
+      discount_text: c.discount_text,
+      terms: null,
+      dest_url: c.dest_url,
+      valid_till: c.valid_till,
+      source: "grabon"
+    }));
+  } catch {
+  }
+  const merged = [...fromCoupons, ...own];
+  return merged.sort((a, b) => (b.code ? 1 : 0) - (a.code ? 1 : 0)).slice(0, 16);
 }
 async function liveOffersAll() {
   const out = [];
   for (const p of PAGES3) out.push({ seller: p.key, rows: (await fetchPage(p)).length });
   return out;
 }
-var PAGES3, TTL_SEC, keyOf3, strip;
+var PAGES3, TTL_SEC2, keyOf3, strip;
 var init_liveSellerOffers = __esm({
   "server/marketing/liveSellerOffers.ts"() {
     init_curlCffiFetch();
@@ -62813,7 +63045,7 @@ var init_liveSellerOffers = __esm({
       { key: "ticketnew", name: "TicketNew", url: "https://www.ticketnew.com/Offers", vertical: "movies" },
       { key: "paytm", name: "Paytm", url: "https://paytm.com/offers", vertical: "movies" }
     ];
-    TTL_SEC = 15 * 60;
+    TTL_SEC2 = 15 * 60;
     keyOf3 = (k) => `seller:offers:${k}`;
     strip = (s) => String(s || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
   }
@@ -67430,7 +67662,8 @@ var init_routes = __esm({
             const rank = { coupon: 0, bank_offer: 1, cashback: 2, gift_card: 3, sale: 4 };
             const merged = [...live, ...deals].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9)).slice(0, limit);
             deals = merged;
-            if (!best.coupon) best = { ...best, coupon: merged.find((d) => d.kind === "coupon") || null };
+            const codeCoupon = merged.find((d) => d.kind === "coupon" && d.code) || null;
+            if (!best.coupon || !best.coupon.code && codeCoupon) best = { ...best, coupon: codeCoupon || merged.find((d) => d.kind === "coupon") || null };
             if (!best.offer) best = { ...best, offer: merged[0] || null };
           }
         } catch {
@@ -67438,6 +67671,14 @@ var init_routes = __esm({
         res.json({ success: true, deals, best });
       } catch {
         res.json({ success: true, deals: [], best: { offer: null, coupon: null } });
+      }
+    });
+    apiRouter.get("/admin/coupon-coverage", authMiddleware, requireAdmin, async (_req, res) => {
+      try {
+        const { couponCoverage: couponCoverage2 } = await Promise.resolve().then(() => (init_sellerCoupons(), sellerCoupons_exports));
+        res.json({ success: true, ...await couponCoverage2() });
+      } catch (e2) {
+        res.status(500).json({ success: false, error: String(e2?.message || e2) });
       }
     });
     apiRouter.get("/admin/seller-offers", authMiddleware, requireAdmin, async (_req, res) => {
@@ -70129,9 +70370,9 @@ function splitCsvLine(line) {
 }
 function headerIndex(headers, key) {
   const wanted = HEADER_ALIASES[key] || [];
-  const norm13 = headers.map((h) => h.toLowerCase().replace(/[()]/g, " ").replace(/\s+/g, " ").trim());
+  const norm14 = headers.map((h) => h.toLowerCase().replace(/[()]/g, " ").replace(/\s+/g, " ").trim());
   for (const w of wanted) {
-    const i = norm13.findIndex((h) => h === w || h.startsWith(`${w} `));
+    const i = norm14.findIndex((h) => h === w || h.startsWith(`${w} `));
     if (i >= 0) return i;
   }
   return -1;
@@ -71289,7 +71530,7 @@ var init_adminRoutes = __esm({
       }
     });
     adminRouter.post("/coupons", async (req, res) => {
-      const { merchant, code, description, discountType, discountValue, minSpend, maxDiscount, eligibility, expiresAt } = req.body;
+      const { merchant, code, description, discountType, discountValue: discountValue2, minSpend, maxDiscount, eligibility, expiresAt } = req.body;
       if (!merchant || !description) return res.status(400).json({ success: false, error: "merchant and description are required" });
       const verified = req.body.verified === true;
       try {
@@ -71301,7 +71542,7 @@ var init_adminRoutes = __esm({
             code ? String(code).slice(0, 120) : null,
             String(description).slice(0, 500),
             ["flat", "percent", "unknown"].includes(discountType) ? discountType : "unknown",
-            discountValue ?? null,
+            discountValue2 ?? null,
             minSpend ?? null,
             maxDiscount ?? null,
             eligibility ? String(eligibility).slice(0, 1e3) : null,
@@ -77868,14 +78109,14 @@ function renderAnswerMarkdown(page) {
     ""
   ].filter((l) => l !== void 0).join("\n");
 }
-var ORIGIN, SELLERS, esc7, sellersFor, verticalLinks, STYLE3, ADSENSE_CLIENT, ADSENSE_LOADER;
+var ORIGIN, SELLERS2, esc7, sellersFor, verticalLinks, STYLE3, ADSENSE_CLIENT, ADSENSE_LOADER;
 var init_answerPages = __esm({
   "server/seo/answerPages.ts"() {
     init_data();
     init_agentReady();
     init_answerStates();
     ORIGIN = SEO_HOST;
-    SELLERS = {
+    SELLERS2 = {
       flights: ["IndiGo", "Air India", "Akasa Air", "ixigo", "EaseMyTrip", "Goibibo", "MakeMyTrip", "Yatra", "Cleartrip", "Kiwi", "Gotogate", "FlightNetwork", "Aertrip", "BudgetAir"],
       hotels: ["OYO", "Agoda", "Booking.com", "EaseMyTrip", "Yatra", "Goibibo", "MakeMyTrip"],
       bus: ["redBus", "zingbus", "AbhiBus", "MakeMyTrip"],
@@ -77888,10 +78129,10 @@ var init_answerPages = __esm({
     };
     esc7 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     sellersFor = (slug5, label) => {
-      const direct = SELLERS[slug5];
+      const direct = SELLERS2[slug5];
       if (direct) return direct;
-      const key = Object.keys(SELLERS).find((k) => label.toLowerCase().includes(k));
-      return key ? SELLERS[key] : [];
+      const key = Object.keys(SELLERS2).find((k) => label.toLowerCase().includes(k));
+      return key ? SELLERS2[key] : [];
     };
     verticalLinks = () => seoVerticals().map((v) => ({ label: `Best ${v.label} comparison`, href: `/best/${v.slug}` }));
     STYLE3 = `

@@ -19,7 +19,29 @@ export interface GrabonCoupon {
   url: string;
 }
 
+/**
+ * A coupon code is what a user pastes at checkout: uppercase alphanumerics, no spaces. GrabOn's cards also carry
+ * button captions in the same `data-code` attribute ("Deals Unlocked", "Enjoy the Deal!", "Price Reduced!"), and
+ * showing one of those as the code would send the shopper to a checkout with a code that cannot work.
+ */
 const CODE_NOISE = /^(deal activated|activate offer|get deal|show coupon|view deal|grab deal)$/i;
+const CODE_SHAPE = /^[A-Z0-9][A-Z0-9_-]{2,19}$/;
+
+export function realCouponCode(raw: string): string | null {
+  const code = String(raw || '').trim();
+  if (!code || code.length > 20) return null;
+  if (/\s/.test(code)) return null;              // "Deals Unlocked" is a caption, not a code
+  if (!CODE_SHAPE.test(code)) return null;        // lowercase words, emoji, sentences
+  if (CODE_NOISE.test(code)) return null;
+  return code;
+}
+
+/** GrabOn advertises itself inside every store page; those rows are not the seller's offers. */
+const SELF_PROMO = /grabon\s*(app|telegram|channel|whatsapp|newsletter)|join\s+(our|us on)\s+telegram|download\s+the\s+grabon/i;
+
+export function isSellerOffer(title: string): boolean {
+  return !SELF_PROMO.test(String(title || ''));
+}
 
 function text(html: string): string {
   return String(html || '')
@@ -45,13 +67,14 @@ export function parseGrabonCoupons(html: string, pageUrl: string): GrabonCoupon[
     const titleRaw = block.match(/<p[^>]*class="[^"]*title[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
     const title = text(titleRaw ? titleRaw[1] : '').slice(0, 200);
     if (!title) continue;
+    if (!isSellerOffer(title)) continue;
     const key = title.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     const offerType = (block.match(/data-gcpn-type="([^"]*)"/i) || [])[1] || '';
     const validTill = (block.match(/data-date="([^"]*)"/i) || [])[1] || '';
     const rawCode = (block.match(/data-code="([^"]*)"/i) || [])[1] || '';
-    const code = CODE_NOISE.test(rawCode.trim()) ? '' : rawCode.trim().slice(0, 40);
+    const code = realCouponCode(rawCode) || '';
     const discountRaw = block.match(/<span[^>]*class="[^"]*\bbm\b[^"]*"[^>]*>([\s\S]*?)<\/span>\s*<div/i);
     const discount = text(discountRaw ? discountRaw[1] : '').slice(0, 60);
     out.push({
