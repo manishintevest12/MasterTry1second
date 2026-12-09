@@ -245,7 +245,14 @@ export function selectSources(query: ParsedQuery, opts: { allowStale?: boolean; 
     // considers the marketplaces that really sell groceries; fashion/electronics-only sources stay out.
     const GROCERY_CAPABLE = /amazon|flipkart|jiomart|snapdeal|dmart|bigbasket|instamart|zepto|blinkit/i;
     const groceryViaMarketplace = vertical === 'grocery' && s.verticals.includes('ecommerce') && GROCERY_CAPABLE.test(s.id);
-    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical) && !groceryViaMarketplace) return false;
+    // OWNER 9 Dec ("har ecommerce search Flipkart, Amazon, Blinkit, Zepto, Instamart, BigBasket, DMart, Croma,
+    // Reliance sabse poochti hai"): the mirror of that rule. An ecommerce product query used to stop at the 17
+    // ecommerce adapters; the marketplaces that also list general merchandise answer it too, so a phone search asks
+    // ~22 sources instead of 17. Fashion/electronics-only shops are unaffected, and every source keeps its own rate
+    // limit and circuit breaker, so this cannot stampede anyone.
+    const ECOM_VIA_MARKETPLACE = /amazon|flipkart|blinkit|zepto|instamart|bigbasket|dmart|jiomart|snapdeal/i;
+    const ecomViaMarketplace = vertical === 'ecommerce' && s.verticals.includes('grocery') && ECOM_VIA_MARKETPLACE.test(s.id);
+    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical) && !groceryViaMarketplace && !ecomViaMarketplace) return false;
     if (!mandated && !canAttempt(s.id)) return false;
     // A mandated partner whose circuit is open is probed on its own clock instead of every search.
     if (mandated && !canAttempt(s.id) && !mandatedProbeDue(s.id)) return false;

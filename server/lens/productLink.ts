@@ -98,6 +98,38 @@ export function titleFromSlug(u: URL): string | null {
 }
 
 /**
+ * OWNER 9 Dec ("link paste karne par unavailable aata hai, jabki naam link me hi hota hai"): a merchant page that
+ * blocks our read still names the product in its own URL path. This derives that name for a search fallback:
+ *   flipkart.com/apple-iphone-15-green-128-gb/p/itm6a3d2f1c9b8e7 -> "apple iphone 15 green 128 gb"
+ *   amazon.in/Apple-iPhone-15-128GB-Blue/dp/B0CHX1W1XY       -> "apple iphone 15 128gb blue"
+ *   reliancedigital.in/.../apple-iphone-15-128-gb-green-494636317 -> "apple iphone 15 128 gb green"
+ * Model numbers and capacities (15, 128gb, 128 gb) are kept; marketplace ids (itm..., B0..., long digits) and path
+ * noise (dp, gp, prn, prid, ref, sr, p, item) are dropped. Returns null when the path carries no real name, so the
+ * caller can stay honest instead of guessing.
+ */
+const SLUG_PATH_NOISE = /^(dp|gp|p|prn|prid|ref|sr|itm|item|items|product|products|detail|details|buy|shop|store|pd|sku|ip|s|c|in|en|www|index|search|results?)$/i;
+export function slugSearchQuery(rawUrl: string): string | null {
+  let u: URL;
+  try { u = new URL(rawUrl); } catch { return null; }
+  let best = '';
+  for (const seg of decodeURIComponent(u.pathname).split('/').filter(Boolean)) {
+    const clean = seg.replace(/\.(html?|php|aspx?|json)$/i, '');
+    // Pure marketplace ids carry no product words: itm6a3d2f1c9b8e7, b0chx1w1xy, 494636317, 8901234567890.
+    if (/^\d{5,}$/.test(clean)) continue;
+    if (/^[a-z]?\d[0-9a-z]{5,}$/i.test(clean) && !/[a-z]{4,}/i.test(clean)) continue;
+    const words = clean
+      .split(/[-_+]+/)
+      .filter((w) => w && !SLUG_PATH_NOISE.test(w) && !JUNK_SLUG.test(w) && !/^\d{6,}$/.test(w));
+    if (words.length < 2) continue;
+    const cand = words.join(' ').replace(/\s+/g, ' ').trim();
+    if (cand.length > best.length) best = cand;
+  }
+  if (!best) return null;
+  best = stripComparisonBoilerplate(best).replace(/\s+/g, ' ').trim();
+  return best.length >= 4 ? best.slice(0, 120) : null;
+}
+
+/**
  * Price-tracker / comparison sites wrap the real product name:
  *   "Price History of Apple iPhone 17 (Black, 256 GB) from Flipkart 2_224849352"
  *   "Apple iPhone 17 Price in India - Buy at Rs 86,999 | BuyHatke"

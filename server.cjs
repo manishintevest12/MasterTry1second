@@ -36591,7 +36591,9 @@ function selectSources(query, opts = {}) {
     if (!opts.includeSlow && SLOW_SOURCE_IDS.has(s.id) && !devicePoolCanFetch()) return false;
     const GROCERY_CAPABLE = /amazon|flipkart|jiomart|snapdeal|dmart|bigbasket|instamart|zepto|blinkit/i;
     const groceryViaMarketplace = vertical === "grocery" && s.verticals.includes("ecommerce") && GROCERY_CAPABLE.test(s.id);
-    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical) && !groceryViaMarketplace) return false;
+    const ECOM_VIA_MARKETPLACE = /amazon|flipkart|blinkit|zepto|instamart|bigbasket|dmart|jiomart|snapdeal/i;
+    const ecomViaMarketplace = vertical === "ecommerce" && s.verticals.includes("grocery") && ECOM_VIA_MARKETPLACE.test(s.id);
+    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical) && !groceryViaMarketplace && !ecomViaMarketplace) return false;
     if (!mandated && !canAttempt(s.id)) return false;
     if (mandated && !canAttempt(s.id) && !mandatedProbeDue(s.id)) return false;
     if (s.requiresAuthorization && !s.config.apiKey && s.method !== "partner_feed") return false;
@@ -51494,6 +51496,27 @@ function titleFromSlug(u) {
   }
   return best.length >= 4 ? best.slice(0, 160) : null;
 }
+function slugSearchQuery(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  let best = "";
+  for (const seg of decodeURIComponent(u.pathname).split("/").filter(Boolean)) {
+    const clean5 = seg.replace(/\.(html?|php|aspx?|json)$/i, "");
+    if (/^\d{5,}$/.test(clean5)) continue;
+    if (/^[a-z]?\d[0-9a-z]{5,}$/i.test(clean5) && !/[a-z]{4,}/i.test(clean5)) continue;
+    const words4 = clean5.split(/[-_+]+/).filter((w) => w && !SLUG_PATH_NOISE.test(w) && !JUNK_SLUG.test(w) && !/^\d{6,}$/.test(w));
+    if (words4.length < 2) continue;
+    const cand = words4.join(" ").replace(/\s+/g, " ").trim();
+    if (cand.length > best.length) best = cand;
+  }
+  if (!best) return null;
+  best = stripComparisonBoilerplate(best).replace(/\s+/g, " ").trim();
+  return best.length >= 4 ? best.slice(0, 120) : null;
+}
 function stripComparisonBoilerplate(t) {
   let x = String(t || "").trim();
   x = x.replace(/^(price\s+history|price\s+tracker|price\s+comparison|compare\s+prices?)\s+(of|for)\s+/i, "");
@@ -51681,7 +51704,7 @@ async function resolveProductFromLink(rawUrl) {
   if (slugTitle) return remember3({ title: slugTitle, titleSource: "url-slug", merchant, domain, pagePrice: null, image: null, fetchStatus });
   return { title: null, titleSource: "none", merchant, domain, pagePrice: null, image: null, fetchStatus };
 }
-var cheerio6, MERCHANTS2, JUNK_SLUG, TYPED_FILLER, GENERIC_TITLE_RE, ERROR_TITLE_RE, linkMemo2, LINK_MEMO_MS, LINK_MEMO_MAX2;
+var cheerio6, MERCHANTS2, JUNK_SLUG, SLUG_PATH_NOISE, TYPED_FILLER, GENERIC_TITLE_RE, ERROR_TITLE_RE, linkMemo2, LINK_MEMO_MS, LINK_MEMO_MAX2;
 var init_productLink = __esm({
   "server/lens/productLink.ts"() {
     cheerio6 = __toESM(require("cheerio"), 1);
@@ -51709,6 +51732,7 @@ var init_productLink = __esm({
       [/(^|\.)pricehistory\.app$/, "PriceHistory"]
     ];
     JUNK_SLUG = /^(dp|gp|p|product|products|item|itm|buy|pd|shop|s|ip|sku|b0[a-z0-9]{8}|[a-z]{0,3}\d[a-z0-9]{6,})$/i;
+    SLUG_PATH_NOISE = /^(dp|gp|p|prn|prid|ref|sr|itm|item|items|product|products|detail|details|buy|shop|store|pd|sku|ip|s|c|in|en|www|index|search|results?)$/i;
     TYPED_FILLER = /^(buy|purchase|price|prices|cost|rate|rates|best|cheapest|lowest|online|new|latest|original|genuine|offer|offers|deal|deals|sale|flipkart|amazon|myntra|ajio|shopsy|india|in)$/i;
     GENERIC_TITLE_RE = /^(products?|shop|store|search|search results|buy online|online store|best sellers?|deals?|all products?|cart|checkout|home)$/i;
     ERROR_TITLE_RE = /(^|\b)(service unavailable|temporarily unavailable|access denied|forbidden|page not found|just a moment|unusual traffic|robot check|are you a human|human verification|error\s*(40[034]|50[023])?|40[034]|50[023]|429)(\b|$)/i;
@@ -65126,6 +65150,15 @@ async function nearbyHandler(req, res) {
     res.status(503).json({ ok: false, results: [], error: "Nearby discovery is unavailable right now" });
   }
 }
+function withHardCap(p, ms, fallback) {
+  return Promise.race([
+    p,
+    new Promise((resolve) => {
+      const t = setTimeout(() => resolve(fallback), ms);
+      t.unref?.();
+    })
+  ]);
+}
 function verticalForScanUrl(url, domain) {
   const u = url.toLowerCase();
   if (/(blinkit|zepto|instamart|bigbasket|jiomart)/.test(u)) return "grocery";
@@ -67100,7 +67133,8 @@ var init_routes = __esm({
       if (!url || !/^https?:\/\//i.test(url)) return res.status(400).json({ success: false, error: "A valid http(s) URL is required." });
       const started4 = Date.now();
       const product = await resolveProductFromLink(url);
-      if (!product.title) {
+      const slugQuery = product.title ? null : slugSearchQuery(url);
+      if (!product.title && !slugQuery) {
         return res.json({
           success: true,
           found: false,
@@ -67108,13 +67142,13 @@ var init_routes = __esm({
         });
       }
       const vertical = verticalForScanUrl(url, product.domain);
-      const scanQuery = searchableTitle(product.title);
-      const search = await runSearchPolled({
+      const scanQuery = searchableTitle(String(product.title || slugQuery));
+      const search = await withHardCap(runSearchPolled({
         query: scanQuery,
         vertical: vertical === "movie" ? "movies" : vertical,
         city: req.body?.city,
         pincode: req.body?.pincode
-      });
+      }), 2e4, { results: [] });
       const priced = search.results.map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 })).filter((x) => x.price > 0);
       const relevant = vertical === "ecommerce" || !vertical ? priced.filter((x) => isSameProduct(scanQuery, String(x.o.title || ""))) : priced;
       const cheapestFirst = relevant.sort((a, b) => a.price - b.price).slice(0, 8);
@@ -67215,7 +67249,8 @@ var init_routes = __esm({
       const safe = isSafePublicUrl(url);
       if (!safe.ok) return res.status(400).json({ success: false, error: safe.reason || "That link cannot be used." });
       const product = await resolveProductFromLink(url);
-      if (!product.title) {
+      const lensSlug = product.title ? null : slugSearchQuery(url);
+      if (!product.title && !lensSlug) {
         return res.json({
           success: true,
           found: false,
@@ -67224,9 +67259,9 @@ var init_routes = __esm({
           results: []
         });
       }
-      const lensQuery = searchableTitle(product.title);
-      const response = await runSearchPolled({ query: lensQuery, vertical: "ecommerce", city: req.body?.city, pincode: req.body?.pincode });
-      const priced = response.results.map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 })).filter((x) => x.price > 0 && isSameProduct(lensQuery, String(x.o.title || "")));
+      const lensQuery = searchableTitle(String(product.title || lensSlug));
+      const response = await withHardCap(runSearchPolled({ query: lensQuery, vertical: "ecommerce", city: req.body?.city, pincode: req.body?.pincode }), 2e4, { results: [] });
+      const priced = (response.results || []).map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 })).filter((x) => x.price > 0 && isSameProduct(lensQuery, String(x.o.title || "")));
       const results2 = priced.sort((a, b) => a.price - b.price).slice(0, 30).map(({ o, price: price2 }) => ({
         id: o.id,
         title: o.title,

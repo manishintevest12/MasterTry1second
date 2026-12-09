@@ -72,7 +72,7 @@ import { liveReplayStats, readLiveReplay, writeLiveReplay } from './liveReplay';
 import { jsonMemoStats } from '../common/jsonMemo';
 import { assertProductionReadiness, settings } from '../common/settings';
 import { loadSourcesFromDb } from '../sources/registry';
-import { resolveProductFromLink, extractUrl, isSafePublicUrl, searchableTitle, normalizeTypedProductQuery } from '../lens/productLink';
+import { resolveProductFromLink, extractUrl, isSafePublicUrl, searchableTitle, normalizeTypedProductQuery, slugSearchQuery } from '../lens/productLink';
 import { interpretAssistantQuestion } from '../lens/assistantIntent';
 import { buildAssistantSearch, shapeAssistantAnswer, toAssistantRows, altShelfQuery } from '../lens/assistantAnswer';
 import { dualReply, mergeDualRows } from '../lens/dualVertical';
@@ -3214,6 +3214,18 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
  * (The old legacy scraper used a plain 6s fetch, so every real Flipkart/Amazon
  * link came back "not found"; fixed 22 Oct after the owner's AI Insights audit.)
  */
+/**
+ * OWNER 9 Dec ("hang ho jata hai"): a link scan must always answer. Every source inside runSearchPolled has its own
+ * timeout, but one wedged promise used to hold the whole request open; this caps the wait and lets the honest
+ * 'still scanning' answer through.
+ */
+function withHardCap<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((resolve) => { const t = setTimeout(() => resolve(fallback), ms); (t as any).unref?.(); }),
+  ]);
+}
+
 function verticalForScanUrl(url: string, domain: string): string {
   const u = url.toLowerCase();
   if (/(blinkit|zepto|instamart|bigbasket|jiomart)/.test(u)) return 'grocery';
@@ -3237,7 +3249,11 @@ apiRouter.post('/scan/url', async (req, res) => {
   // (the user's own words) only when the merchant blocks the read.
   const started = Date.now();
   const product = await resolveProductFromLink(url);
-  if (!product.title) {
+  // OWNER 9 Dec ("link paste karne par unavailable"): a merchant that blocks our read still names the product in
+  // its own URL, so the comparison continues from that name instead of stopping here. No name in the path means no
+  // search - the honest message below stays (see slugSearchQuery).
+  const slugQuery = product.title ? null : slugSearchQuery(url);
+  if (!product.title && !slugQuery) {
     return res.json({
       success: true,
       found: false,
@@ -3249,13 +3265,13 @@ apiRouter.post('/scan/url', async (req, res) => {
   }
 
   const vertical = verticalForScanUrl(url, product.domain);
-  const scanQuery = searchableTitle(product.title);
-  const search = await runSearchPolled({
+  const scanQuery = searchableTitle(String(product.title || slugQuery));
+  const search: any = await withHardCap(runSearchPolled({
     query: scanQuery,
     vertical: vertical === 'movie' ? 'movies' : vertical,
     city: req.body?.city,
     pincode: req.body?.pincode,
-  } as SearchInput);
+  } as SearchInput), 20_000, { results: [] } as any);
   const priced = (search.results as any[])
     .map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 }))
     .filter((x) => x.price > 0);
@@ -3375,7 +3391,9 @@ apiRouter.post('/lens', async (req, res) => {
   if (!safe.ok) return res.status(400).json({ success: false, error: safe.reason || 'That link cannot be used.' });
 
   const product = await resolveProductFromLink(url);
-  if (!product.title) {
+  // Same slug fallback as /scan/url: the blocked page's own URL still names the product (owner 9 Dec).
+  const lensSlug = product.title ? null : slugSearchQuery(url);
+  if (!product.title && !lensSlug) {
     return res.json({
       success: true, found: false, product,
       message: product.fetchStatus === 'blocked'
@@ -3384,15 +3402,15 @@ apiRouter.post('/lens', async (req, res) => {
       results: [],
     });
   }
-  const lensQuery = searchableTitle(product.title);
-  const response = await runSearchPolled({ query: lensQuery, vertical: 'ecommerce', city: req.body?.city, pincode: req.body?.pincode } as SearchInput);
-  const priced = response.results
+  const lensQuery = searchableTitle(String(product.title || lensSlug));
+  const response: any = await withHardCap(runSearchPolled({ query: lensQuery, vertical: 'ecommerce', city: req.body?.city, pincode: req.body?.pincode } as SearchInput), 20_000, { results: [] } as any);
+  const priced = ((response.results || []) as any[])
     .map((o: any) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 }))
-    .filter((x) => x.price > 0 && isSameProduct(lensQuery, String(x.o.title || '')));
+    .filter((x: any) => x.price > 0 && isSameProduct(lensQuery, String(x.o.title || '')));
   const results = priced
-    .sort((a, b) => a.price - b.price)
+    .sort((a: any, b: any) => a.price - b.price)
     .slice(0, 30)
-    .map(({ o, price }) => ({
+    .map(({ o, price }: any) => ({
       id: o.id,
       title: o.title,
       seller: String(o.seller || o.vendor || ''),
