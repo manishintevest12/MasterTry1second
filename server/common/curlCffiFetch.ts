@@ -194,6 +194,32 @@ export async function cffiFetch(
   const { applyLearnedRecipe, rememberLearnedRecipe, noteLearnedMiss } = await import('../sources/learnedEndpoint');
   opts = applyLearnedRecipe(url, opts);
 
+  /**
+   * OWNER 9 Dec 2026: "jb aaye tho curl ciffi ko de do jiss se next time se normal user ko ye sb mile aur
+   * DataDome/Akamai kabhi rok hi naa ske."
+   *
+   * A phone earns a session for a gated seller once. From then on EVERY curl_cffi request for that host - whichever
+   * worker makes it, on whatever process, for a user who has no phone in the room - carries that session, so the
+   * gate is met with a cookie a real device already passed. The jar is persistent (host_sessions), so this survives
+   * a restart and is shared by every worker instead of living in one process's memory.
+   *
+   * A caller that sets its own cookie always wins: an explicit handshake is never overwritten.
+   */
+  const { loadHostSession } = await import('../egress/hostSessions');
+  const alreadySessioned = Boolean(opts.cookies && Object.keys(opts.cookies).length)
+    || Boolean(opts.headers && Object.keys(opts.headers).some((k) => k.toLowerCase() === 'cookie'));
+  if (!alreadySessioned) {
+    const earned = await loadHostSession(url).catch(() => '');
+    if (earned) {
+      const jar: Record<string, string> = {};
+      for (const part of earned.split(';')) {
+        const i = part.indexOf('=');
+        if (i > 0) jar[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      }
+      if (Object.keys(jar).length) opts = { ...opts, cookies: jar };
+    }
+  }
+
   let direct: CffiResponse | null = null;
   let directError: any = null;
   try {
@@ -207,7 +233,14 @@ export async function cffiFetch(
   const { hostInPolicy, isGatedResponse, relayConfigured, edgeRelayFetch, noteDirectGate } = await import('../sources/edgeRelay');
   const policyHit = hostInPolicy(url);
   let gated = direct ? isGatedResponse(direct.status, direct.body) : false;
-  if (gated) noteDirectGate();
+  if (gated) {
+    noteDirectGate();
+    // The session we sent was refused: drop it so the next rung earns a fresh one instead of replaying a dead cookie.
+    if (!alreadySessioned) {
+      const { forgetHostSession } = await import('../egress/hostSessions');
+      forgetHostSession(url);
+    }
+  }
 
   /**
    * OWNER 31 Oct ("rotational proxy ... jiss se ye finish v naa ho kabji"): before giving up on

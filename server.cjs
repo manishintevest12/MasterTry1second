@@ -2346,6 +2346,159 @@ var init_learnedEndpoint = __esm({
   }
 });
 
+// server/egress/hostSessions.ts
+var hostSessions_exports = {};
+__export(hostSessions_exports, {
+  __clearHostSessions: () => __clearHostSessions,
+  __hostSessionHosts: () => __hostSessionHosts,
+  cookiePairs: () => cookiePairs,
+  forgetHostSession: () => forgetHostSession,
+  loadHostSession: () => loadHostSession,
+  rememberHostSession: () => rememberHostSession,
+  sessionCookieHeader: () => sessionCookieHeader
+});
+function hostOf2(value) {
+  const v = String(value || "").trim();
+  if (!v) return "";
+  if (v.includes("://")) {
+    try {
+      return new URL(v).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+  return v.toLowerCase();
+}
+function ensureTable2() {
+  if (!tableReady2) {
+    tableReady2 = getStore().execute(
+      `CREATE TABLE IF NOT EXISTS host_sessions (
+           host VARCHAR(190) PRIMARY KEY,
+           cookie TEXT NOT NULL,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+         )`
+    ).then(() => void 0).catch((e2) => {
+      tableReady2 = null;
+      log.warn("Egress", "host_sessions table unavailable", { error: String(e2?.message || e2).slice(0, 120) });
+    });
+  }
+  return tableReady2;
+}
+function cookiePairs(input) {
+  const raw = Array.isArray(input) ? input : [String(input || "")];
+  const out = [];
+  for (const line of raw) {
+    for (const chunk2 of String(line || "").split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
+      for (const part of chunk2.split(";")) {
+        const pair = part.trim();
+        if (!/^[A-Za-z0-9_.-]+=[^;\s]*$/.test(pair)) continue;
+        if (COOKIE_ATTRIBUTES.has(pair.slice(0, pair.indexOf("=")).toLowerCase())) continue;
+        out.push(pair);
+      }
+    }
+  }
+  return out;
+}
+function rememberHostSession(urlOrHost, setCookie) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return;
+  const pairs = cookiePairs(setCookie);
+  if (!pairs.length) return;
+  const prev = memory.get(host);
+  const merged = /* @__PURE__ */ new Map();
+  if (prev && Date.now() - prev.at < TTL_MS3) {
+    for (const p of prev.cookie.split("; ")) {
+      const i = p.indexOf("=");
+      if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+    }
+  }
+  for (const p of pairs) {
+    const i = p.indexOf("=");
+    if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+  }
+  if (memory.size >= MAX_HOSTS && !memory.has(host)) memory.clear();
+  const cookie = [...merged].map(([k, v]) => `${k}=${v}`).join("; ");
+  memory.set(host, { at: Date.now(), cookie });
+  void ensureTable2().then(
+    () => getStore().execute(
+      `INSERT INTO host_sessions (host, cookie) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE cookie = VALUES(cookie), updated_at = CURRENT_TIMESTAMP`,
+      [host, cookie]
+    )
+  ).catch(() => void 0);
+}
+function sessionCookieHeader(urlOrHost) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return "";
+  const hit = memory.get(host);
+  if (!hit) return "";
+  if (Date.now() - hit.at >= TTL_MS3) {
+    memory.delete(host);
+    return "";
+  }
+  return hit.cookie;
+}
+async function loadHostSession(urlOrHost) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return "";
+  const hot = sessionCookieHeader(host);
+  if (hot) return hot;
+  try {
+    await ensureTable2();
+    const rows = await getStore().query(
+      "SELECT cookie, updated_at FROM host_sessions WHERE host = ? LIMIT 1",
+      [host]
+    );
+    const row = rows?.[0];
+    if (!row?.cookie) return "";
+    const at = row.updated_at ? new Date(row.updated_at).getTime() : Date.now();
+    if (Number.isFinite(at) && Date.now() - at >= TTL_MS3) return "";
+    memory.set(host, { at: Number.isFinite(at) ? at : Date.now(), cookie: String(row.cookie) });
+    return String(row.cookie);
+  } catch {
+    return "";
+  }
+}
+function forgetHostSession(urlOrHost) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return;
+  memory.delete(host);
+  void ensureTable2().then(() => getStore().execute("DELETE FROM host_sessions WHERE host = ?", [host])).catch(() => void 0);
+}
+function __clearHostSessions() {
+  memory.clear();
+}
+function __hostSessionHosts() {
+  return [...memory.keys()];
+}
+var TTL_MS3, MAX_HOSTS, COOKIE_ATTRIBUTES, memory, tableReady2;
+var init_hostSessions = __esm({
+  "server/egress/hostSessions.ts"() {
+    init_db();
+    init_logger();
+    TTL_MS3 = Math.max(6e4, Number(process.env.T1S_DEVICE_SESSION_MS || 15 * 6e4));
+    MAX_HOSTS = Math.max(20, Number(process.env.T1S_DEVICE_SESSION_HOSTS || 120));
+    COOKIE_ATTRIBUTES = /* @__PURE__ */ new Set([
+      "path",
+      "domain",
+      "expires",
+      "max-age",
+      "samesite",
+      "secure",
+      "httponly",
+      "priority",
+      "partitioned",
+      "version",
+      "comment",
+      "commenturl",
+      "discard",
+      "port"
+    ]);
+    memory = /* @__PURE__ */ new Map();
+    tableReady2 = null;
+  }
+});
+
 // server/sources/edgeRelay.ts
 var edgeRelay_exports = {};
 __export(edgeRelay_exports, {
@@ -2663,6 +2816,19 @@ async function cffiFetchDirect(url, opts = {}) {
 async function cffiFetch(url, opts = {}) {
   const { applyLearnedRecipe: applyLearnedRecipe2, rememberLearnedRecipe: rememberLearnedRecipe2, noteLearnedMiss: noteLearnedMiss2 } = await Promise.resolve().then(() => (init_learnedEndpoint(), learnedEndpoint_exports));
   opts = applyLearnedRecipe2(url, opts);
+  const { loadHostSession: loadHostSession2 } = await Promise.resolve().then(() => (init_hostSessions(), hostSessions_exports));
+  const alreadySessioned = Boolean(opts.cookies && Object.keys(opts.cookies).length) || Boolean(opts.headers && Object.keys(opts.headers).some((k) => k.toLowerCase() === "cookie"));
+  if (!alreadySessioned) {
+    const earned = await loadHostSession2(url).catch(() => "");
+    if (earned) {
+      const jar = {};
+      for (const part of earned.split(";")) {
+        const i = part.indexOf("=");
+        if (i > 0) jar[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      }
+      if (Object.keys(jar).length) opts = { ...opts, cookies: jar };
+    }
+  }
   let direct = null;
   let directError = null;
   try {
@@ -2674,7 +2840,13 @@ async function cffiFetch(url, opts = {}) {
   const { hostInPolicy: hostInPolicy2, isGatedResponse: isGatedResponse2, relayConfigured: relayConfigured2, edgeRelayFetch: edgeRelayFetch2, noteDirectGate: noteDirectGate2 } = await Promise.resolve().then(() => (init_edgeRelay(), edgeRelay_exports));
   const policyHit = hostInPolicy2(url);
   let gated = direct ? isGatedResponse2(direct.status, direct.body) : false;
-  if (gated) noteDirectGate2();
+  if (gated) {
+    noteDirectGate2();
+    if (!alreadySessioned) {
+      const { forgetHostSession: forgetHostSession2 } = await Promise.resolve().then(() => (init_hostSessions(), hostSessions_exports));
+      forgetHostSession2(url);
+    }
+  }
   if ((gated || directError) && rotationEnabled() && !opts.proxy) {
     const tried = /* @__PURE__ */ new Set();
     const tries = rotationTries();
@@ -2823,7 +2995,7 @@ function runHarvester(target, timeoutMs) {
     }
   });
 }
-function hostOf2(u) {
+function hostOf3(u) {
   try {
     return new URL(u).host;
   } catch {
@@ -2841,7 +3013,7 @@ async function harvestRecipe(id, target) {
   }
   const recipe = {
     id,
-    host: hostOf2(target.url),
+    host: hostOf3(target.url),
     pageUrl: raw.finalUrl || target.url,
     capturedAt: Date.now(),
     userAgent: raw.userAgent,
@@ -2885,8 +3057,8 @@ function readPersisted(id) {
 async function recipeFor(id, target, opts = {}) {
   const maxAge = opts.maxAgeMs ?? 30 * 6e4;
   const waitMs = opts.waitMs ?? 4e3;
-  const hit = memory.get(id) || readPersisted(id) || void 0;
-  if (hit) memory.set(id, hit);
+  const hit = memory2.get(id) || readPersisted(id) || void 0;
+  if (hit) memory2.set(id, hit);
   const fresh = hit && Date.now() - hit.capturedAt < maxAge;
   const refresh = () => {
     const running3 = inflight2.get(id);
@@ -2898,12 +3070,12 @@ async function recipeFor(id, target, opts = {}) {
     return p;
   };
   if (fresh) {
-    if (hit) memory.set(id, hit);
+    if (hit) memory2.set(id, hit);
     return { recipe: hit, blocked: false };
   }
   if (hit) {
     void refresh().then((r) => {
-      if (r.recipe) memory.set(id, r.recipe);
+      if (r.recipe) memory2.set(id, r.recipe);
     }).catch(() => {
     });
     return { recipe: hit, blocked: false };
@@ -2917,7 +3089,7 @@ async function recipeFor(id, target, opts = {}) {
 }
 function putRecipe(id, recipe) {
   const stamped = { ...recipe, id, capturedAt: recipe.capturedAt || Date.now() };
-  memory.set(id, stamped);
+  memory2.set(id, stamped);
   const file = cacheFile();
   if (!file) return;
   try {
@@ -2928,12 +3100,12 @@ function putRecipe(id, recipe) {
   }
 }
 function getRecipe(id) {
-  const hit = memory.get(id) || readPersisted(id) || null;
-  if (hit) memory.set(id, hit);
+  const hit = memory2.get(id) || readPersisted(id) || null;
+  if (hit) memory2.set(id, hit);
   return hit;
 }
 function forgetRecipe(id) {
-  memory.delete(id);
+  memory2.delete(id);
   const file = cacheFile();
   if (!file) return;
   try {
@@ -2957,7 +3129,7 @@ function pickEndpoint(recipe, must, prefer = []) {
   }
   return best;
 }
-var import_node_child_process2, import_node_path3, import_node_fs3, import_node_url2, import_meta2, HELPER2, memory, inflight2;
+var import_node_child_process2, import_node_path3, import_node_fs3, import_node_url2, import_meta2, HELPER2, memory2, inflight2;
 var init_endpointRecipe = __esm({
   "server/acquisition/endpointRecipe.ts"() {
     import_node_child_process2 = require("node:child_process");
@@ -2979,7 +3151,7 @@ var init_endpointRecipe = __esm({
       cands.push(import_node_path3.default.join(process.cwd(), "server", "acquisition", "harvestEndpoints.py"));
       return cands.find((c) => import_node_fs3.default.existsSync(c)) || cands[cands.length - 1];
     })();
-    memory = /* @__PURE__ */ new Map();
+    memory2 = /* @__PURE__ */ new Map();
     inflight2 = /* @__PURE__ */ new Map();
   }
 });
@@ -2997,9 +3169,11 @@ __export(devicePool_exports, {
   deviceRenderAvailable: () => deviceRenderAvailable,
   deviceRenderFetch: () => deviceRenderFetch,
   enqueueJob: () => enqueueJob,
+  forgetHostSession: () => forgetHostSession,
   harvestRecipeId: () => harvestRecipeId,
   harvestStatus: () => harvestStatus,
   hostAllowed: () => hostAllowed,
+  loadHostSession: () => loadHostSession,
   pollJob: () => pollJob,
   registerDevice: () => registerDevice,
   rememberHostSession: () => rememberHostSession,
@@ -3017,58 +3191,6 @@ function hostAllowed(url) {
     return false;
   }
   return ALLOWED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
-}
-function hostOfUrl(url) {
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-function rememberHostSession(url, setCookie) {
-  const host = hostOfUrl(url);
-  if (!host) return;
-  const raw = Array.isArray(setCookie) ? setCookie : [String(setCookie || "")];
-  const pairs = [];
-  for (const line of raw) {
-    for (const chunk2 of String(line || "").split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
-      for (const part of chunk2.split(";")) {
-        const pair = part.trim();
-        if (!/^[A-Za-z0-9_.-]+=[^;\s]*$/.test(pair)) continue;
-        const name = pair.slice(0, pair.indexOf("=")).toLowerCase();
-        if (COOKIE_ATTRIBUTES.has(name)) continue;
-        pairs.push(pair);
-      }
-    }
-  }
-  if (!pairs.length) return;
-  const prev = sessions.get(host);
-  const merged = /* @__PURE__ */ new Map();
-  if (prev && now() - prev.at < SESSION_TTL_MS) {
-    for (const p of prev.cookie.split("; ")) {
-      const i = p.indexOf("=");
-      if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
-    }
-  }
-  for (const p of pairs) {
-    const i = p.indexOf("=");
-    if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
-  }
-  if (sessions.size > SESSION_MAX_HOSTS && !sessions.has(host)) sessions.clear();
-  sessions.set(host, { at: now(), cookie: [...merged].map(([k, v]) => `${k}=${v}`).join("; ") });
-}
-function sessionCookieHeader(urlOrHost) {
-  const host = urlOrHost.includes("://") ? hostOfUrl(urlOrHost) : String(urlOrHost || "").toLowerCase();
-  const hit = sessions.get(host);
-  if (!hit) return "";
-  if (now() - hit.at >= SESSION_TTL_MS) {
-    sessions.delete(host);
-    return "";
-  }
-  return hit.cookie;
-}
-function __clearHostSessions() {
-  sessions.clear();
 }
 function deviceId(deviceKey) {
   return (0, import_node_crypto.createHmac)("sha256", SECRET).update(String(deviceKey)).digest("hex").slice(0, 32);
@@ -3419,11 +3541,14 @@ async function requestDeviceHarvest(url, want, opts = {}) {
     }, 500);
   });
 }
-var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, COOKIE_ATTRIBUTES, SESSION_TTL_MS, SESSION_MAX_HOSTS, sessions, SECRET, harvestRecipeId, harvestBanked;
+var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, SECRET, harvestRecipeId, harvestBanked;
 var init_devicePool = __esm({
   "server/egress/devicePool.ts"() {
     import_node_crypto = require("node:crypto");
     init_endpointRecipe();
+    init_hostSessions();
+    init_hostSessions();
+    init_hostSessions();
     ALLOWED_HOSTS = [
       "www.makemytrip.com",
       "makemytrip.com",
@@ -3460,25 +3585,6 @@ var init_devicePool = __esm({
     jobs = /* @__PURE__ */ new Map();
     waiters = /* @__PURE__ */ new Map();
     results = /* @__PURE__ */ new Map();
-    COOKIE_ATTRIBUTES = /* @__PURE__ */ new Set([
-      "path",
-      "domain",
-      "expires",
-      "max-age",
-      "samesite",
-      "secure",
-      "httponly",
-      "priority",
-      "partitioned",
-      "version",
-      "comment",
-      "commenturl",
-      "discard",
-      "port"
-    ]);
-    SESSION_TTL_MS = Math.max(6e4, Number(process.env.T1S_DEVICE_SESSION_MS || 15 * 6e4));
-    SESSION_MAX_HOSTS = 60;
-    sessions = /* @__PURE__ */ new Map();
     SECRET = String(process.env.T1S_EGRESS_SECRET || "t1s-device-egress-v1");
     harvestRecipeId = (host) => `devharvest:${String(host || "").toLowerCase()}`;
     harvestBanked = [];
@@ -7436,7 +7542,7 @@ function __throughDeviceCacheForTest(kind, url, load10) {
 }
 async function viaDeviceRender(url, timeoutMs) {
   const { deviceRenderFetch: deviceRenderFetch2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
-  if (!deviceRenderAvailable(hostOf3(url))) throw new Error("no WebView-capable phone online for this host");
+  if (!deviceRenderAvailable(hostOf4(url))) throw new Error("no WebView-capable phone online for this host");
   return throughDeviceCache("render", url, async () => {
     const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8e3), 12e3) });
     if (!res) throw new Error("device render did not answer in time");
@@ -7445,7 +7551,7 @@ async function viaDeviceRender(url, timeoutMs) {
 }
 async function viaDevice(url, timeoutMs) {
   const { deviceEgressFetch: deviceEgressFetch2, deviceEgressAvailable: deviceEgressAvailable2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
-  if (!deviceEgressAvailable2(hostOf3(url))) throw new Error("no opted-in device online for this host");
+  if (!deviceEgressAvailable2(hostOf4(url))) throw new Error("no opted-in device online for this host");
   return throughDeviceCache("fetch", url, async () => {
     const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 8e3) });
     if (!res) throw new Error("device pool did not answer in time");
@@ -7534,7 +7640,7 @@ async function penalise(host, via) {
   } catch {
   }
 }
-function hostOf3(url) {
+function hostOf4(url) {
   try {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
   } catch {
@@ -7588,7 +7694,7 @@ function looksUsable(status, body, minHtmlBytes, validate) {
   return { ok: true };
 }
 async function rescueFetch(url, opts = {}) {
-  const host = opts.host || hostOf3(url);
+  const host = opts.host || hostOf4(url);
   const minHtmlBytes = opts.minHtmlBytes ?? 2e3;
   const timeoutMs = opts.timeoutMs ?? 25e3;
   const maxRungs = Math.max(1, opts.maxRungs ?? 4);
@@ -10084,7 +10190,7 @@ async function fetchRateFrom(source) {
   }
 }
 async function usdToInrRate() {
-  if (cache3 && Date.now() - cache3.fetchedAt < TTL_MS3) return { rate: cache3.rate, source: cache3.source };
+  if (cache3 && Date.now() - cache3.fetchedAt < TTL_MS4) return { rate: cache3.rate, source: cache3.source };
   const sources2 = [
     "https://open.er-api.com/v6/latest/USD",
     "https://api.exchangerate-api.com/v4/latest/USD"
@@ -10098,12 +10204,12 @@ async function usdToInrRate() {
   }
   return null;
 }
-var cache3, TTL_MS3;
+var cache3, TTL_MS4;
 var init_fxRates = __esm({
   "server/common/fxRates.ts"() {
     init_curlCffiFetch();
     cache3 = null;
-    TTL_MS3 = 60 * 60 * 1e3;
+    TTL_MS4 = 60 * 60 * 1e3;
   }
 });
 
@@ -11202,7 +11308,7 @@ var init_mmtListing = __esm({
 });
 
 // server/nearby/webImages.ts
-function hostOf4(url) {
+function hostOf5(url) {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
@@ -11210,7 +11316,7 @@ function hostOf4(url) {
   }
 }
 function hostAllowed2(url) {
-  const host = hostOf4(url);
+  const host = hostOf5(url);
   if (!host || !/^https?:\/\//i.test(url)) return false;
   if (BAD_HOSTS.some((b) => host.includes(b))) return false;
   const path22 = (() => {
@@ -11248,7 +11354,7 @@ async function bingImages(query, opts = {}) {
         if (!hostAllowed2(image)) continue;
         const title = decodeEntities((chunk2.match(/t&quot;:&quot;(.*?)&quot;/) || [])[1] || "");
         const page = decodeEntities((chunk2.match(/purl&quot;:&quot;(.*?)&quot;/) || [])[1] || "");
-        rows.push({ image, page, title, host: hostOf4(image) });
+        rows.push({ image, page, title, host: hostOf5(image) });
       }
     }
   } catch (e2) {
@@ -11304,7 +11410,7 @@ function resolveProxiedImage(token) {
     if (!/^https?:\/\//i.test(url)) return null;
     if (Number(j?.e) < Date.now()) return null;
     if (!hostAllowed2(url)) return null;
-    const host = hostOf4(url);
+    const host = hostOf5(url);
     if (!host.includes(".") || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return null;
     if (/(^|\.)(localhost|internal|local|arpa)$/.test(host)) return null;
     return url;
@@ -32439,15 +32545,15 @@ function splitNowPlaying(rows, today2 = /* @__PURE__ */ new Date()) {
     if (!raw || typeof raw.Title !== "string" || !raw.Title.trim()) continue;
     const mv = normalizeNowPlayingRow(raw);
     const rel = raw?.movie_release_date ? String(raw.movie_release_date).slice(0, 10) : "";
-    const sessions2 = Number(raw?.sessions_count) || 0;
+    const sessions = Number(raw?.sessions_count) || 0;
     if (!rel) {
-      if (sessions2 > 0) nowPlaying.push(mv);
+      if (sessions > 0) nowPlaying.push(mv);
       else comingSoon.push(mv);
       continue;
     }
     if (rel <= todayIso) nowPlaying.push(mv);
     else {
-      mv.advance_booking = sessions2 > 0 ? "Advance booking open on Cinepolis India" : null;
+      mv.advance_booking = sessions > 0 ? "Advance booking open on Cinepolis India" : null;
       comingSoon.push(mv);
     }
   }
@@ -32547,8 +32653,8 @@ function districtPriceBands(body) {
     const win = body.slice(m.index, Math.min(body.length, m.index + 400));
     if (!/price_[0-9_]+/.test(win)) continue;
     const sc = win.match(/sessionCount\\?"?:\s*(\d+)/);
-    const sessions2 = sc ? Number(sc[1]) : 0;
-    buckets4.push({ lo: Number(m[1].replace(/,/g, "")), hi: Number(m[2].replace(/,/g, "")), sessions: sessions2 });
+    const sessions = sc ? Number(sc[1]) : 0;
+    buckets4.push({ lo: Number(m[1].replace(/,/g, "")), hi: Number(m[2].replace(/,/g, "")), sessions });
   }
   const live = buckets4.filter((b) => b.sessions > 0);
   if (!live.length) return null;
@@ -33041,8 +33147,8 @@ async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, tim
     }
     const posterByMid = /* @__PURE__ */ new Map();
     for (const mv of moviesMeta) posterByMid.set(String(mv?.id || ""), String(mv?.appImgPath || "") || "");
-    const sessions2 = d?.pageData?.sessions || d?.pageData?.showtimes || [];
-    for (const ss of sessions2) {
+    const sessions = d?.pageData?.sessions || d?.pageData?.showtimes || [];
+    for (const ss of sessions) {
       const mid = String(ss?.mid || "");
       const title = titleByMid.get(mid) || "";
       if (!title) continue;
@@ -40417,7 +40523,7 @@ var init_merchantLogos = __esm({
 });
 
 // server/pipeline/brandImage.ts
-function hostOf5(u) {
+function hostOf6(u) {
   try {
     return u ? new URL(u).hostname.replace(/^www\./, "") : void 0;
   } catch {
@@ -40442,7 +40548,7 @@ function brandImageFor(o) {
   if (hd) return hd;
   let dom = BRAND_DOMAIN.find(([re]) => re.test(label))?.[1];
   if (!dom) {
-    const h = hostOf5(o.sellerUrl);
+    const h = hostOf6(o.sellerUrl);
     if (h && !DATA_HOST.test(h)) dom = h;
   }
   return dom ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=128` : void 0;
@@ -40751,7 +40857,7 @@ var init_brandImage = __esm({
 });
 
 // server/pipeline/productImages.ts
-async function ensureTable2() {
+async function ensureTable3() {
   if (ensured2) return;
   await getStore().execute(`CREATE TABLE IF NOT EXISTS product_images (
     img_key VARCHAR(160) PRIMARY KEY,
@@ -40828,13 +40934,13 @@ async function lookupProductImage(seller, dish) {
   return null;
 }
 async function cachedImage(key) {
-  await ensureTable2();
+  await ensureTable3();
   const rows = await getStore().query("SELECT url FROM product_images WHERE img_key = ?", [key]);
   const row = rows?.[0] || rows?.rows?.[0];
   return row?.url ? String(row.url) : null;
 }
 async function rememberImage(key, url) {
-  await ensureTable2();
+  await ensureTable3();
   await getStore().execute("INSERT IGNORE INTO product_images (img_key, url, source) VALUES (?, ?, ?)", [key, url, "bing-images"]);
 }
 async function withProductImages(offers, budget2 = 5) {
@@ -43295,17 +43401,17 @@ function normalizeClockTime(value) {
 }
 function remember(entry) {
   const key = keyOf2(entry.flightNo, entry.route);
-  const prev = memory2.get(key);
+  const prev = memory3.get(key);
   if (prev && prev.observedAt > entry.observedAt) return;
-  memory2.set(key, entry);
-  if (memory2.size > MAX_ENTRIES2) {
-    const oldest = memory2.keys().next().value;
-    if (oldest) memory2.delete(oldest);
+  memory3.set(key, entry);
+  if (memory3.size > MAX_ENTRIES2) {
+    const oldest = memory3.keys().next().value;
+    if (oldest) memory3.delete(oldest);
   }
   void persist3(entry);
 }
-async function ensureTable3() {
-  if (tableReady2) return true;
+async function ensureTable4() {
+  if (tableReady3) return true;
   try {
     await getStore().execute(
       `CREATE TABLE IF NOT EXISTS flight_schedules (
@@ -43320,7 +43426,7 @@ async function ensureTable3() {
          PRIMARY KEY (flight_no, route)
        )`
     );
-    tableReady2 = true;
+    tableReady3 = true;
     return true;
   } catch {
     return false;
@@ -43332,7 +43438,7 @@ async function persist3(entry) {
   if (pendingWrites.has(key)) return;
   pendingWrites.add(key);
   try {
-    if (!await ensureTable3()) return;
+    if (!await ensureTable4()) return;
     await getStore().execute(
       `INSERT INTO flight_schedules (flight_no, route, departure, arrival, duration_minutes, stops, airline, observed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -43372,13 +43478,13 @@ function learnFlightSchedules(offers) {
 }
 function lookup2(flightNo2, route2) {
   if (route2) {
-    const exact = memory2.get(keyOf2(flightNo2, route2));
+    const exact = memory3.get(keyOf2(flightNo2, route2));
     if (exact) return exact;
   }
-  const global = memory2.get(keyOf2(flightNo2, null));
+  const global = memory3.get(keyOf2(flightNo2, null));
   if (global) return global;
   let found = null;
-  for (const entry of memory2.values()) {
+  for (const entry of memory3.values()) {
     if (entry.flightNo !== flightNo2) continue;
     if (found) return null;
     found = entry;
@@ -43436,14 +43542,14 @@ function hasFlightSchedule(item) {
   const fromRow = timesOf(item);
   return !!(fromRow.departure && fromRow.arrival);
 }
-var MAX_ENTRIES2, persistEnabled, memory2, tableReady2, pendingWrites, keyOf2, attr, DEP_KEYS2, ARR_KEYS2, textTimes, timesOf, routeOf, flightNoOf;
+var MAX_ENTRIES2, persistEnabled, memory3, tableReady3, pendingWrites, keyOf2, attr, DEP_KEYS2, ARR_KEYS2, textTimes, timesOf, routeOf, flightNoOf;
 var init_flightSchedule = __esm({
   "server/common/flightSchedule.ts"() {
     init_db();
     MAX_ENTRIES2 = 4e3;
     persistEnabled = () => process.env.NODE_ENV !== "test" && process.env.T1S_SCHEDULE_DB !== "off";
-    memory2 = /* @__PURE__ */ new Map();
-    tableReady2 = false;
+    memory3 = /* @__PURE__ */ new Map();
+    tableReady3 = false;
     pendingWrites = /* @__PURE__ */ new Set();
     keyOf2 = (flightNo2, route2) => `${flightNo2}|${route2 || "*"}`;
     attr = (offer, ...keys) => {
@@ -49999,7 +50105,7 @@ var init_interstitial = __esm({
 });
 
 // server/affiliate/appTargets.ts
-function hostOf6(url) {
+function hostOf7(url) {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
@@ -50007,13 +50113,13 @@ function hostOf6(url) {
   }
 }
 function directAppTarget(destinationUrl) {
-  const host = hostOf6(destinationUrl);
+  const host = hostOf7(destinationUrl);
   if (!host) return null;
   for (const [re, target] of BY_HOST) if (re.test(host)) return target;
   return null;
 }
 function keepsWebviewExit(destinationUrl) {
-  const host = hostOf6(destinationUrl);
+  const host = hostOf7(destinationUrl);
   if (!host) return false;
   return WEBVIEW_ONLY_HOSTS.some(([re]) => re.test(host));
 }
@@ -51173,17 +51279,17 @@ function send429(res, slot2, vertical) {
     activeSessions: active.size
   });
 }
-var SESSION_TTL_MS2, RETRY_AFTER_SEC, active, sweep2;
+var SESSION_TTL_MS, RETRY_AFTER_SEC, active, sweep2;
 var init_requestGuard = __esm({
   "server/api/requestGuard.ts"() {
     init_loadGovernor();
     init_logger();
-    SESSION_TTL_MS2 = 45e3;
+    SESSION_TTL_MS = 45e3;
     RETRY_AFTER_SEC = 3;
     active = /* @__PURE__ */ new Map();
     sweep2 = (now2) => {
       for (const [key, entry] of active) {
-        if (now2 - entry.startedAt > SESSION_TTL_MS2) active.delete(key);
+        if (now2 - entry.startedAt > SESSION_TTL_MS) active.delete(key);
       }
     };
   }
@@ -52420,7 +52526,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
   const perEvent = /* @__PURE__ */ new Map();
   const perVertical = /* @__PURE__ */ new Map();
   const perDay = /* @__PURE__ */ new Map();
-  const sessions2 = /* @__PURE__ */ new Set();
+  const sessions = /* @__PURE__ */ new Set();
   const sessionDays = /* @__PURE__ */ new Map();
   let emptySearches = 0;
   for (const r of inWindow) {
@@ -52433,7 +52539,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
     if (session) ev.sessions.add(session);
     perEvent.set(event, ev);
     if (session) {
-      sessions2.add(session);
+      sessions.add(session);
       const d = sessionDays.get(session) || /* @__PURE__ */ new Set();
       d.add(day);
       sessionDays.set(session, d);
@@ -52462,7 +52568,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
   return {
     ok: true,
     days,
-    totals: { events: inWindow.length, sessions: sessions2.size, searches, resultsViews, cardClicks, outbound, shares },
+    totals: { events: inWindow.length, sessions: sessions.size, searches, resultsViews, cardClicks, outbound, shares },
     conversion: {
       searchToResults: pct(resultsViews, searches),
       searchToCard: pct(cardClicks, searches),
@@ -52480,7 +52586,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
       outbound_click: d.outbound_click || 0,
       share: d.share || 0
     })),
-    repeatSessions: { sessions: sessions2.size, returning, rate: pct(returning, sessions2.size) }
+    repeatSessions: { sessions: sessions.size, returning, rate: pct(returning, sessions.size) }
   };
 }
 var import_node_crypto8, FUNNEL_EVENTS, VERTICALS, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
@@ -52554,7 +52660,7 @@ function readSubject(sessionId) {
   if (!sessionId) return null;
   const slot2 = store6.get(sessionId);
   if (!slot2) return null;
-  if (Date.now() - slot2.touchedAt > TTL_MS4) {
+  if (Date.now() - slot2.touchedAt > TTL_MS5) {
     store6.delete(sessionId);
     return null;
   }
@@ -52666,10 +52772,10 @@ function subjectFromAnswer(vertical, query, rows, ctx = {}) {
     at: Date.now()
   };
 }
-var TTL_MS4, MAX_SESSIONS, store6, SITE_NAMES, FOLLOW_VOCAB, ASK_MORE, ASK_WHY_ONLY, ASK_CHEAPER, ASK_DETAIL, ASK_REPEAT, UNITS, CONSTRAINT_WORDS, PARTICLES, inr2;
+var TTL_MS5, MAX_SESSIONS, store6, SITE_NAMES, FOLLOW_VOCAB, ASK_MORE, ASK_WHY_ONLY, ASK_CHEAPER, ASK_DETAIL, ASK_REPEAT, UNITS, CONSTRAINT_WORDS, PARTICLES, inr2;
 var init_assistantThread = __esm({
   "server/lens/assistantThread.ts"() {
-    TTL_MS4 = 60 * 6e4;
+    TTL_MS5 = 60 * 6e4;
     MAX_SESSIONS = 2e3;
     store6 = /* @__PURE__ */ new Map();
     SITE_NAMES = /\b(blinkit|zepto|instamart|swiggy\s*instamart|bigbasket|big\s*basket|jiomart|jio\s*mart|dmart|d\s*mart|dunzo|flipkart\s*minutes|flipkart|amazon|ajio|myntra|shopsy|nykaa|tatacliq|tata\s*cliq|croma|reliance\s*digital|snapdeal|paytm\s*mall|swiggy|zomato|dominos|domino'?s|eatsure|faasos|behrouz|ola\s*dash|uber\s*eats|makemytrip|goibibo|yatra|cleartrip|ixigo|easemytrip|ease\s*my\s*trip|agoda|booking|oyo|expedia|hotels\.com|redbus|abhibus|ola|uber|rapido)\b/gi;
@@ -66910,7 +67016,7 @@ var init_routes = __esm({
       const priced = search.results.map((o) => ({ o, price: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) || 0 })).filter((x) => x.price > 0);
       const relevant = vertical === "ecommerce" || !vertical ? priced.filter((x) => isSameProduct(scanQuery, String(x.o.title || ""))) : priced;
       const cheapestFirst = relevant.sort((a, b) => a.price - b.price).slice(0, 8);
-      const hostOf7 = (u) => {
+      const hostOf8 = (u) => {
         try {
           return new URL(u).hostname.replace(/^www\./, "");
         } catch {
@@ -66919,7 +67025,7 @@ var init_routes = __esm({
       };
       const sellerQuotes = cheapestFirst.map((x, i) => ({
         id: `sq-${x.o.id || i}`,
-        sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf7(String(x.o.sellerUrl || "")) || "Verified source")),
+        sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf8(String(x.o.sellerUrl || "")) || "Verified source")),
         price: x.price,
         currency: "\u20B9",
         url: (() => {
@@ -66930,7 +67036,7 @@ var init_routes = __esm({
         isLowest: i === 0 && !/calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || "").toLowerCase()),
         badge: /calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || "").toLowerCase()) ? "FROM" : void 0,
         isLiveScraped: true,
-        sourceDomain: hostOf7(String(x.o.sellerUrl || "")),
+        sourceDomain: hostOf8(String(x.o.sellerUrl || "")),
         deliveryOrEta: x.o.attributes?.eta ? `Delivers in ${x.o.attributes.eta}` : void 0
       }));
       if (product.pagePrice && Number(product.pagePrice) > 0) {
@@ -69576,7 +69682,7 @@ function parsePsiResponse(json, strategy) {
     return { strategy, score: null, lcp_ms: null, tbt_ms: null, cls: null, url: "", scanned_at, error: e2?.message || "Could not parse PageSpeed response" };
   }
 }
-async function ensureTable4() {
+async function ensureTable5() {
   if (ensured6) return;
   const store7 = await getStore();
   await store7.execute(`CREATE TABLE IF NOT EXISTS speed_scores (
@@ -69634,7 +69740,7 @@ async function lastGood(strategy) {
   return rows?.[0] || null;
 }
 async function latestScores() {
-  await ensureTable4();
+  await ensureTable5();
   const store7 = await getStore();
   const out = [];
   for (const strategy of STRATEGIES) {
@@ -69682,14 +69788,14 @@ function rowToScore(r) {
   };
 }
 async function scoreHistory(strategy, limit = 20) {
-  await ensureTable4();
+  await ensureTable5();
   const store7 = await getStore();
   const lim = Math.min(Math.max(Number(limit) || 20, 1), 50);
   const rows = await store7.query(`SELECT * FROM speed_scores WHERE strategy = ? ORDER BY scanned_at DESC LIMIT ${lim}`, [String(strategy).slice(0, 10)]);
   return rows.map(rowToScore);
 }
 async function persistScore(s) {
-  await ensureTable4();
+  await ensureTable5();
   const store7 = await getStore();
   await store7.execute(
     "INSERT INTO speed_scores (strategy, score, lcp_ms, tbt_ms, cls, url, error, scanned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -69698,7 +69804,7 @@ async function persistScore(s) {
   await pruneScoreHistory(s.strategy);
 }
 async function pruneScoreHistory(strategy) {
-  await ensureTable4();
+  await ensureTable5();
   const store7 = await getStore();
   const rows = await store7.query("SELECT id FROM speed_scores WHERE strategy = ? ORDER BY scanned_at DESC LIMIT 200", [String(strategy).slice(0, 10)]);
   const drop = rows.slice(MAX_ROWS_PER_STRATEGY).map((r) => Number(r.id)).filter((n) => Number.isFinite(n) && n > 0);
@@ -69716,7 +69822,7 @@ async function fetchWithTimeout2(url) {
 }
 async function runSpeedTest(siteUrl, opts = {}) {
   const url = String(siteUrl || "https://www.try1second.com").trim().slice(0, 300);
-  await ensureTable4();
+  await ensureTable5();
   const store7 = await getStore();
   const now2 = Date.now();
   const gaps = await Promise.all(STRATEGIES.map(async (strategy) => {
@@ -79377,7 +79483,7 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   if (!/^[a-z][a-z-]{2,}$/.test(citySlug2)) return null;
   const key = `${citySlug2}|${filmSlug}`;
   const hit = cache19.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS5) return hit.html;
+  if (hit && Date.now() - hit.at < TTL_MS6) return hit.html;
   const data = await fetchFilm(citySlug2, filmSlug);
   const out = data ? html(data) : null;
   cache19.set(key, { at: Date.now(), data, html: out });
@@ -79394,14 +79500,14 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   }
   return out;
 }
-var ORIGIN2, TTL_MS5, FILM_CITY_SLUGS, titleCase3, cache19, esc10, rupees5;
+var ORIGIN2, TTL_MS6, FILM_CITY_SLUGS, titleCase3, cache19, esc10, rupees5;
 var init_filmPages = __esm({
   "server/seo/filmPages.ts"() {
     init_searchOrchestrator();
     init_movieCities();
     init_filmIndex();
     ORIGIN2 = "https://www.try1second.com";
-    TTL_MS5 = 10 * 6e4;
+    TTL_MS6 = 10 * 6e4;
     FILM_CITY_SLUGS = Object.keys(MOVIE_CITY_CONTENT);
     titleCase3 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
     cache19 = /* @__PURE__ */ new Map();
