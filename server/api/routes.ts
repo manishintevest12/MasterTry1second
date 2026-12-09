@@ -6311,9 +6311,14 @@ function cabShapeNotice(vertical: string, rows: any[], query: string): string {
     const missing = (['uber', 'ola', 'rapido'] as const).filter((p) => ![...sellers].some((n) => n.includes(p)));
     if (!missing.length) return '';
     const label = missing.map((p) => (p === 'ola' ? 'Ola' : p === 'uber' ? 'Uber' : 'Rapido')).join(', ');
-    const hasRoute = /\b(to|→)\b/i.test(query);
-    return hasRoute
-      ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} returns on the next scan.`
+    const verb = missing.length > 1 ? 'return' : 'returns';
+    // Decide the wording from what the ANSWER actually contains, not from the typed words: a city-only question can be
+    // normalised into a route internally, which is how "Indore" ended up with the trip wording. If no trip partner is
+    // present at all, the useful next action is to add a drop location.
+    const hasTripRows = rows.some((r) => /uber|ola|rapido/i.test(String(r?.seller || r?.provider || r?.site || '')));
+    void query;
+    return hasTripRows
+      ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} ${verb} on the next scan.`
       : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
   } catch {
     return '';
