@@ -67095,6 +67095,27 @@ var init_routes = __esm({
         brandById.set(o.id, { brand: o.brand, gtin: ids.gtin || ids.ean || ids.upc || void 0 });
       }
       let grouped = groupSameProduct(mappedItems, (it) => brandById.get(it.id) || {});
+      {
+        const succeeded = (response?.state?.sourcesSucceeded || []).filter(Boolean);
+        if (succeeded.length) {
+          const present = new Set(grouped.map((it) => String(it.subtitle || it.provider || "").toLowerCase()));
+          const tokenOf = (id) => id.replace(/^w_[a-z]+_/i, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+          for (const sid of succeeded) {
+            const token = tokenOf(sid);
+            if (!token) continue;
+            if ([...present].some((p) => p.replace(/[^a-z0-9]/g, "").includes(token))) continue;
+            const own = keptResults.filter((o) => {
+              const rowId = String(o?.id || "");
+              const rowSource = String(o?.attributes?.source_id || o?.sourceId || "");
+              return (rowSource === sid || rowId.startsWith(`off_${sid}_`)) && (Number(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? 0) || 0) > 0;
+            }).sort((a, b) => (Number(a.prices?.effectivePrice ?? 0) || 0) - (Number(b.prices?.effectivePrice ?? 0) || 0));
+            if (own[0]) {
+              grouped = [...grouped, offerToComparisonItem(own[0], reqTravelDates)];
+              present.add(String(offerToComparisonItem(own[0], reqTravelDates).subtitle || "").toLowerCase());
+            }
+          }
+        }
+      }
       if (grouped.length > 0 && grouped.length < 3 && response.state.pendingRefresh) {
         const softDeadline = searchStart + 2400;
         let best = grouped;

@@ -3137,6 +3137,32 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     brandById.set(o.id, { brand: o.brand, gtin: ids.gtin || ids.ean || ids.upc || undefined });
   }
   let grouped = groupSameProduct(mappedItems as any[], (it: any) => brandById.get(it.id) || {});
+  // OWNER 9 Dec (screenshot: header read '9 sources verified' while the SELLERS facet listed 6-7): a source can
+  // answer, be counted as verified, and still lose its card to a gate (unpriced row, city/date mismatch, or the
+  // same-property collapse). Every source that actually answered keeps one honest card - its own cheapest priced
+  // row - so the facet and the header can never disagree. Nothing is invented: the row is the source's own.
+  {
+    const succeeded = ((response?.state?.sourcesSucceeded || []) as string[]).filter(Boolean);
+    if (succeeded.length) {
+      const present = new Set(grouped.map((it: any) => String(it.subtitle || it.provider || '').toLowerCase()));
+      const tokenOf = (id: string) => id.replace(/^w_[a-z]+_/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      for (const sid of succeeded) {
+        const token = tokenOf(sid);
+        if (!token) continue;
+        if ([...present].some((p) => p.replace(/[^a-z0-9]/g, '').includes(token))) continue;
+        const own = (keptResults as any[]).filter((o) => {
+          const rowId = String(o?.id || '');
+          const rowSource = String(o?.attributes?.source_id || o?.sourceId || '');
+          return (rowSource === sid || rowId.startsWith(`off_${sid}_`))
+            && (Number(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? 0) || 0) > 0;
+        }).sort((a, b) => (Number(a.prices?.effectivePrice ?? 0) || 0) - (Number(b.prices?.effectivePrice ?? 0) || 0));
+        if (own[0]) {
+          grouped = [...grouped, offerToComparisonItem(own[0], reqTravelDates)];
+          present.add(String(offerToComparisonItem(own[0], reqTravelDates).subtitle || '').toLowerCase());
+        }
+      }
+    }
+  }
   // OLD-BUILD RESILIENCE (owner 29 Oct: "ye issue purane app pr aa raha hai isko v fix kro",
   // screenshot = HTTP 403 toast). Installed builds treat a snapshot with fewer than three rows
   // as 'not fresh' and keep polling (up to ~30 polls per search). That request storm is what
