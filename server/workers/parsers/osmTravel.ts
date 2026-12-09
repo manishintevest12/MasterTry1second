@@ -9,8 +9,25 @@ import { newRawItem } from '../../sources/contract';
 
 export interface GeoPoint { lat: number; lon: number; label: string }
 
+/**
+ * Same transport retry as geoProxy (owner 9 Dec): one socket reset on photon used to drop Ola/Rapido from the whole
+ * cab answer, because their geocoding runs through here.
+ */
+async function osmFetch(url: string, init: RequestInit = {}, attempts = 3): Promise<Response> {
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      lastError = e;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
+    }
+  }
+  throw lastError;
+}
+
 export async function photonGeocode(name: string): Promise<GeoPoint | null> {
-  const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
+  const res = await osmFetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
   if (!res.ok) return null;
   const json: any = await res.json();
   const features: any[] = json?.features || [];
@@ -49,7 +66,7 @@ export async function cityForPlace(place: string): Promise<string | null> {
   // 452022 airport zone) carry no postal records — fall through below.
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+      const res = await osmFetch(`https://api.postalpincode.in/pincode/${pin}`);
       if (res.ok) {
         const j: any = await res.json();
         const po = j?.[0]?.PostOffice?.[0];

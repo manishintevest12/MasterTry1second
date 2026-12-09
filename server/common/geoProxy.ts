@@ -29,7 +29,7 @@ async function throttledNominatim(path: string): Promise<any | null> {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCallAt = Date.now();
   try {
-    const r = await fetch(`${NOMINATIM}${path}`, {
+    const r = await fetchRetry(`${NOMINATIM}${path}`, {
       headers: { 'User-Agent': UA, Accept: 'application/json' },
       signal: AbortSignal.timeout(8_000),
     });
@@ -48,6 +48,28 @@ export interface GeoPlace {
   lat: number;
   lng: number;
   label: string;
+}
+
+/**
+ * TRANSPORT RETRY (owner 9 Dec: "cab vertical mai kabhi ola aata hai, kabhi rapido ... kabhi ni aata hai").
+ *
+ * Measured on production: w_cab_ola failed with "fetch failed" (UNKNOWN) and w_cab_rapido with
+ * "Rapido live fares failed: fetch failed" - both were killed by the GEOCODER, not by their own APIs. A single
+ * undici transport error (ECONNRESET / socket hang up) on photon/nominatim threw away the whole partner for that
+ * search, which is exactly the on-off behaviour the owner sees. Transport errors are transient here, so they are
+ * retried with a short backoff before a lookup is allowed to fail.
+ */
+async function fetchRetry(url: string, init: RequestInit = {}, attempts = 3): Promise<Response> {
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      lastError = e;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
+    }
+  }
+  throw lastError;
 }
 
 export async function geoSearch(q: string, limit = 6): Promise<GeoPlace[]> {
@@ -185,7 +207,7 @@ async function throttledPhoton(path: string): Promise<any | null> {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastPhotonAt = Date.now();
   try {
-    const r = await fetch(`${PHOTON}${path}`, {
+    const r = await fetchRetry(`${PHOTON}${path}`, {
       headers: { 'User-Agent': UA, Accept: 'application/json' },
       signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS),
     });

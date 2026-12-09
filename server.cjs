@@ -9936,8 +9936,20 @@ __export(osmTravel_exports, {
   parseOverpassHotels: () => parseOverpassHotels,
   photonGeocode: () => photonGeocode
 });
+async function osmFetch(url, init = {}, attempts = 3) {
+  let lastError;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e2) {
+      lastError = e2;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
+    }
+  }
+  throw lastError;
+}
 async function photonGeocode(name) {
-  const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
+  const res = await osmFetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
   if (!res.ok) return null;
   const json = await res.json();
   const features = json?.features || [];
@@ -9960,7 +9972,7 @@ async function cityForPlace(place) {
   if (!pin) return clean5 || null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+      const res = await osmFetch(`https://api.postalpincode.in/pincode/${pin}`);
       if (res.ok) {
         const j = await res.json();
         const po = j?.[0]?.PostOffice?.[0];
@@ -25995,7 +26007,7 @@ async function throttledNominatim(path22) {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCallAt = Date.now();
   try {
-    const r = await fetch(`${NOMINATIM}${path22}`, {
+    const r = await fetchRetry(`${NOMINATIM}${path22}`, {
       headers: { "User-Agent": UA3, Accept: "application/json" },
       signal: AbortSignal.timeout(8e3)
     });
@@ -26011,6 +26023,18 @@ async function throttledNominatim(path22) {
     log.warn("GeoProxy", `Nominatim unreachable: ${String(e2?.message || e2).slice(0, 80)}`);
     return null;
   }
+}
+async function fetchRetry(url, init = {}, attempts = 3) {
+  let lastError;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e2) {
+      lastError = e2;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
+    }
+  }
+  throw lastError;
 }
 async function geoSearch(q5, limit = 6) {
   const clean5 = q5.trim().slice(0, 120);
@@ -26090,7 +26114,7 @@ async function throttledPhoton(path22) {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastPhotonAt = Date.now();
   try {
-    const r = await fetch(`${PHOTON}${path22}`, {
+    const r = await fetchRetry(`${PHOTON}${path22}`, {
       headers: { "User-Agent": UA3, Accept: "application/json" },
       signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS)
     });
