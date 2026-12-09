@@ -9228,6 +9228,9 @@ var init_ecommerce = __esm({
         },
         {
           sourceId: "w_ecom_flipkart",
+          // OWNER 9 Dec: Flipkart's search page needs a browser-grade session (plain cURL gets 'Access Denied'); the
+          // cffi fetch takes 4-8 s, so the adapter needs its own budget instead of inheriting a short default.
+          timeoutMs: 2e4,
           run: async (ctx) => {
             const term = q(ctx);
             if (!term) return [];
@@ -46486,7 +46489,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
         return false;
       }
     })();
-    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 12e3 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 25e3) : parsed.vertical === "movies" ? Number(process.env.T1S_MOVIES_SWEEP_MS) || 2e4 : fastBudget;
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 12e3 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "ecommerce" ? Number(process.env.T1S_ECOM_SWEEP_MS) || 14e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 25e3) : parsed.vertical === "movies" ? Number(process.env.T1S_MOVIES_SWEEP_MS) || 2e4 : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }

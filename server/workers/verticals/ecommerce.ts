@@ -161,6 +161,9 @@ export const ecommerceWorker: VerticalWorker = {
     },
     {
       sourceId: 'w_ecom_flipkart',
+      // OWNER 9 Dec: Flipkart's search page needs a browser-grade session (plain cURL gets 'Access Denied'); the
+      // cffi fetch takes 4-8 s, so the adapter needs its own budget instead of inheriting a short default.
+      timeoutMs: 20_000,
       run: async (ctx) => {
         const term = q(ctx);
         if (!term) return [];

@@ -2305,6 +2305,14 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
         // poll carries the cards.
         : parsed.vertical === 'creditcards'
           ? (Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12_000)
+        // OWNER 9 Dec ("har ecommerce search Flipkart, Amazon ... sabse poochti hai"): ecommerce was still on the 2 s
+        // fast budget while it now asks 26 sources. Measured live: Flipkart was selected, started fetching and was cut
+        // with DEADLINE_CUT every time, so an iPhone search answered with two ONDC rows. The same adapter run locally
+        // returns 20 real items (Apple iPhone 15 128 GB at Rs 67,999) in a few seconds, so ecommerce gets a real
+        // acquisition budget like grocery/flights/hotels; the visitor keeps the instant first paint and the next poll
+        // carries the marketplaces.
+        : parsed.vertical === 'ecommerce'
+          ? (Number(process.env.T1S_ECOM_SWEEP_MS) || 14_000)
         : parsed.vertical === 'flights'
           ? (Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22_000 : 15_000))
           : parsed.vertical === 'hotels'
