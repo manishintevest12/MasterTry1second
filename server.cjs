@@ -36654,7 +36654,25 @@ var init_registry = __esm({
       // from the answer; it is still rate-limited (maxRequestsPerMinute) so this cannot stampede the partner.
       "w_cab_uber",
       "w_cab_ola",
-      "w_cab_rapido"
+      "w_cab_rapido",
+      // OWNER 9 Dec ("har ecommerce search Flipkart, Amazon, Blinkit, Zepto, Instamart, BigBasket, DMart, Croma,
+      // Reliance sabse poochti hai"): measured on production, an ecommerce query reported 22 attempted sources but
+      // Flipkart never appeared in the list at all - a disabled source_adapters row (or an open circuit from one bad
+      // minute) silently removed the two shops that matter most, and the answer fell back to ONDC sellers. The same
+      // rule the cab and hotel partners already have now covers the marketplaces: never hidden, still rate-limited,
+      // and when the circuit is open they are probed on their own clock instead of every search.
+      "w_ecom_flipkart",
+      "w_ecom_amazon_in",
+      "w_ecom_croma",
+      "w_ecom_reliance_digital",
+      "w_ecom_jiomart",
+      "w_ecom_snapdeal",
+      "w_grocery_dmart",
+      "w_grocery_bigbasket",
+      "w_grocery_blinkit",
+      "w_grocery_zepto",
+      "w_grocery_instamart",
+      "w_grocery_flipkart_minutes"
     ]);
     SLOW_SOURCE_IDS = /* @__PURE__ */ new Set(["w_hotels_goibibo", "w_hotels_booking", "w_hotels_mmt"]);
   }
