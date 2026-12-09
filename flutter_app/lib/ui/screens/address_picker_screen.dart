@@ -368,6 +368,27 @@ class _AddressPickerScreenState extends State<AddressPickerScreen> {
 
   /// Result row (reference: white card list on light-grey background, pin icon
   /// in a grey square, bold name, grey granular address, distance on the left).
+  /// The one-line name for a suggestion, without repeating the city it already contains.
+  /// "Bhopal" + "Bhopal, Madhya Pradesh" -> "Bhopal, Madhya Pradesh" (not the city twice).
+  static String _primaryLabel(String name, String address) {
+    final n = name.trim();
+    final a = address.trim();
+    if (a.isEmpty) return n;
+    if (n.isEmpty) return a;
+    if (a.toLowerCase().startsWith(n.toLowerCase())) return a;
+    if (n.toLowerCase().startsWith(a.toLowerCase())) return n;
+    return n;
+  }
+
+  /// The detail line: the address only when it adds something the name did not say.
+  static String _secondaryLabel(String name, String address) {
+    final n = name.trim();
+    final a = address.trim();
+    if (a.isEmpty) return '';
+    if (n.isEmpty) return '';
+    return a.toLowerCase().startsWith(n.toLowerCase()) ? '' : a;
+  }
+
   Widget _resultTile(Map<String, dynamic> p) {
     final name = (p['name'] ?? '').toString();
     final address = (p['address'] ?? '').toString();
@@ -402,10 +423,19 @@ class _AddressPickerScreenState extends State<AddressPickerScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tx(context, 14.5, w: FontWeight.w800)),
-                    if (address.isNotEmpty)
+                    // OWNER 9 Dec ("abhi bhopal daala tho bhopal, bhopal madhya pradesh aata hai jb ki sirf
+                    // bhopal, madhya pradesh aana chaiye"): a city-level hit already starts with its own
+                    // name, so printing the name on one line and "Bhopal, Madhya Pradesh" on the next read
+                    // as the city twice. One label, printed once.
+                    Text(
+                      _primaryLabel(name, address),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: tx(context, 14.5, w: FontWeight.w800),
+                    ),
+                    if (_secondaryLabel(name, address).isNotEmpty)
                       Text(
-                        address,
+                        _secondaryLabel(name, address),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: tx(context, 12, color: isDark(context) ? T1SColors.slate400 : T1SColors.slate600),

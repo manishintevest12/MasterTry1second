@@ -2309,7 +2309,14 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
           ? (Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22_000 : 15_000))
           : parsed.vertical === 'hotels'
             ? (Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26_000 : 12_000))
-            : fastBudget;
+            // OWNER 9 Dec ("movies vertical mai result consistent ni hai, sirf bookmyshow batata hai ... muje sb
+            // wala chahiye hr jagah"): movies was still on the 2s fast sweep, and a 2s wall only ever lets the
+            // fastest source finish. Live Bhopal check, query "eetha": TicketNew, District and Cinepolis were all
+            // cut at +2s and the answer carried ONE BookMyShow row, while a warm run of the same query showed
+            // four sellers. Movies gets its own budget so every source that has the film can land.
+            : parsed.vertical === 'movies'
+              ? (Number(process.env.T1S_MOVIES_SWEEP_MS) || 20_000)
+              : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     // Owner 24 Oct OTA expansion: flights now carries 37 registered sources
     // (incl. 6 new OTA probes); the old cap of 20 silently cut the newest ones.

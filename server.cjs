@@ -46007,7 +46007,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
         return false;
       }
     })();
-    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 12e3) : fastBudget;
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 12e3) : parsed.vertical === "movies" ? Number(process.env.T1S_MOVIES_SWEEP_MS) || 2e4 : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
