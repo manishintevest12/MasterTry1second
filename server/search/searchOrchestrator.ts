@@ -2293,7 +2293,7 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
       try { return devicePoolHasOptedIn(); } catch { return false; }
     })();
     const verticalBudget = parsed.vertical === 'cab'
-      ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
+      ? (Number(process.env.T1S_CAB_SWEEP_MS) || 12_000)
       : parsed.vertical === 'grocery'
         ? (Number(process.env.T1S_GROCERY_SWEEP_MS) || 30_000)
         // OWNER 9 Dec ("all 13 verticals"): credit cards answered ZERO rows forever, on every fresh process, with
