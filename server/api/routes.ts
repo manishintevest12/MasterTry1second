@@ -1791,6 +1791,28 @@ apiRouter.post('/search', async (req, res) => {
       originalPrice: Number(o.originalPrice ?? 0) || (list > eff ? list : 0),
       priceAvailable: typeof o.priceAvailable === 'boolean' ? o.priceAvailable : eff > 0,
       currency: o.currency || o.prices?.currency || 'INR',
+      // OWNER 9 Dec ("redirection v ni ho raha tha usko v fix kro iss vertical pr"): cab rows reached the client with
+      // ONLY sellerUrl - no url, no appBookUrl - so the Book button had nothing to open and the tap did nothing. Every
+      // row now carries the masked /api/out pointer, and a cab row with both ends also carries the in-app booking
+      // link that resolves server-side with the pickup/drop coordinates prefilled.
+      ...(() => {
+        try {
+          const dest = String(o.url || o.sellerUrl || '').trim();
+          const out: Record<string, unknown> = {};
+          if (!o.url && /^https?:\/\//i.test(dest)) {
+            out.url = createMaskingPointer(dest, { offerId: String(o.id || '') });
+          }
+          if (!o.appBookUrl && String(o.vertical) === 'cab' && attrs['pickup'] && attrs['drop']) {
+            const prov = /uber/i.test(String(o.vendor || o.seller || '')) ? 'uber'
+              : /(^|\b)ola(\b|$)/i.test(String(o.vendor || o.seller || '')) ? 'ola'
+              : /rapido/i.test(String(o.vendor || o.seller || '')) ? 'rapido' : '';
+            if (prov) {
+              out.appBookUrl = `/api/cab/book?provider=${prov}&pickup=${encodeURIComponent(String(attrs['pickup']))}&drop=${encodeURIComponent(String(attrs['drop']))}&offerId=${encodeURIComponent(String(o.id || ''))}`;
+            }
+          }
+          return out;
+        } catch { return {}; }
+      })(),
       subtitle: o.subtitle || o.seller || o.vendor || '',
       // OWNER 8 Dec ("goibibo, makemytrip, sb kaha gaya wo compulsory hai"): these sellers must stay in the feed,
       // but a route-level fare must not read like a specific flight. Flagged so the card can say what it is.
