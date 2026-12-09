@@ -174,16 +174,16 @@ function jsonStringMemo(value) {
     servedFromMemo += 1;
     return hit;
   }
-  let text;
+  let text2;
   try {
-    text = JSON.stringify(value);
+    text2 = JSON.stringify(value);
   } catch {
     return null;
   }
-  if (typeof text !== "string" || text.length > MAX_MEMO_BYTES) return null;
-  memo.set(value, text);
+  if (typeof text2 !== "string" || text2.length > MAX_MEMO_BYTES) return null;
+  memo.set(value, text2);
   serialised += 1;
-  return text;
+  return text2;
 }
 function jsonMemoStats() {
   const total = servedFromMemo + serialised;
@@ -535,8 +535,8 @@ function cityVariants(city) {
 function isKnownCity(raw) {
   return KNOWN_CITIES.has(norm2(raw || ""));
 }
-function knownCityInText(text) {
-  const tokens3 = norm2(text || "").split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
+function knownCityInText(text2) {
+  const tokens3 = norm2(text2 || "").split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
   for (let len = Math.min(3, tokens3.length); len >= 1; len--) {
     for (let i = 0; i + len <= tokens3.length; i++) {
       const phrase = tokens3.slice(i, i + len).join(" ");
@@ -1277,14 +1277,14 @@ var init_cityCorpus = __esm({
 });
 
 // server/lens/indicLexicon.ts
-function detectIndicScript(text) {
-  for (const s of SCRIPT_RANGES) if (s.re.test(text)) return s.script;
+function detectIndicScript(text2) {
+  for (const s of SCRIPT_RANGES) if (s.re.test(text2)) return s.script;
   return null;
 }
-function translateIndic(text) {
-  const script = detectIndicScript(text);
+function translateIndic(text2) {
+  const script = detectIndicScript(text2);
   let changed = false;
-  let out = String(text || "");
+  let out = String(text2 || "");
   if (script) {
     const dict = DICTS[script];
     const keys = Object.keys(dict).sort((a, b) => b.length - a.length);
@@ -1882,8 +1882,8 @@ function isProductWord(token) {
   const w = String(token || "").toLowerCase().replace(/[^a-z]/g, "");
   return w.length > 0 && PRODUCT_WORDS.has(w);
 }
-function dualCategoryFor(text) {
-  const t = String(text || "").toLowerCase();
+function dualCategoryFor(text2) {
+  const t = String(text2 || "").toLowerCase();
   if (!t.trim()) return null;
   if (RAW_INTENT.test(t) || COOKED_INTENT.test(t)) return null;
   if (RICE_VARIETY.test(t) || BATTER_INTENT.test(t)) return null;
@@ -1901,8 +1901,8 @@ function toTermRegex(terms) {
   const escaped = sorted.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"));
   return new RegExp(`(?:^|[^a-z])((?:${escaped.join("|")}))(?![a-z])`, "i");
 }
-function detectCategoryVertical(text) {
-  const t = String(text || "").toLowerCase();
+function detectCategoryVertical(text2) {
+  const t = String(text2 || "").toLowerCase();
   if (!t.trim()) return null;
   if (BATTER_INTENT.test(t)) return "grocery";
   const food = FOOD_RE.test(t);
@@ -2352,9 +2352,9 @@ function places() {
   placeMap = m;
   return m;
 }
-function findPlaces(text) {
+function findPlaces(text2) {
   const found = [];
-  for (const token of String(text || "").split(/\s+/)) {
+  for (const token of String(text2 || "").split(/\s+/)) {
     const raw = token.replace(/[^A-Za-z]/g, "");
     if (raw.length < 4) continue;
     const known = places().get(raw.toLowerCase());
@@ -2379,10 +2379,10 @@ function repairPlace(token) {
   }
   return token;
 }
-function transliterateHindi(text) {
-  if (!DEVA_RE.test(text)) return { text, changed: false };
+function transliterateHindi(text2) {
+  if (!DEVA_RE.test(text2)) return { text: text2, changed: false };
   let changed = false;
-  const out = String(text).split(/(\s+)/).map((chunk2) => {
+  const out = String(text2).split(/(\s+)/).map((chunk2) => {
     if (!DEVA_RE.test(chunk2)) return chunk2;
     const lead = (chunk2.match(/^[^\u0900-\u097F]+/) || [""])[0];
     const tail = (chunk2.match(/[^\u0900-\u097F]+$/) || [""])[0];
@@ -2401,34 +2401,34 @@ function normalizeAssistantQuestion(raw) {
   const indic = translateIndic(original);
   const hindi = transliterateHindi(indic.text);
   const language = indic.script || (hindi.changed ? "hindi" : void 0);
-  let text = hindi.text;
-  text = text.replace(/[\u0900-\u0DFF\u0600-\u06FF]+/g, " ");
+  let text2 = hindi.text;
+  text2 = text2.replace(/[\u0900-\u0DFF\u0600-\u06FF]+/g, " ");
   let budget2;
-  const bm = text.match(BUDGET_RE);
+  const bm = text2.match(BUDGET_RE);
   if (bm) {
     const digits = Number(bm[1].replace(/,/g, ""));
     if (Number.isFinite(digits) && digits > 0 && (bm[2] || String(bm[1]).replace(/,/g, "").length >= 2)) {
       budget2 = bm[2] ? digits * 1e3 : digits;
     }
-    text = text.replace(BUDGET_RE, " ");
+    text2 = text2.replace(BUDGET_RE, " ");
   }
-  text = text.replace(JUNK_PHRASES, " ");
-  text = text.replace(/[₹]/g, " ").replace(/\brs\.?\b/gi, " ");
+  text2 = text2.replace(JUNK_PHRASES, " ");
+  text2 = text2.replace(/[₹]/g, " ").replace(/\brs\.?\b/gi, " ");
   const repaired = [];
-  text = text.split(/(\s+)/).map((chunk2) => {
+  text2 = text2.split(/(\s+)/).map((chunk2) => {
     if (!chunk2.trim()) return chunk2;
     const fixed = repairWord(chunk2);
     if (fixed !== chunk2) repaired.push(`${chunk2}->${fixed}`);
     return fixed;
   }).join("");
-  text = text.split(/(\s+)/).map((chunk2) => {
+  text2 = text2.split(/(\s+)/).map((chunk2) => {
     if (!chunk2.trim()) return chunk2;
     const fixed = repairPlace(chunk2);
     if (fixed !== chunk2) repaired.push(`${chunk2}->${fixed}`);
     return fixed;
   }).join("");
   let routeHint;
-  const tokens3 = text.split(/\s+/).filter(Boolean);
+  const tokens3 = text2.split(/\s+/).filter(Boolean);
   for (let i = 0; i < tokens3.length - 1; i++) {
     const a = places().get(tokens3[i].replace(/[^A-Za-z]/g, "").toLowerCase());
     const b = places().get(tokens3[i + 1].replace(/[^A-Za-z]/g, "").toLowerCase());
@@ -2437,7 +2437,7 @@ function normalizeAssistantQuestion(raw) {
       break;
     }
   }
-  const lower = text.toLowerCase();
+  const lower = text2.toLowerCase();
   let keywordVertical;
   for (const group of VERTICAL_WORDS) {
     if (group.words.some((w) => new RegExp(`(^|\\s)${w}(s|es)?(\\s|$)`, "i").test(lower))) {
@@ -2445,8 +2445,8 @@ function normalizeAssistantQuestion(raw) {
       break;
     }
   }
-  const unsupported = UNSUPPORTED.find((u) => u.re.test(text))?.label;
-  return { text: text.replace(/\s+/g, " ").trim(), original, transliterated: hindi.changed || indic.changed, ...language ? { language } : {}, budget: budget2, keywordVertical, repaired, ...routeHint ? { routeHint } : {}, ...unsupported ? { unsupported } : {} };
+  const unsupported = UNSUPPORTED.find((u) => u.re.test(text2))?.label;
+  return { text: text2.replace(/\s+/g, " ").trim(), original, transliterated: hindi.changed || indic.changed, ...language ? { language } : {}, budget: budget2, keywordVertical, repaired, ...routeHint ? { routeHint } : {}, ...unsupported ? { unsupported } : {} };
 }
 var DEVA_TO_LATIN, DEVA_RE, VERTICAL_WORDS, JUNK_PHRASES, BUDGET_RE, TYPO_MAP, UNSUPPORTED, EXTRA_PLACES, placeMap, NOT_A_PLACE;
 var init_questionNormalizer = __esm({
@@ -3006,8 +3006,8 @@ function labelOf(value, unit) {
   const n = Number.isInteger(value) ? String(value) : String(value);
   return `${n} ${unit === "g" ? "g" : unit === "kg" ? "kg" : unit === "ml" ? "ml" : unit === "l" ? "L" : unit === "pack" ? "pack" : "pcs"}`;
 }
-function parseRequestedQuantity(text) {
-  const t = ` ${String(text || "").toLowerCase()} `;
+function parseRequestedQuantity(text2) {
+  const t = ` ${String(text2 || "").toLowerCase()} `;
   const packOf = /\bpack\s*of\s*(\d{1,3})\b|\b(\d{1,3})\s*(?:ka\s*)?pack\b/.exec(t);
   if (packOf) {
     const n = Number(packOf[1] || packOf[2]);
@@ -3133,8 +3133,8 @@ var init_quantityIntent = __esm({
 function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-function parseSpokenDate(text, now2 = /* @__PURE__ */ new Date()) {
-  const t = text.toLowerCase();
+function parseSpokenDate(text2, now2 = /* @__PURE__ */ new Date()) {
+  const t = text2.toLowerCase();
   const base = new Date(now2.getFullYear(), now2.getMonth(), now2.getDate());
   const add = (n) => {
     const d = new Date(base);
@@ -3154,8 +3154,8 @@ function parseSpokenDate(text, now2 = /* @__PURE__ */ new Date()) {
   }
   return void 0;
 }
-function extractRoute(text) {
-  const t = text.toLowerCase().replace(/[?.!,]/g, " ");
+function extractRoute(text2) {
+  const t = text2.toLowerCase().replace(/[?.!,]/g, " ");
   const pair = t.match(/\b([a-z][a-z .]{1,24}?)\s+(?:to|se|\u2192|->)\s+([a-z][a-z .]{1,24}?)(?=\s+(?:flight|flights|bus|buses|ka|ki|ke|rate|price|fare|cab|taxi|kal|tomorrow|today|aaj|on|for)\b|\s*$)/i);
   if (!pair) return null;
   const clean5 = (s) => s.replace(FILLER, " ").replace(/\s+/g, " ").trim();
@@ -3171,23 +3171,23 @@ function istToday(now2 = /* @__PURE__ */ new Date()) {
 }
 function interpretAssistantQuestion(raw, now2 = istToday()) {
   const norm13 = normalizeAssistantQuestion(raw);
-  const text = norm13.text;
-  if (text.replace(/\s/g, "").length < 2) return { understood: false, vertical: null, query: "", reply: 'Type or say what you want to compare, e.g. "Delhi to Mumbai flight".' };
-  const parsed = understandQuery(text);
+  const text2 = norm13.text;
+  if (text2.replace(/\s/g, "").length < 2) return { understood: false, vertical: null, query: "", reply: 'Type or say what you want to compare, e.g. "Delhi to Mumbai flight".' };
+  const parsed = understandQuery(text2);
   let vertical = parsed.vertical || null;
-  const lower = text.toLowerCase();
-  const route2 = extractRoute(text) || norm13.routeHint || null;
+  const lower = text2.toLowerCase();
+  const route2 = extractRoute(text2) || norm13.routeHint || null;
   if (!vertical && route2) vertical = "flights";
   if (vertical === "movies" || vertical === "movie") vertical = "movies";
   if (vertical === "banking") vertical = "account";
   if (vertical === "coupons" || vertical === "giftcards") vertical = "ecommerce";
-  const category = detectCategoryVertical(text);
+  const category = detectCategoryVertical(text2);
   if (category && (!vertical || vertical === "ecommerce")) vertical = category;
   if (category && (vertical === "grocery" || vertical === "food") && vertical !== category) vertical = category;
   const keyword = norm13.keywordVertical;
   if (keyword && keyword in LABEL && (!vertical || vertical === "ecommerce" && !category)) vertical = keyword;
   const STRONG_SUPPORTED = /\b(flight|flights|hotel|hotels|bus|buses|cab|cabs|taxi|movie|movies|loan|loans|insurance|policy|grocery|groceries|food|biryani|pizza|account|savings)\b/i;
-  const unsupportedWins = norm13.unsupported && !STRONG_SUPPORTED.test(text);
+  const unsupportedWins = norm13.unsupported && !STRONG_SUPPORTED.test(text2);
   if (unsupportedWins) {
     return {
       understood: false,
@@ -3197,33 +3197,33 @@ function interpretAssistantQuestion(raw, now2 = istToday()) {
     };
   }
   if (!vertical || !(vertical in LABEL)) {
-    return { understood: false, vertical: null, query: text, reply: 'I could not tell which category that is. Try "Delhi to Mumbai flight", "hotels in Goa" or a product name.' };
+    return { understood: false, vertical: null, query: text2, reply: 'I could not tell which category that is. Try "Delhi to Mumbai flight", "hotels in Goa" or a product name.' };
   }
-  const date = ["flights", "bus", "cab", "hotels", "movies"].includes(vertical) ? parseSpokenDate(text, now2) : void 0;
+  const date = ["flights", "bus", "cab", "hotels", "movies"].includes(vertical) ? parseSpokenDate(text2, now2) : void 0;
   let query;
   if (["flights", "bus", "cab"].includes(vertical)) {
-    query = route2 || text.replace(FILLER, " ").replace(/\s+/g, " ").trim();
+    query = route2 || text2.replace(FILLER, " ").replace(/\s+/g, " ").trim();
   } else if (vertical === "hotels") {
     const city = parsed.location?.city || (lower.match(/\b(?:in|at|near)\s+([a-z ]{3,30})/)?.[1] ?? "").trim();
-    query = (city || text.replace(FILLER, " ")).replace(/\s+/g, " ").trim();
+    query = (city || text2.replace(FILLER, " ")).replace(/\s+/g, " ").trim();
     query = query.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   } else if (vertical === "grocery" || vertical === "food") {
-    query = cleanCategoryQuery(text) || text.replace(FILLER, " ").replace(/\s+/g, " ").trim();
+    query = cleanCategoryQuery(text2) || text2.replace(FILLER, " ").replace(/\s+/g, " ").trim();
   } else {
-    query = text.replace(FILLER, " ").replace(/\s+/g, " ").trim() || text;
+    query = text2.replace(FILLER, " ").replace(/\s+/g, " ").trim() || text2;
     if (vertical === "ecommerce") {
-      const places2 = findPlaces(text);
+      const places2 = findPlaces(text2);
       for (const pl of places2) query = query.replace(new RegExp(`\\b${pl}\\b`, "gi"), " ");
       query = query.replace(/\b(available|availability|items?|range|stock|list|ka|ki|ke)\b/gi, " ");
       query = query.replace(/\s+/g, " ").trim();
       if (!query || query.length < 3 || /^(me|se|tak|ka|ki|ke|hai|hain|in|at|of)$/i.test(query)) {
-        query = places2.length ? "products" : text;
+        query = places2.length ? "products" : text2;
       }
       if (/^cosmetic$/i.test(query)) query = "cosmetics";
       if (/^(mobile|phone)$/i.test(query)) query = "mobile phone";
     }
   }
-  if (!query) query = text;
+  if (!query) query = text2;
   const assumed = vertical === "ecommerce" && !norm13.keywordVertical;
   const when = date ? ` for ${date}` : "";
   const categoryReply = vertical === "grocery" ? `"${query}" is a grocery staple, so I am checking the 10-minute delivery apps (Blinkit, Zepto, Instamart, BigBasket, Flipkart Minutes) for the lowest price.` : vertical === "food" ? `"${query}" is a food order, so I am checking the restaurant delivery apps (Zomato, Swiggy, Domino's, EatSure\u2026) for the lowest price.` : `Opening ${LABEL[vertical]} and searching "${query}"${when}. Live prices from every site are loading.`;
@@ -3281,9 +3281,9 @@ function multiplier(unit) {
   if (u === "cr" || u === "crore") return 1e7;
   return 1;
 }
-function readBudget(text) {
+function readBudget(text2) {
   for (const re of [BUDGET_BEFORE, BUDGET_AFTER]) {
-    const m = text.match(re);
+    const m = text2.match(re);
     if (m) {
       const n = Number(String(m[1]).replace(/,/g, ""));
       if (Number.isFinite(n) && n > 0) {
@@ -3292,7 +3292,7 @@ function readBudget(text) {
       }
     }
   }
-  const scaled = text.match(/\b([\d,]+(?:\.\d+)?)\s*(k|hazaar|hazar|lakh|lac|lakhs|cr|crore)\b/i);
+  const scaled = text2.match(/\b([\d,]+(?:\.\d+)?)\s*(k|hazaar|hazar|lakh|lac|lakhs|cr|crore)\b/i);
   if (scaled) {
     const n = Number(String(scaled[1]).replace(/,/g, ""));
     const value = Math.round(n * multiplier(scaled[2]));
@@ -3300,8 +3300,8 @@ function readBudget(text) {
   }
   return void 0;
 }
-function readRoute(text) {
-  const t = text.toLowerCase().replace(/[?.!,]/g, " ");
+function readRoute(text2) {
+  const t = text2.toLowerCase().replace(/[?.!,]/g, " ");
   const m = t.match(/\b([a-z][a-z .]{1,24}?)\s+(?:to|se|→|->|from)\s+([a-z][a-z .]{1,24}?)(?=\s+(?:flight|flights|bus|buses|cab|taxi|train|ka|ki|ke|rate|price|fare|kal|aaj|tomorrow|today|on|for|chahiye|tak)\b|\s*$)/i);
   if (!m) return void 0;
   const tidy = (s) => s.replace(/\b(bhai|bhaiya|please|pls|mujhe|me|mein|mai|chahiye|chahie|ka|ki|ke|rate|price|fare|ticket|tickets|booking|book|karo|kar|do|dena|want|need|a|an|the|for|on)\b/g, " ").replace(/\b(thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|ha|hmm|so|now|hi|hii|hello|hey|namaste|namaskar|salaam|bro)\b/g, " ").replace(/\b(aaj|ajj|kal|kall|parso|parson|tomorrow|today|tonight|day\s+after\s+tomorrow|subah|shaam|raat)\b/g, " ").replace(/\b(hazaar|hazar|hazar|thousand|lakh|lac|lakhs|crore|cr|k|kam|tak|andar|neeche|budget|under|below|max|upto)\b/g, " ").replace(/\b\d+\s*(?:g|kg|ml|l|pack|pcs|piece|pieces|nights?|days?|din|raat|log|people|persons?|passengers?)\b/g, " ").replace(/[\d,₹]+/g, " ").replace(/\s+/g, " ").trim();
@@ -3314,34 +3314,34 @@ function readRoute(text) {
   const title = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   return { from: title(from), to: title(to) };
 }
-function isNearMe(text) {
-  return /\b(near\s*me|nearby|near\s*by|paas\s*me|paas|aas\s*paas|nazdeek|najdeek|around\s*me|mera\s*aas)\b/i.test(text);
+function isNearMe(text2) {
+  return /\b(near\s*me|nearby|near\s*by|paas\s*me|paas|aas\s*paas|nazdeek|najdeek|around\s*me|mera\s*aas)\b/i.test(text2);
 }
-function readPincode(text) {
-  const m = text.match(/\b(\d{6})\b/);
+function readPincode(text2) {
+  const m = text2.match(/\b(\d{6})\b/);
   return m ? m[1] : void 0;
 }
-function readPassengers(text) {
-  const m = text.match(/\b(\d{1,2})\s*(log|people|persons?|passengers?|adults?|pax|banda|bande|bachche|kids?)\b/i);
+function readPassengers(text2) {
+  const m = text2.match(/\b(\d{1,2})\s*(log|people|persons?|passengers?|adults?|pax|banda|bande|bachche|kids?)\b/i);
   if (!m) return void 0;
   const n = Number(m[1]);
   return Number.isFinite(n) && n > 0 && n <= 20 ? n : void 0;
 }
-function readIsoDate(text) {
-  const m = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+function readIsoDate(text2) {
+  const m = text2.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   return m ? m[0] : void 0;
 }
-function readVertical(text, normalizedKeyword) {
+function readVertical(text2, normalizedKeyword) {
   const evidence = [];
   for (const { re, vertical } of VERTICAL_WORDS2) {
-    const hit = text.match(re);
+    const hit = text2.match(re);
     if (hit) return { vertical, evidence: [`word:${hit[0].toLowerCase()}`] };
   }
   for (const { re, vertical } of SHOP_VERTICAL) {
-    const hit = text.match(re);
+    const hit = text2.match(re);
     if (hit) return { vertical, evidence: [`shop:${hit[0].toLowerCase()}`] };
   }
-  const category = detectCategoryVertical(text);
+  const category = detectCategoryVertical(text2);
   if (category) return { vertical: category, evidence: [`lexicon:${category}`] };
   const keyword = String(normalizedKeyword || "");
   if (keyword && ["flights", "hotels", "bus", "ecommerce", "grocery", "food", "movies", "loans", "insurance", "cab", "creditcards", "account"].includes(keyword)) {
@@ -3355,24 +3355,24 @@ function readQuestion(raw, now2 = /* @__PURE__ */ new Date()) {
     return { vertical: null, query: "", evidence: ["too-short"] };
   }
   const norm13 = normalizeAssistantQuestion(original);
-  const text = norm13.text || original;
+  const text2 = norm13.text || original;
   const evidence = [];
   if (norm13.transliterated) evidence.push("transliterated");
   const repaired = (norm13.repaired || []).slice(0, 6);
   if (repaired.length) evidence.push(`repaired:${repaired.length}`);
-  const route2 = readRoute(text);
-  const quantity = parseRequestedQuantity(text) || void 0;
-  const budget2 = norm13.budget ?? readBudget(text) ?? readBudget(original);
-  const pincode = readPincode(text);
-  const passengers = readPassengers(text);
-  const nearMe = isNearMe(text);
-  const date = readIsoDate(text) || parseSpokenDate(text, now2);
+  const route2 = readRoute(text2);
+  const quantity = parseRequestedQuantity(text2) || void 0;
+  const budget2 = norm13.budget ?? readBudget(text2) ?? readBudget(original);
+  const pincode = readPincode(text2);
+  const passengers = readPassengers(text2);
+  const nearMe = isNearMe(text2);
+  const date = readIsoDate(text2) || parseSpokenDate(text2, now2);
   if (route2) evidence.push("route");
   if (quantity) evidence.push(`quantity:${quantity.label}`);
   if (budget2) evidence.push(`budget:${budget2}`);
   if (nearMe) evidence.push("near-me");
   if (passengers) evidence.push(`passengers:${passengers}`);
-  const decided = readVertical(text, norm13.keywordVertical);
+  const decided = readVertical(text2, norm13.keywordVertical);
   let vertical = decided.vertical;
   evidence.push(...decided.evidence);
   if (!vertical && route2) {
@@ -3381,11 +3381,11 @@ function readQuestion(raw, now2 = /* @__PURE__ */ new Date()) {
   }
   let city = String(norm13.city || "").trim() || void 0;
   if (!city) {
-    const places2 = findPlaces(text);
+    const places2 = findPlaces(text2);
     if (places2.length) city = places2[0];
   }
   if (!city) {
-    for (const token of text.split(/\s+/)) {
+    for (const token of text2.split(/\s+/)) {
       const raw2 = token.replace(/[^A-Za-z]/g, "").toLowerCase();
       if (raw2.length !== 3 || !SHORT_CITIES.has(raw2)) continue;
       city = raw2.charAt(0).toUpperCase() + raw2.slice(1);
@@ -3396,13 +3396,13 @@ function readQuestion(raw, now2 = /* @__PURE__ */ new Date()) {
   const subject = (() => {
     if (quantity && vertical === "grocery") {
       const pack = quantity.label;
-      const rest = text.replace(/\b\d+(?:\.\d+)?\s*(g|kg|ml|l|pack|pcs|piece|pieces)\b/gi, " ").replace(/\b(ka|ki|ke|rate|price|kitna|kitne|hai|hain|batao|chahiye|chahie|please|pls|mujhe|bhai)\b/gi, " ").replace(/\s+/g, " ").trim();
+      const rest = text2.replace(/\b\d+(?:\.\d+)?\s*(g|kg|ml|l|pack|pcs|piece|pieces)\b/gi, " ").replace(/\b(ka|ki|ke|rate|price|kitna|kitne|hai|hain|batao|chahiye|chahie|please|pls|mujhe|bhai)\b/gi, " ").replace(/\s+/g, " ").trim();
       return rest ? `${pack} ${rest}` : pack;
     }
     if (route2 && (vertical === "flights" || vertical === "bus" || vertical === "cab")) {
       return `${route2.from} to ${route2.to}`;
     }
-    return text.replace(/\b(near\s*me|nearby|near\s*by|paas\s*me|aas\s*paas|nazdeek|najdeek|around\s*me|mera\s*aas)\b/gi, " ").replace(/\s+/g, " ").trim() || text;
+    return text2.replace(/\b(near\s*me|nearby|near\s*by|paas\s*me|aas\s*paas|nazdeek|najdeek|around\s*me|mera\s*aas)\b/gi, " ").replace(/\s+/g, " ").trim() || text2;
   })();
   if (!vertical) return { vertical: null, query: subject, city, date, budget: budget2, quantity, route: route2, pincode, passengers, nearMe, repaired, evidence };
   return { vertical, query: subject, city, date, budget: budget2, quantity, route: route2, pincode, passengers, nearMe, repaired, evidence };
@@ -3473,8 +3473,8 @@ var init_ownBrain = __esm({
 });
 
 // server/query/queryUnderstanding.ts
-function detectVertical(q3) {
-  const lower = ` ${q3.toLowerCase()} `;
+function detectVertical(q5) {
+  const lower = ` ${q5.toLowerCase()} `;
   const scores = [];
   for (const v of ALL_VERTICALS) {
     let s = 0;
@@ -3490,22 +3490,22 @@ function detectVertical(q3) {
   const conf = second ? Math.min(0.9, 0.5 + 0.2 * (top.s - second.s)) : 0.85;
   return { vertical: top.v, confidence: conf };
 }
-function extractEntity(q3) {
-  const cleaned = q3.replace(/\b(under|below|less than)\s*₹?\s*\d+(\s*k)?\b/gi, "").replace(/₹\s*\d+(\.\d+)?/g, "").replace(/\bfrom\s+(amazon|flipkart|blinkit|zepto|swiggy|zomato|amazon)\b/gi, "").trim();
+function extractEntity(q5) {
+  const cleaned = q5.replace(/\b(under|below|less than)\s*₹?\s*\d+(\s*k)?\b/gi, "").replace(/₹\s*\d+(\.\d+)?/g, "").replace(/\bfrom\s+(amazon|flipkart|blinkit|zepto|swiggy|zomato|amazon)\b/gi, "").trim();
   const tokens3 = cleaned.split(/\s+/).filter((t) => t && !STOPWORDS.has(t.toLowerCase()));
   return tokens3.length > 0 ? tokens3.join(" ").slice(0, 160) : null;
 }
-function extractLocation(q3) {
+function extractLocation(q5) {
   const loc = {};
-  const pin = q3.match(PINCODE_RE);
+  const pin = q5.match(PINCODE_RE);
   if (pin) loc.pincode = pin[1];
-  const lower = q3.toLowerCase();
+  const lower = q5.toLowerCase();
   const city = MAJOR_CITIES.find((c) => lower.includes(c));
   if (city) loc.city = city === "bengaluru" ? "Bengaluru" : city.charAt(0).toUpperCase() + city.slice(1);
   return loc;
 }
-function extractMonthNameDate(q3) {
-  const lower = q3.toLowerCase();
+function extractMonthNameDate(q5) {
+  const lower = q5.toLowerCase();
   let m = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b(?:\s+(20\d{2}))?/);
   if (!m) m = lower.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:\s+(20\d{2}))?/);
   if (!m) return null;
@@ -3528,37 +3528,37 @@ function extractMonthNameDate(q3) {
   if (Number.isNaN(check.getTime()) || check.getUTCMonth() !== mon - 1 || check.getUTCDate() !== day) return null;
   return iso3;
 }
-function extractDates(q3) {
-  const dateMatch = q3.match(/\b(20\d{2}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/);
-  const tomorrow = /\b(tomorrow|today|tonight)\b/i.test(q3);
-  const monthName = extractMonthNameDate(q3);
+function extractDates(q5) {
+  const dateMatch = q5.match(/\b(20\d{2}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/);
+  const tomorrow = /\b(tomorrow|today|tonight)\b/i.test(q5);
+  const monthName = extractMonthNameDate(q5);
   if (!dateMatch && !tomorrow && !monthName) return void 0;
-  if (tomorrow) return { depart: /today|tonight/i.test(q3) ? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) : new Date(Date.now() + 864e5).toISOString().slice(0, 10) };
+  if (tomorrow) return { depart: /today|tonight/i.test(q5) ? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) : new Date(Date.now() + 864e5).toISOString().slice(0, 10) };
   return { depart: dateMatch?.[1] || monthName || void 0 };
 }
-function extractParties(q3) {
-  const pax = q3.match(/\b(\d+)\s*(?:passengers?|pax|guests?|people|adults?|seats?)\b/i);
+function extractParties(q5) {
+  const pax = q5.match(/\b(\d+)\s*(?:passengers?|pax|guests?|people|adults?|seats?)\b/i);
   if (!pax) return void 0;
   const n = Number(pax[1]);
-  if (/\b(passenger|pax)\b/i.test(q3)) return { passengers: n };
+  if (/\b(passenger|pax)\b/i.test(q5)) return { passengers: n };
   return { guests: n };
 }
-function extractConfiguration(q3) {
+function extractConfiguration(q5) {
   const cfg = {};
-  const storage = q3.match(/\b(\d+)\s*(?:gb|tb)\b/i);
+  const storage = q5.match(/\b(\d+)\s*(?:gb|tb)\b/i);
   if (storage) cfg["storage"] = storage[0];
-  const color = q3.match(/\b(black|white|blue|red|green|gold|silver|grey|gray|graphite|midnight)\b/i);
+  const color = q5.match(/\b(black|white|blue|red|green|gold|silver|grey|gray|graphite|midnight)\b/i);
   if (color) cfg["color"] = color[1];
-  const size = q3.match(/\b(xl|xxl|large|medium|small|size \d+)\b/i);
+  const size = q5.match(/\b(xl|xxl|large|medium|small|size \d+)\b/i);
   if (size) cfg["size"] = size[1];
-  const room = q3.match(/\b(deluxe|luxury|suite|standard|ac room|non-ac)\b/i);
+  const room = q5.match(/\b(deluxe|luxury|suite|standard|ac room|non-ac)\b/i);
   if (room) cfg["room_type"] = room[1];
-  const seat = q3.match(/\b(sleeper|seater|semi-sleeper|window seat)\b/i);
+  const seat = q5.match(/\b(sleeper|seater|semi-sleeper|window seat)\b/i);
   if (seat) cfg["seat_type"] = seat[1];
   return Object.keys(cfg).length > 0 ? cfg : void 0;
 }
-function detectIntent(q3) {
-  const lower = q3.toLowerCase();
+function detectIntent(q5) {
+  const lower = q5.toLowerCase();
   if (/\b(compare|vs\.?|versus|difference between)\b/.test(lower)) return "compare";
   if (/\b(book|reserve|ticket)\b/.test(lower)) return "book";
   if (/\b(buy|order|purchase)\b/.test(lower)) return "buy";
@@ -5472,9 +5472,9 @@ async function httpAcquire(url, opts) {
         }
         const lenHeader = Number(response.headers.get("content-length") || "0");
         if (lenHeader > maxResponseBytes) throw new AcquisitionError("MALFORMED_RESPONSE", "Response exceeds bounded size");
-        const text = await response.text();
-        const truncated = text.length > maxResponseBytes ? text.slice(0, maxResponseBytes) : text;
-        if (truncated.length < text.length) log.warn("HttpClient", `Response truncated to bound for ${sourceId}`);
+        const text2 = await response.text();
+        const truncated = text2.length > maxResponseBytes ? text2.slice(0, maxResponseBytes) : text2;
+        if (truncated.length < text2.length) log.warn("HttpClient", `Response truncated to bound for ${sourceId}`);
         return {
           ok: response.ok,
           status: response.status,
@@ -5598,7 +5598,7 @@ function devFixturesEnabled() {
 }
 function buildDevFixtures(source, vertical, query) {
   if (!devFixturesEnabled()) return [];
-  const q3 = String(query || "sample query").slice(0, 60);
+  const q5 = String(query || "sample query").slice(0, 60);
   const mk = (title, price2) => newRawItem(source, {
     title,
     price: price2,
@@ -5611,9 +5611,9 @@ function buildDevFixtures(source, vertical, query) {
       data_note: "DEV FIXTURE \u2014 local development sample, not live data",
       image_url: "https://placehold.co/400x400/png?text=DEV+FIXTURE"
     },
-    evidence: { sourceUrl: "dev://fixture", sourceReference: `${vertical}:${q3}`, extractedFields: ["title"] }
+    evidence: { sourceUrl: "dev://fixture", sourceReference: `${vertical}:${q5}`, extractedFields: ["title"] }
   });
-  return [mk(`DEV FIXTURE \u2014 ${q3} (sample A)`, 199), mk(`DEV FIXTURE \u2014 ${q3} (sample B)`, 499)];
+  return [mk(`DEV FIXTURE \u2014 ${q5} (sample A)`, 199), mk(`DEV FIXTURE \u2014 ${q5} (sample B)`, 499)];
 }
 var init_devFixtures = __esm({
   "server/acquisition/devFixtures.ts"() {
@@ -5880,9 +5880,9 @@ async function fetchList(source) {
       return [];
     }
     noteSourceOk(source.name);
-    const text = r.body;
+    const text2 = r.body;
     const out = [];
-    for (const m of text.matchAll(/(?:(?:https?|socks[45]):\/\/)?(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})/g)) {
+    for (const m of text2.matchAll(/(?:(?:https?|socks[45]):\/\/)?(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})/g)) {
       const url = normalizeProxy(m[0]);
       if (url) out.push({ url, source: source.name });
     }
@@ -6589,9 +6589,9 @@ var init_verticalWorker = __esm({
 });
 
 // server/workers/parsers/amazonIn.ts
-function parseInr(text) {
-  if (!text) return void 0;
-  const m = text.replace(/\s/g, "").match(/[\d,]+(?:\.\d+)?/);
+function parseInr(text2) {
+  if (!text2) return void 0;
+  const m = text2.replace(/\s/g, "").match(/[\d,]+(?:\.\d+)?/);
   if (!m) return void 0;
   const n = Number(m[0].replace(/,/g, ""));
   return Number.isFinite(n) && n > 0 ? n : void 0;
@@ -8258,10 +8258,10 @@ function digihaatPlace(loc) {
   };
 }
 async function fetchDigihaat(term, place, limit = 20) {
-  const q3 = String(term || "").trim();
-  if (!q3) return '{"data":[]}';
+  const q5 = String(term || "").trim();
+  if (!q5) return '{"data":[]}';
   const call = async (token) => {
-    const url = `${API}?latitude=${place.lat}&longitude=${place.lng}&pincode=${encodeURIComponent(place.pincode)}&name=${encodeURIComponent(q3)}&isManualSearch=true&pageNumber=1&limit=${Math.max(1, Math.min(40, limit))}`;
+    const url = `${API}?latitude=${place.lat}&longitude=${place.lng}&pincode=${encodeURIComponent(place.pincode)}&name=${encodeURIComponent(q5)}&isManualSearch=true&pageNumber=1&limit=${Math.max(1, Math.min(40, limit))}`;
     return cffiFetch(url, {
       impersonate: "chrome",
       timeoutMs: 2e4,
@@ -8269,7 +8269,7 @@ async function fetchDigihaat(term, place, limit = 20) {
         Accept: "application/json",
         Authorization: `Bearer ${token}`,
         Origin: SITE,
-        Referer: `${SITE}/en/search?q=${encodeURIComponent(q3)}`,
+        Referer: `${SITE}/en/search?q=${encodeURIComponent(q5)}`,
         "Accept-Language": "en-IN,en;q=0.9"
       }
     });
@@ -8977,8 +8977,8 @@ var init_ecommerce = __esm({
 });
 
 // server/workers/parsers/bankbazaarLoans.ts
-function parseRateRange(text) {
-  const nums = [...text.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 60);
+function parseRateRange(text2) {
+  const nums = [...text2.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 60);
   if (!nums.length) return {};
   return { min: Math.min(...nums), max: Math.max(...nums) };
 }
@@ -9042,10 +9042,10 @@ var init_bankbazaarLoans = __esm({
 });
 
 // server/workers/parsers/publishedRates.ts
-function extractRateRange(text) {
-  const ranged = /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:to|–|-|—|till|upto|up to)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%/i.exec(text);
+function extractRateRange(text2) {
+  const ranged = /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:to|–|-|—|till|upto|up to)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%/i.exec(text2);
   if (ranged) return { min: Number(ranged[1]), max: Number(ranged[2]) };
-  const single = /(?:starting (?:at|from|as low as)|from|as low as|at)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:p\.?\s?a\.?|per annum)/i.exec(text) || /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*p\.?\s?a\.?/i.exec(text);
+  const single = /(?:starting (?:at|from|as low as)|from|as low as|at)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:p\.?\s?a\.?|per annum)/i.exec(text2) || /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*p\.?\s?a\.?/i.exec(text2);
   if (single) {
     const v = Number(single[1]);
     return { min: v, max: v };
@@ -9059,16 +9059,16 @@ function extractOgImage(html2) {
   if (url.startsWith("https://")) return url;
   return void 0;
 }
-function extractProcessingFee(text) {
-  const m = /processing fee[^<]{0,120}?((?:upto|up to)?\s*\d{1,2}(?:\.\d+)?\s*%[^<]{0,60})/i.exec(text);
+function extractProcessingFee(text2) {
+  const m = /processing fee[^<]{0,120}?((?:upto|up to)?\s*\d{1,2}(?:\.\d+)?\s*%[^<]{0,60})/i.exec(text2);
   return m ? m[1].trim() : void 0;
 }
-function extractLoanAmount(text) {
-  const m = /(?:loan amount[^<]{0,80}?)((?:₹|rs\.?\s?)?\d[\d,\.]{1,11}\s*(?:to|-|–|upto|up to)\s*(?:₹|rs\.?\s?)?[\d,\.]{1,11}\s*(?:lakh|lakhs|crore|cr)?)/i.exec(text);
+function extractLoanAmount(text2) {
+  const m = /(?:loan amount[^<]{0,80}?)((?:₹|rs\.?\s?)?\d[\d,\.]{1,11}\s*(?:to|-|–|upto|up to)\s*(?:₹|rs\.?\s?)?[\d,\.]{1,11}\s*(?:lakh|lakhs|crore|cr)?)/i.exec(text2);
   return m ? m[1].trim() : void 0;
 }
-function extractTenure(text) {
-  const m = /(?:tenure|repayment[^<]{0,40}?)((?:up to\s*)?\d{1,2}\s*(?:years?|months?)\s*(?:\(\d{1,3}\s*months?\))?)/i.exec(text);
+function extractTenure(text2) {
+  const m = /(?:tenure|repayment[^<]{0,40}?)((?:up to\s*)?\d{1,2}\s*(?:years?|months?)\s*(?:\(\d{1,3}\s*months?\))?)/i.exec(text2);
   return m ? m[1].trim() : void 0;
 }
 function buildRateOffer(source, opts) {
@@ -9129,15 +9129,15 @@ function lenderPageTask(cfg) {
     run: async (ctx) => {
       const r = await ctx.fetch(cfg.url);
       if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `${cfg.seller} HTTP ${r.status}`, r.status);
-      const text = r.body.replace(/<[^>]+>/g, " ");
-      const range = extractRateRange(text);
+      const text2 = r.body.replace(/<[^>]+>/g, " ");
+      const range = extractRateRange(text2);
       if (range.min === void 0) throw new AcquisitionError("EMPTY_RESPONSE", `${cfg.seller} page carried no publishable rate`);
       const facts = {
         rateMin: range.min,
         rateMax: range.max,
-        processingFee: extractProcessingFee(text),
-        loanAmount: extractLoanAmount(text),
-        tenure: extractTenure(text),
+        processingFee: extractProcessingFee(text2),
+        loanAmount: extractLoanAmount(text2),
+        tenure: extractTenure(text2),
         imageUrl: extractOgImage(r.body)
       };
       return [buildRateOffer(ctx.source, {
@@ -9183,8 +9183,8 @@ var init_loans = __esm({
           name: "Loans worker: BankBazaar lender-wise rate tables",
           priority: 10,
           run: async (ctx) => {
-            const text = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
-            const page = PAGES.find((p) => p.re.test(text)) || PAGES[PAGES.length - 1];
+            const text2 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
+            const page = PAGES.find((p) => p.re.test(text2)) || PAGES[PAGES.length - 1];
             const r = await ctx.fetch(page.url);
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `BankBazaar HTTP ${r.status}`, r.status);
             const items = parseBankBazaarLoans(r.body, ctx.source, page.url, page.type);
@@ -9320,9 +9320,9 @@ var init_osmTravel = __esm({
 });
 
 // server/workers/parsers/booking.ts
-function parseInr2(text) {
-  if (!text) return { currency: "USD" };
-  const m = text.replace(/\s/g, "").match(/(₹|\$|€|£)?([\d,]+(?:\.\d+)?)/);
+function parseInr2(text2) {
+  if (!text2) return { currency: "USD" };
+  const m = text2.replace(/\s/g, "").match(/(₹|\$|€|£)?([\d,]+(?:\.\d+)?)/);
   if (!m) return { currency: "USD" };
   const n = Number(m[2].replace(/,/g, ""));
   if (!Number.isFinite(n) || n <= 0) return { currency: "USD" };
@@ -9885,8 +9885,8 @@ function siteFor(name, city) {
   for (const [re, url] of CHAIN_SITES) {
     if (re.test(name)) return { url, chain: true };
   }
-  const q3 = encodeURIComponent(`${name} ${city} hotel official website booking`);
-  return { url: `https://www.google.com/search?q=${q3}`, chain: false };
+  const q5 = encodeURIComponent(`${name} ${city} hotel official website booking`);
+  return { url: `https://www.google.com/search?q=${q5}`, chain: false };
 }
 function parseIxigoHotels(html2, source, pageUrl, city) {
   const m = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/.exec(html2);
@@ -10303,20 +10303,20 @@ async function loadAirports() {
   if (cache3 && Date.now() - cache3.at < TTL_OK) return cache3.byCity;
   const res = await fetch(URL_DAT, { signal: AbortSignal.timeout(15e3) });
   if (!res.ok) throw new Error(`airports.dat HTTP ${res.status}`);
-  const text = await res.text();
+  const text2 = await res.text();
   const byCity = /* @__PURE__ */ new Map();
   const splitCsv2 = (line) => {
     const out = [];
     let cur = "";
-    let q3 = false;
+    let q5 = false;
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
       if (ch === '"') {
-        if (q3 && line[i + 1] === '"') {
+        if (q5 && line[i + 1] === '"') {
           cur += '"';
           i++;
-        } else q3 = !q3;
-      } else if (ch === "," && !q3) {
+        } else q5 = !q5;
+      } else if (ch === "," && !q5) {
         out.push(cur);
         cur = "";
       } else cur += ch;
@@ -10324,7 +10324,7 @@ async function loadAirports() {
     out.push(cur);
     return out;
   };
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     if (!line.trim()) continue;
     const f = splitCsv2(line);
     const iata = (f[4] || "").trim();
@@ -10616,12 +10616,12 @@ function decodeEntities(s) {
   return s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\\u002f/gi, "/").replace(/\\\//g, "/");
 }
 async function bingImages(query, opts = {}) {
-  const q3 = String(query || "").trim();
-  if (!q3) return [];
-  const key = q3.toLowerCase();
+  const q5 = String(query || "").trim();
+  if (!q5) return [];
+  const key = q5.toLowerCase();
   const hit = cache4.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.rows;
-  const url = `https://www.bing.com/images/search?q=${encodeURIComponent(q3)}&form=HDRSC2&mkt=en-IN&first=1&count=${Math.min(30, Math.max(5, opts.count || 20))}`;
+  const url = `https://www.bing.com/images/search?q=${encodeURIComponent(q5)}&form=HDRSC2&mkt=en-IN&first=1&count=${Math.min(30, Math.max(5, opts.count || 20))}`;
   let rows = [];
   try {
     const res = await cffiFetch(url, {
@@ -10641,7 +10641,7 @@ async function bingImages(query, opts = {}) {
       }
     }
   } catch (e2) {
-    log.warn("nearby", "bing images failed", { query: q3, error: String(e2?.message || e2).slice(0, 90) });
+    log.warn("nearby", "bing images failed", { query: q5, error: String(e2?.message || e2).slice(0, 90) });
     rows = [];
   }
   const ttl = rows.length ? CACHE_TTL_MS : 15 * 6e4;
@@ -10862,12 +10862,12 @@ async function wikipediaImage(tag, timeoutMs) {
   return null;
 }
 function searchQueries(name, city, tokens3) {
-  const q3 = [
+  const q5 = [
     city ? `${name} ${city}` : name,
     name,
     city ? `${tokens3.slice(0, 3).join(" ")} ${city}` : tokens3.slice(0, 3).join(" ")
   ];
-  return [...new Set(q3.map((x) => x.trim()).filter(Boolean))];
+  return [...new Set(q5.map((x) => x.trim()).filter(Boolean))];
 }
 async function commonsNameImage(name, city, tokens3, category, origin2, timeoutMs) {
   if (!tokens3.length) return null;
@@ -11319,9 +11319,9 @@ async function runActorSync(actorId, input, timeoutMs = 12e4) {
       body: JSON.stringify(input ?? {}),
       signal: ctrl.signal
     });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Apify ${res.status}: ${text.slice(0, 200)}`);
-    const parsed = JSON.parse(text);
+    const text2 = await res.text();
+    if (!res.ok) throw new Error(`Apify ${res.status}: ${text2.slice(0, 200)}`);
+    const parsed = JSON.parse(text2);
     return Array.isArray(parsed) ? parsed : [];
   } finally {
     clearTimeout(timer);
@@ -11348,9 +11348,9 @@ function parseOyoPreloadedState(html2) {
   if (eq === -1) return null;
   let sub = html2.slice(eq + 1).trim();
   if (sub.startsWith('JSON.parse("')) {
-    const q3 = sub.indexOf('"', "JSON.parse(".length);
-    const end = sub.indexOf('")', q3);
-    const inner = sub.slice(q3 + 1, end === -1 ? Math.min(sub.length, q3 + 3e6) : end);
+    const q5 = sub.indexOf('"', "JSON.parse(".length);
+    const end = sub.indexOf('")', q5);
+    const inner = sub.slice(q5 + 1, end === -1 ? Math.min(sub.length, q5 + 3e6) : end);
     try {
       sub = JSON.parse(`"${inner}"`);
     } catch {
@@ -12112,12 +12112,12 @@ var init_agodaHotels = __esm({
 
 // server/workers/verticals/hotels.ts
 function cityFromQuery(ctx) {
-  const q3 = ctx.query;
-  const raw = String(q3.rawQuery || "").trim();
+  const q5 = ctx.query;
+  const raw = String(q5.rawQuery || "").trim();
   const strip3 = (x) => x.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?\b/g, " ").replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{0,4}\b/gi, " ").replace(/\b(under|below|above|upto|up to|max|min|budget)\s*\d+/gi, " ").replace(/\b\d{1,2}(st|nd|rd|th)?\b/g, " ").replace(/\b\d{3,6}\b/g, " ").replace(/\b(19|20)\d{2}\b/g, " ").replace(/\b(hotels?|rooms?|stay|stays|resorts?|in|near|at|for|book|booking|cheap|best|budget|luxury|check-?in:?|check-?out:?|tonight|night|nights|today|tomorrow|weekend|this|next|under|price|from|to|till|until|onwards|and|with|a|an|the|some|any|show|find|get|see|need|want|looking|search|compare)\b/gi, " ").replace(/,.*$/, "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
   const cleaned = strip3(raw);
   if (cleaned.length >= 3 && cleaned.length <= 40) return canonicalCity(cleaned) || cleaned;
-  const picked = [q3.destination, q3.city, q3.destCity, q3.location?.destination, q3.location?.city].map((x) => String(x ?? "").trim()).find((x) => x.length >= 3 && x.length <= 40);
+  const picked = [q5.destination, q5.city, q5.destCity, q5.location?.destination, q5.location?.city].map((x) => String(x ?? "").trim()).find((x) => x.length >= 3 && x.length <= 40);
   if (picked) return canonicalCity(picked) || picked;
   return null;
 }
@@ -12139,9 +12139,9 @@ async function withBudget(p, ms, label) {
     clearTimeout(timer);
   }
 }
-function stayDates(q3) {
-  const dep = q3?.travelDates?.depart;
-  const ret = q3?.travelDates?.return;
+function stayDates(q5) {
+  const dep = q5?.travelDates?.depart;
+  const ret = q5?.travelDates?.return;
   const fmt = (d) => d.toISOString().slice(0, 10);
   const base = dep && /\d{4}-\d{2}-\d{2}/.test(dep) ? new Date(dep) : new Date(Date.now() + 7 * 864e5);
   const end = ret && /\d{4}-\d{2}-\d{2}/.test(ret) ? new Date(ret) : new Date(base.getTime() + 864e5);
@@ -12780,10 +12780,10 @@ var init_hotels = __esm({
             if (!bookingDemandConfigured()) {
               throw new AcquisitionError("CAPABILITY_UNAVAILABLE", "Booking.com Demand API credentials missing: apply for Managed Affiliate Partner access, then set BOOKING_DEMAND_AFFILIATE_ID and BOOKING_DEMAND_TOKEN (X-Affiliate-Id + token per Booking.com docs).");
             }
-            const q3 = ctx.query || {};
-            const city = String(q3.cityName || q3.city || q3.destination || q3.rawQuery || "").trim();
-            const checkin = q3?.travelDates?.checkin || q3?.travelDates?.from || new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
-            const checkout = q3?.travelDates?.checkout || q3?.travelDates?.to || new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
+            const q5 = ctx.query || {};
+            const city = String(q5.cityName || q5.city || q5.destination || q5.rawQuery || "").trim();
+            const checkin = q5?.travelDates?.checkin || q5?.travelDates?.from || new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+            const checkout = q5?.travelDates?.checkout || q5?.travelDates?.to || new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
             const payload = await bookingDemandSearch({
               booker: { country: "in", platform: "desktop", travel_purpose: "leisure" },
               checkin,
@@ -12991,7 +12991,7 @@ var init_hotels = __esm({
             if (!geo) return [];
             const d = 0.06;
             const bbox = `${(geo.lat - d).toFixed(4)},${(geo.lon - d).toFixed(4)},${(geo.lat + d).toFixed(4)},${(geo.lon + d).toFixed(4)}`;
-            const q3 = overpassHotelQuery(bbox);
+            const q5 = overpassHotelQuery(bbox);
             const mirrors = [
               "https://overpass.osm.ch/api/interpreter",
               "https://overpass-api.de/api/interpreter",
@@ -13004,7 +13004,7 @@ var init_hotels = __esm({
               try {
                 const r = await ctx.fetch(mirror, {
                   method: "POST",
-                  body: `data=${encodeURIComponent(q3)}`,
+                  body: `data=${encodeURIComponent(q5)}`,
                   headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
                   expectJson: true,
                   timeoutMs: 12e3
@@ -13443,14 +13443,14 @@ function akasaConfigured() {
 function akasaMissingEnv() {
   return akasaConfigured() ? [] : ["AKASA_BEARER"];
 }
-function akasaLowFareUrl(q3) {
+function akasaLowFareUrl(q5) {
   const params = new URLSearchParams({
-    origin: q3.origin.toUpperCase(),
-    destination: q3.destination.toUpperCase(),
-    startDate: q3.startDate,
-    endDate: q3.endDate || q3.startDate,
+    origin: q5.origin.toUpperCase(),
+    destination: q5.destination.toUpperCase(),
+    startDate: q5.startDate,
+    endDate: q5.endDate || q5.startDate,
     numberOfPassengers: "1",
-    currencyCode: (q3.currency || "INR").toUpperCase()
+    currencyCode: (q5.currency || "INR").toUpperCase()
   });
   return `${AKASA_BASE}/api/ibe/availability/v2/search?${params.toString()}`;
 }
@@ -13470,10 +13470,10 @@ function akasaLowFares(payload) {
   }
   return out;
 }
-async function akasaFetchLowFares(q3, fetchImpl = fetch) {
+async function akasaFetchLowFares(q5, fetchImpl = fetch) {
   const token = (process.env.AKASA_BEARER || "").trim();
   if (!token) throw new Error("AKASA_BEARER_NOT_CONFIGURED");
-  const url = akasaLowFareUrl(q3);
+  const url = akasaLowFareUrl(q5);
   const res = await fetchImpl(url, {
     method: "GET",
     headers: {
@@ -13483,12 +13483,12 @@ async function akasaFetchLowFares(q3, fetchImpl = fetch) {
       Referer: "https://www.akasaair.com/"
     }
   });
-  const text = await res.text();
+  const text2 = await res.text();
   if (res.status === 403) throw new Error("AKASA_EDGE_403");
-  if (!res.ok) throw new Error(`AKASA_${res.status}: ${text.slice(0, 160)}`);
+  if (!res.ok) throw new Error(`AKASA_${res.status}: ${text2.slice(0, 160)}`);
   let parsed = null;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text2);
   } catch {
     throw new Error("AKASA_MALFORMED_RESPONSE");
   }
@@ -13503,10 +13503,10 @@ var init_akasaIbe = __esm({
 
 // server/workers/parsers/bookingProbe.ts
 function bookingGate(status, body) {
-  const text = String(body || "");
+  const text2 = String(body || "");
   if (status === 202 || status === 403 || status === 405 || status === 429) return "access_challenge";
-  if (/human verification|are you a robot|captcha|access denied|unusual traffic/i.test(text.slice(0, 4e3))) return "access_challenge";
-  if (text.trim().length < 500) return "empty";
+  if (/human verification|are you a robot|captcha|access denied|unusual traffic/i.test(text2.slice(0, 4e3))) return "access_challenge";
+  if (text2.trim().length < 500) return "empty";
   return "ok";
 }
 function bookingGateMessage(vertical, status, gate) {
@@ -14182,7 +14182,7 @@ function aertripDepartParam(depIso) {
 }
 function aertripSearchUrl(fromCode, toCode, depIso, cabin = "economy") {
   const depart = aertripDepartParam(depIso);
-  const q3 = new URLSearchParams({
+  const q5 = new URLSearchParams({
     trip_type: "single",
     adult: "1",
     child: "0",
@@ -14193,11 +14193,11 @@ function aertripSearchUrl(fromCode, toCode, depIso, cabin = "economy") {
     depart,
     pType: "flight"
   });
-  return `${AERTRIP_API}/search?${q3.toString()}`;
+  return `${AERTRIP_API}/search?${q5.toString()}`;
 }
 function aertripResultsUrl(sid, group, displayGroupId = 1) {
-  const q3 = new URLSearchParams({ sid: String(sid), display_group_id: String(displayGroupId), vcodes_grp: String(group) });
-  return `${AERTRIP_API}/results?${q3.toString()}`;
+  const q5 = new URLSearchParams({ sid: String(sid), display_group_id: String(displayGroupId), vcodes_grp: String(group) });
+  return `${AERTRIP_API}/results?${q5.toString()}`;
 }
 function aertripDeeplink(fromCode, toCode, depIso, cabin = "economy") {
   const depart = aertripDepartParam(depIso);
@@ -14376,8 +14376,8 @@ var init_akasaFlights = __esm({
 
 // server/workers/parsers/budgetAirFlights.ts
 function budgetAirCalendarUrl(fromCode, toCode, currency = "INR") {
-  const q3 = new URLSearchParams({ departureCode: fromCode, arrivalCode: toCode, currency });
-  return `${BUDGETAIR_CALENDAR_URL}?${q3.toString()}`;
+  const q5 = new URLSearchParams({ departureCode: fromCode, arrivalCode: toCode, currency });
+  return `${BUDGETAIR_CALENDAR_URL}?${q5.toString()}`;
 }
 function parseBudgetAirCalendar(body) {
   const root = body ?? {};
@@ -24273,15 +24273,15 @@ function parseDominosMenu(htmlEscaped) {
   return out;
 }
 function dominosItems(products, source, query) {
-  const q3 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-  if (!q3) return [];
-  const words4 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "pizza", "order", "buy", "price"].includes(w));
-  const pizzaish = /pizza|margherita|farmhouse|paneer|corn|cheese|garlic|bread|taco|burger|chicken|veg|cake|dessert|sides|wings|lava|parcel|meltz|taco/i.test(q3);
+  const q5 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!q5) return [];
+  const words4 = q5.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "pizza", "order", "buy", "price"].includes(w));
+  const pizzaish = /pizza|margherita|farmhouse|paneer|corn|cheese|garlic|bread|taco|burger|chicken|veg|cake|dessert|sides|wings|lava|parcel|meltz|taco/i.test(q5);
   const scored = products.map((p) => {
     const hay = `${p.displayName} ${p.family} ${p.description}`.toLowerCase();
     let score = 0;
     for (const w of words4) if (hay.includes(w)) score += 1;
-    if (hay.includes(q3)) score += 3;
+    if (hay.includes(q5)) score += 3;
     return { p, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.currentPrice - b.p.currentPrice);
   const top = scored.slice(0, 12);
@@ -24351,18 +24351,18 @@ function pizzaHutItems(rawBody, source, query, pageUrl) {
       products.push(p);
     }
   }
-  const q3 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-  const words4 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "order", "buy", "price"].includes(w));
+  const q5 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  const words4 = q5.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "order", "buy", "price"].includes(w));
   const scored = products.map((p) => {
     const hay = `${p.title} ${p.desc || ""} ${p.type || ""} ${sizeLabel(p)}`.toLowerCase();
     let score = 0;
     for (const w of words4) if (hay.includes(w)) score += 1;
-    if (q3 && hay.includes(q3)) score += 3;
+    if (q5 && hay.includes(q5)) score += 3;
     if (p.popular) score += 0.5;
     return { p, score };
   }).filter((x) => x.score >= 1).sort((a, b) => b.score - a.score || (a.p.price || 0) - (b.p.price || 0));
   let top = scored.slice(0, 12).map((x) => x.p);
-  if (!top.length && PIZZAISH.test(q3)) {
+  if (!top.length && PIZZAISH.test(q5)) {
     top = products.filter((p) => p.popular || p.new).slice(0, 8);
     if (!top.length) top = products.slice(0, 8);
   }
@@ -24543,8 +24543,8 @@ function zomatoNationalPresence(source, term, reason) {
   return zomatoPresence(source, "india", term, reason);
 }
 function zomatoPresence(source, slug5, term, reason) {
-  const q3 = encodeURIComponent(term || "restaurants");
-  const url = `https://www.zomato.com/${slug5}/restaurants?q=${q3}`;
+  const q5 = encodeURIComponent(term || "restaurants");
+  const url = `https://www.zomato.com/${slug5}/restaurants?q=${q5}`;
   const label = term ? `\`${term}\`` : "restaurants";
   return [newRawItem(source, {
     title: `Zomato: ${label} in ${slug5} \u2014 browse menus & order on Zomato`.slice(0, 200),
@@ -24918,12 +24918,12 @@ function rapidoScheme(r) {
 function indriveScheme(r) {
   if (!ok(r.drop)) return "";
   const p = ok(r.pickup) ? r.pickup : null;
-  const q3 = new URLSearchParams({
+  const q5 = new URLSearchParams({
     dropLat: String(r.drop.lat),
     dropLng: String(r.drop.lng),
     ...p ? { pickupLat: String(p.lat), pickupLng: String(p.lng) } : {}
   });
-  return `indrive://route?${q3.toString()}`;
+  return `indrive://route?${q5.toString()}`;
 }
 function isCabAppScheme(url) {
   const m = String(url || "").match(/^([a-z]+):\/\//i);
@@ -24965,9 +24965,9 @@ function cabLinks(merchant, route2 = {}, webFallback = "") {
 }
 function cabAppOpenUrl(links, offerId) {
   if (!links.scheme) return "";
-  const q3 = new URLSearchParams({ s: links.scheme, w: links.web });
-  if (offerId) q3.set("o", String(offerId));
-  return `/api/app-open?${q3.toString()}`;
+  const q5 = new URLSearchParams({ s: links.scheme, w: links.web });
+  if (offerId) q5.set("o", String(offerId));
+  return `/api/app-open?${q5.toString()}`;
 }
 var num10, ok, enc, CAB_APP_SCHEMES;
 var init_cabLinks = __esm({
@@ -25002,18 +25002,18 @@ function parseSavaariCabs(html2, source, pageUrl, from, to) {
     for (const b of blocks) {
       const qa = b?.mainEntity;
       if (!Array.isArray(qa)) continue;
-      for (const q3 of qa) {
-        const text = String(q3?.acceptedAnswer?.text || "");
-        const vary = /from\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)\s*to\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)/i.exec(text);
+      for (const q5 of qa) {
+        const text2 = String(q5?.acceptedAnswer?.text || "");
+        const vary = /from\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)\s*to\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)/i.exec(text2);
         if (vary) {
           seenFares.push({ fare: Number(vary[1].replace(/,/g, "")), label: vary[2].replace(/\bfor\b/gi, "").trim() || "base vehicle" });
           seenFares.push({ fare: Number(vary[3].replace(/,/g, "")), label: vary[4].replace(/\bfor\b/gi, "").trim() || "top vehicle" });
           continue;
         }
-        const starts = /starts\s+from\s+Rs\.?\s*([\d,]+)\s*(?:for\s+([^.,]+))?/i.exec(text);
+        const starts = /starts\s+from\s+Rs\.?\s*([\d,]+)\s*(?:for\s+([^.,]+))?/i.exec(text2);
         if (starts) seenFares.push({ fare: Number(starts[1].replace(/,/g, "")), label: (starts[2] || "one-way cab service").trim() });
         if (!vary && !starts) {
-          const bare = /Rs\.?\s*([\d,]{4,6})/.exec(text);
+          const bare = /Rs\.?\s*([\d,]{4,6})/.exec(text2);
           if (bare) seenFares.push({ fare: Number(bare[1].replace(/,/g, "")), label: "one-way cab service" });
         }
       }
@@ -25182,9 +25182,9 @@ var init_quickRideCabs = __esm({
 
 // server/workers/parsers/indriveIntercity.ts
 async function indriveCityLookup(term) {
-  const q3 = term.trim().replace(/\s+/g, " ");
-  if (q3.length < 2) return null;
-  const url = `${HOST_API}/web/v1/cities?search=${encodeURIComponent(q3)}&country_id=${INDIA_COUNTRY_ID}`;
+  const q5 = term.trim().replace(/\s+/g, " ");
+  if (q5.length < 2) return null;
+  const url = `${HOST_API}/web/v1/cities?search=${encodeURIComponent(q5)}&country_id=${INDIA_COUNTRY_ID}`;
   const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 15e3, headers: HEADERS });
   if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `InDrive city search HTTP ${r.status}`, r.status);
   let cities;
@@ -25194,11 +25194,11 @@ async function indriveCityLookup(term) {
     throw new AcquisitionError("MALFORMED_RESPONSE", "InDrive city search non-JSON");
   }
   if (!Array.isArray(cities) || !cities.length) return null;
-  const pick3 = indrivePickCity(cities, q3);
+  const pick3 = indrivePickCity(cities, q5);
   return pick3 || cities[0];
 }
-function indrivePickCity(cities, q3) {
-  const t = q3.trim().replace(/\s+/g, " ").toLowerCase();
+function indrivePickCity(cities, q5) {
+  const t = q5.trim().replace(/\s+/g, " ").toLowerCase();
   if (!t) return null;
   const norm13 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
   const esc12 = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -25295,8 +25295,8 @@ async function throttledNominatim(path22) {
     return null;
   }
 }
-async function geoSearch(q3, limit = 6) {
-  const clean5 = q3.trim().slice(0, 120);
+async function geoSearch(q5, limit = 6) {
+  const clean5 = q5.trim().slice(0, 120);
   if (clean5.length < 2) return [];
   const path22 = `/search?q=${encodeURIComponent(clean5)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
   const rows = await throttledNominatim(path22);
@@ -25346,9 +25346,9 @@ function photonQuery(path22) {
   }
 }
 async function nominatimFallbackForPhoton(path22) {
-  const q3 = photonQuery(path22);
-  if (!q3) return null;
-  const rows = await throttledNominatim(`/search?q=${encodeURIComponent(q3)}&countrycodes=in&format=jsonv2&limit=10&addressdetails=1`);
+  const q5 = photonQuery(path22);
+  if (!q5) return null;
+  const rows = await throttledNominatim(`/search?q=${encodeURIComponent(q5)}&countrycodes=in&format=jsonv2&limit=10&addressdetails=1`);
   if (!Array.isArray(rows)) return null;
   return {
     features: rows.filter((r) => r?.lat && r?.lon).map((r) => ({
@@ -25441,8 +25441,8 @@ function photonFeatureToPlace(f, near) {
   }
   return place;
 }
-async function geoSuggest(q3, opts = {}) {
-  const clean5 = q3.trim().slice(0, 120);
+async function geoSuggest(q5, opts = {}) {
+  const clean5 = q5.trim().slice(0, 120);
   if (clean5.length < 2) return [];
   const limit = Math.min(Math.max(opts.limit ?? 8, 1), 10);
   const bias = Number.isFinite(opts.lat) && Number.isFinite(opts.lng) && Math.abs(opts.lat) <= 90 ? `&lat=${opts.lat.toFixed(5)}&lon=${opts.lng.toFixed(5)}` : "";
@@ -25825,9 +25825,9 @@ async function rapidoSignatureConfig(fetchText) {
 }
 function thiqaLogSink(...args) {
   if (!process.env.T1S_THIQA_DEBUG) return;
-  const text = args.map((a) => typeof a === "string" ? a : "").join(" ").replace(/\d+(?:\.\d+)?/g, "#");
-  if (!text.trim()) return;
-  log.debug("RapidoThiqa", text.slice(0, 160));
+  const text2 = args.map((a) => typeof a === "string" ? a : "").join(" ").replace(/\d+(?:\.\d+)?/g, "#");
+  if (!text2.trim()) return;
+  log.debug("RapidoThiqa", text2.slice(0, 160));
 }
 async function initThiqa() {
   if (thiqaMod) return thiqaMod;
@@ -25890,26 +25890,26 @@ function decodeRapidoFareQuotes(bytes) {
     const tag = varint();
     return { fn: tag >>> 3, wt: tag & 7 };
   };
-  const parseQuote = (q3) => {
-    const qd = new DataView(q3.buffer, q3.byteOffset, q3.byteLength);
+  const parseQuote = (q5) => {
+    const qd = new DataView(q5.buffer, q5.byteOffset, q5.byteLength);
     let j = 0;
     const vint = () => {
       let v = 0, s = 0;
       for (; ; ) {
-        if (j >= q3.length) throw new Error("truncated quote varint");
-        const b = q3[j++];
+        if (j >= q5.length) throw new Error("truncated quote varint");
+        const b = q5[j++];
         v |= (b & 127) << s;
         s += 7;
         if (!(b & 128)) return v >>> 0;
       }
     };
     const out = {};
-    while (j < q3.length) {
+    while (j < q5.length) {
       const tag = vint();
       const fn = tag >>> 3, wt = tag & 7;
       if (wt === 2) {
         const len = vint();
-        const str5 = new TextDecoder().decode(q3.slice(j, j + len));
+        const str5 = new TextDecoder().decode(q5.slice(j, j + len));
         j += len;
         if (fn === 1) out.parentServiceId = str5;
         if (fn === 2) out.serviceId = str5;
@@ -25950,8 +25950,8 @@ function decodeRapidoFareQuotes(bytes) {
         const sub = d.slice(j, j + len);
         j += len;
         if (fn === 4) {
-          const q3 = parseQuote(sub);
-          if (q3) quotes.push(q3);
+          const q5 = parseQuote(sub);
+          if (q5) quotes.push(q5);
         }
       } else if (wt === 1) {
         j += 8;
@@ -26072,13 +26072,13 @@ function buildRapidoFareRows(inp) {
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const rows = [];
   const seen = /* @__PURE__ */ new Set();
-  for (const q3 of inp.quotes) {
-    const svc = inp.catalog.get(q3.serviceId) || inp.catalog.get(q3.parentServiceId);
+  for (const q5 of inp.quotes) {
+    const svc = inp.catalog.get(q5.serviceId) || inp.catalog.get(q5.parentServiceId);
     if (!svc) continue;
     const vehicle = svc.displayName;
     if (seen.has(vehicle)) continue;
     seen.add(vehicle);
-    const price2 = Math.round((q3.min + q3.max) / 2);
+    const price2 = Math.round((q5.min + q5.max) / 2);
     rows.push(newRawItem(inp.source, {
       title: `${inp.from} to ${inp.to} Rapido ${vehicle} (city ride, one-way)`,
       brand: "Rapido",
@@ -26096,7 +26096,7 @@ function buildRapidoFareRows(inp) {
         route: `${inp.from} to ${inp.to}`,
         vehicle_type: vehicle,
         trip_type: "one-way",
-        fare_range: `Rs ${Math.round(q3.min)} - Rs ${Math.round(q3.max)}`,
+        fare_range: `Rs ${Math.round(q5.min)} - Rs ${Math.round(q5.max)}`,
         price_basis: `Rapido live fare estimate on ${today2}`,
         data_note: `Live fare window from Rapido's own guest booking app (m.rapido.bike unup fare API, request signed by their embedded wasm module). ${vehicle} rides operate in ${inp.city}; book instantly on the Rapido app or m.rapido.bike.`
       },
@@ -28523,11 +28523,11 @@ function parseUberProductsResponse(body) {
   return out;
 }
 function buildUberGoBookUrl(clientId, pickup, drop) {
-  const q3 = [];
-  if (clientId) q3.push(`client_id=${encodeURIComponent(clientId)}`);
-  q3.push(`pickup=${encodeURIComponent(JSON.stringify({ latitude: pickup.lat, longitude: pickup.lng, addressLine1: pickup.name.slice(0, 120) }))}`);
-  q3.push(`drop[0]=${encodeURIComponent(JSON.stringify({ latitude: drop.lat, longitude: drop.lng, addressLine1: drop.name.slice(0, 120) }))}`);
-  return `https://m.uber.com/looking/?${q3.join("&")}`;
+  const q5 = [];
+  if (clientId) q5.push(`client_id=${encodeURIComponent(clientId)}`);
+  q5.push(`pickup=${encodeURIComponent(JSON.stringify({ latitude: pickup.lat, longitude: pickup.lng, addressLine1: pickup.name.slice(0, 120) }))}`);
+  q5.push(`drop[0]=${encodeURIComponent(JSON.stringify({ latitude: drop.lat, longitude: drop.lng, addressLine1: drop.name.slice(0, 120) }))}`);
+  return `https://m.uber.com/looking/?${q5.join("&")}`;
 }
 function buildUberProductSelectionBody(pickup, drop) {
   return JSON.stringify({
@@ -28725,9 +28725,9 @@ async function uberPudoPlace(bias, query, type) {
 }
 function parseUberSessionCookie(raw) {
   const out = {};
-  const text = String(raw ?? "").replace(/^\s*cookie\s*:/i, "").replace(/[\u201c\u201d\u2018\u2019"'`]/g, "").replace(/\r/g, "").trim();
-  if (!text) return out;
-  for (const chunk2 of text.split(/[\n,;]+/)) {
+  const text2 = String(raw ?? "").replace(/^\s*cookie\s*:/i, "").replace(/[\u201c\u201d\u2018\u2019"'`]/g, "").replace(/\r/g, "").trim();
+  if (!text2) return out;
+  for (const chunk2 of text2.split(/[\n,;]+/)) {
     const part = chunk2.trim();
     if (!part) continue;
     const eq = part.indexOf("=");
@@ -29627,9 +29627,9 @@ function insurerPageTask(cfg) {
     run: async (ctx) => {
       const r = await ctx.fetch(cfg.url);
       if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `${cfg.seller} HTTP ${r.status}`, r.status);
-      const text = r.body.replace(/<[^>]+>/g, " ");
-      const sumM = /(?:sum insured[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore)[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore))|(?:₹|rs\.?\s?)?\d[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)\s*(?:to|-|–)\s*(?:₹|rs\.?\s?)?[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)/i.exec(text);
-      const premM = /(?:premium[^₹₨]{0,60}?|starting\s*(?:at|from)|@)\s*[₹₨]?\s*\d[\d,]*(?:\.\d+)?\s*(?:per\s*(?:month|year|annum|day)|\/\s*(?:month|year|day)|p\.?a\.?)/i.exec(text);
+      const text2 = r.body.replace(/<[^>]+>/g, " ");
+      const sumM = /(?:sum insured[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore)[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore))|(?:₹|rs\.?\s?)?\d[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)\s*(?:to|-|–)\s*(?:₹|rs\.?\s?)?[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)/i.exec(text2);
+      const premM = /(?:premium[^₹₨]{0,60}?|starting\s*(?:at|from)|@)\s*[₹₨]?\s*\d[\d,]*(?:\.\d+)?\s*(?:per\s*(?:month|year|annum|day)|\/\s*(?:month|year|day)|p\.?a\.?)/i.exec(text2);
       const facts = {
         sumInsured: sumM ? sumM[0].trim() : void 0,
         startingPremium: premM ? premM[0].trim() : void 0,
@@ -29677,8 +29677,8 @@ var init_insurance = __esm({
           name: "Insurance worker: BankBazaar insurer tables (CSR)",
           priority: 10,
           run: async (ctx) => {
-            const text = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
-            const page = PAGES2.find((p) => p.re.test(text)) || PAGES2[PAGES2.length - 1];
+            const text2 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
+            const page = PAGES2.find((p) => p.re.test(text2)) || PAGES2[PAGES2.length - 1];
             const r = await ctx.fetch(page.url);
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `BankBazaar HTTP ${r.status}`, r.status);
             const items = parseBankBazaarInsurance(r.body, ctx.source, page.url, page.type);
@@ -30154,13 +30154,13 @@ async function resolveOpenProductImage(want, opts = {}) {
   const queries = [
     [want.brand, ...tokens3.slice(0, 2)].filter(Boolean).join(" "),
     [brandTokens[0] || want.brand, ...tokens3.slice(0, 1)].filter(Boolean).join(" ")
-  ].filter((q3, i, arr) => q3.trim() && arr.indexOf(q3) === i);
+  ].filter((q5, i, arr) => q5.trim() && arr.indexOf(q5) === i);
   let best = null;
   for (const cat of CATALOGUES) {
     const hits = [];
-    for (const q3 of queries) {
+    for (const q5 of queries) {
       try {
-        const res = await fetch(`${cat.search}?q=${encodeURIComponent(q3)}&page_size=5`, {
+        const res = await fetch(`${cat.search}?q=${encodeURIComponent(q5)}&page_size=5`, {
           headers: {
             // Identify ourselves honestly; the catalogue is free but rate-limited.
             "user-agent": "Try1Second/1.8.132 (price comparison; +https://try1second.com)",
@@ -30920,16 +30920,16 @@ async function collectCandidates(spec) {
         notes.push(`bundle ${b.slice(-60)} -> HTTP ${r.status}`);
         continue;
       }
-      const text = r.body.length > (spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) ? r.body.slice(0, spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) : r.body;
+      const text2 = r.body.length > (spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) ? r.body.slice(0, spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) : r.body;
       for (const rule of spec.rules) {
         const re = new RegExp(rule.pattern.source, "g");
         let m;
-        while (m = re.exec(text)) {
+        while (m = re.exec(text2)) {
           const raw = m[1];
           if (!raw) continue;
           const value = rule.normalize ? rule.normalize(raw) : raw;
           if (!value || value.length > 500) continue;
-          candidates.push({ key: rule.key, value, bundleUrl: b, context: text.slice(Math.max(0, m.index - 30), m.index + 60).replace(/\s+/g, " ") });
+          candidates.push({ key: rule.key, value, bundleUrl: b, context: text2.slice(Math.max(0, m.index - 30), m.index + 60).replace(/\s+/g, " ") });
           if (candidates.filter((c) => c.key === rule.key).length >= 12) break;
         }
       }
@@ -31128,13 +31128,13 @@ function extractMovieQuery(entity, cityTokens) {
   const clean5 = entity.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !cityTokens.includes(w) && !["movie", "movies", "tickets", "ticket", "show", "shows", "today", "now", "showing", "near", "in", "the", "latest", "current"].includes(w));
   return clean5.join(" ");
 }
-function isExperienceOnlyQuery(q3) {
-  const toks2 = normCity(q3).split(" ").filter(Boolean);
+function isExperienceOnlyQuery(q5) {
+  const toks2 = normCity(q5).split(" ").filter(Boolean);
   if (!toks2.length) return false;
   return toks2.every((t) => EXPERIENCE_TOKENS.has(t) || /^[\d.,\u20b9]+$/.test(t));
 }
-function effectiveMovieQuery(q3) {
-  return isExperienceOnlyQuery(q3) ? "" : q3;
+function effectiveMovieQuery(q5) {
+  return isExperienceOnlyQuery(q5) ? "" : q5;
 }
 function matchesQuery(title, query) {
   const toks2 = normCity(query).split(" ").filter((t) => t.length > 1 && !["in", "near", "movie", "movies", "tickets", "ticket", "show", "shows", "today", "now", "showing"].includes(t));
@@ -31179,8 +31179,8 @@ function parseMovieCards(payload, source, region, query, fingerprint) {
     for (const card2 of L2?.cards || []) {
       const ctaUrl = String(card2?.ctaUrl || "");
       if (!ctaUrl.startsWith("https://in.bookmyshow.com/movies/")) continue;
-      const text = Array.isArray(card2?.text) ? card2.text : [];
-      const title = String(text[0]?.components?.[0]?.text || "").trim();
+      const text2 = Array.isArray(card2?.text) ? card2.text : [];
+      const title = String(text2[0]?.components?.[0]?.text || "").trim();
       if (!title || title.length > 120) continue;
       const eventCode = String(card2?.id || "");
       const pageCode = bmsBookingCode(ctaUrl);
@@ -31189,8 +31189,8 @@ function parseMovieCards(payload, source, region, query, fingerprint) {
       if (query && !matchesQuery(title, query)) continue;
       seen.add(key);
       const poster = String(card2?.image?.url || "");
-      const cert = String(text[1]?.components?.[0]?.text || "");
-      const lang = String(text[2]?.components?.[0]?.text || "");
+      const cert = String(text2[1]?.components?.[0]?.text || "");
+      const lang = String(text2[2]?.components?.[0]?.text || "");
       out.push(newRawItem(source, {
         title: title.slice(0, 200),
         seller: "BookMyShow",
@@ -31261,14 +31261,14 @@ function parseNowShowingCards(payload, _region) {
     for (const card2 of L2?.cards || []) {
       const ctaUrl = String(card2?.ctaUrl || "");
       if (!ctaUrl.startsWith("https://in.bookmyshow.com/movies/")) continue;
-      const text = Array.isArray(card2?.text) ? card2.text : [];
-      const title = String(text[0]?.components?.[0]?.text || "").trim();
+      const text2 = Array.isArray(card2?.text) ? card2.text : [];
+      const title = String(text2[0]?.components?.[0]?.text || "").trim();
       if (!title || title.length > 120) continue;
       const key = String(card2?.id || ctaUrl);
       if (seen.has(key)) continue;
       seen.add(key);
-      const cert = String(text[1]?.components?.[0]?.text || "").trim();
-      const langs = String(text[2]?.components?.[0]?.text || "").trim();
+      const cert = String(text2[1]?.components?.[0]?.text || "").trim();
+      const langs = String(text2[2]?.components?.[0]?.text || "").trim();
       out.push({
         title,
         certification: /^[Uu][A-Gg]?([A-Za-z0-9+]{0,4})$|^A$/.test(cert) ? cert : null,
@@ -31288,17 +31288,17 @@ function parseUpcomingCards(payload, region) {
     for (const card2 of L2?.cards || []) {
       const ctaUrl = String(card2?.ctaUrl || "");
       if (!ctaUrl.startsWith("https://in.bookmyshow.com/movies/")) continue;
-      const text = Array.isArray(card2?.text) ? card2.text : [];
-      const title = String(text[0]?.components?.[0]?.text || "").trim();
+      const text2 = Array.isArray(card2?.text) ? card2.text : [];
+      const title = String(text2[0]?.components?.[0]?.text || "").trim();
       if (!title || title.length > 120) continue;
       const key = String(card2?.id || ctaUrl);
       if (seen.has(key)) continue;
       seen.add(key);
       const poster = String(card2?.image?.url || "");
-      const likesRaw = String(text[2]?.components?.map((x) => x?.text || "").join("") || "").replace(/\s+/g, " ").trim();
+      const likesRaw = String(text2[2]?.components?.map((x) => x?.text || "").join("") || "").replace(/\s+/g, " ").trim();
       out.push({
         title,
-        genres: String(text[1]?.components?.[0]?.text || "") || null,
+        genres: String(text2[1]?.components?.[0]?.text || "") || null,
         likes: likesRaw.replace(/^\s*/, "") || null,
         releaseDate: bmsPosterReleaseDate(poster),
         poster: poster || null,
@@ -32029,7 +32029,7 @@ function movieSeatLink(ctx) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.dateISO || "")) ? String(ctx.dateISO) : istDateISO();
   const contentId = String(ctx.contentId ?? "").trim();
   const host = String(ctx.host || "district").toLowerCase();
-  const q3 = [
+  const q5 = [
     `fromdate=${date}`,
     `encsessionid=${encodeURIComponent(enc2)}`,
     "freeseating=false",
@@ -32040,16 +32040,16 @@ function movieSeatLink(ctx) {
     const cid = String(ctx.cid ?? ctx.cinemaId ?? "").trim();
     if (!city || !cid) return "";
     const slug5 = slugPath(ctx.cinemaName) || "cinema";
-    if (contentId) q3.push(`contentid=${contentId}`);
-    return `https://ticketnew.com/movies/${city}/${slug5}-c/${cid}?${q3.join("&")}`;
+    if (contentId) q5.push(`contentid=${contentId}`);
+    return `https://ticketnew.com/movies/${city}/${slug5}-c/${cid}?${q5.join("&")}`;
   }
   const fid = String(ctx.fid || "").trim();
   if (!fid) {
     return movieSeatLink({ ...ctx, host: "ticketnew" });
   }
-  q3.push("type=movies");
-  if (contentId) q3.push(`contentid=${contentId}`);
-  return `https://www.district.in/movies/seat-layout/${encodeURIComponent(fid)}?${q3.join("&")}`;
+  q5.push("type=movies");
+  if (contentId) q5.push(`contentid=${contentId}`);
+  return `https://www.district.in/movies/seat-layout/${encodeURIComponent(fid)}?${q5.join("&")}`;
 }
 function seatLinkPlatform(url) {
   if (/ticketnew\.com/.test(url)) return "TicketNew";
@@ -32550,10 +32550,10 @@ async function gwCritique(host, contentId, timeoutMs = 12e3) {
   if (!d) return null;
   const out = { reviews: [], ratings: [] };
   for (const r of d?.reviews || []) {
-    const text = String(r?.text || "").trim();
-    if (!text) continue;
+    const text2 = String(r?.text || "").trim();
+    if (!text2) continue;
     out.reviews.push({
-      text: text.slice(0, 600),
+      text: text2.slice(0, 600),
       reviewer: r?.reviewer ? String(r.reviewer) : null,
       source: r?.dwh_source?.name ? String(r.dwh_source.name) : null
     });
@@ -33373,7 +33373,7 @@ var init_movies = __esm({
     GW_COLD_WAIT_MS = 2200;
     gwAggCache = /* @__PURE__ */ new Map();
     gwAggInflight = /* @__PURE__ */ new Map();
-    normQuery = (q3) => (q3 || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    normQuery = (q5) => (q5 || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     bmsLastPrice = /* @__PURE__ */ new Map();
     moviesWorker = {
       vertical: "movies",
@@ -33722,8 +33722,8 @@ var init_movies = __esm({
 async function resolveAbhiBusCity(fetchJson, city) {
   const raw = String(city || "").trim();
   if (!raw) return null;
-  const q3 = encodeURIComponent(raw.replace(/\s+/g, " ").slice(0, 40));
-  const list = await fetchJson(`https://www.abhibus.com/wap/SearchStations?s=${q3}`);
+  const q5 = encodeURIComponent(raw.replace(/\s+/g, " ").slice(0, 40));
+  const list = await fetchJson(`https://www.abhibus.com/wap/SearchStations?s=${q5}`);
   if (!Array.isArray(list) || !list.length) return null;
   const lower = raw.toLowerCase();
   const exact = list.find((s) => String(s.label || "").toLowerCase() === lower);
@@ -34073,12 +34073,12 @@ function ixigoFlightText(html2) {
   }
   return out.join("");
 }
-function parseObjectAt(text, start) {
+function parseObjectAt(text2, start) {
   let depth = 0;
   let inStr = false;
   let esc12 = false;
-  for (let i = start; i < text.length; i += 1) {
-    const ch = text[i];
+  for (let i = start; i < text2.length; i += 1) {
+    const ch = text2[i];
     if (inStr) {
       if (esc12) esc12 = false;
       else if (ch === "\\") esc12 = true;
@@ -34091,7 +34091,7 @@ function parseObjectAt(text, start) {
       depth -= 1;
       if (depth === 0) {
         try {
-          return JSON.parse(text.slice(start, i + 1));
+          return JSON.parse(text2.slice(start, i + 1));
         } catch {
           return null;
         }
@@ -34100,7 +34100,7 @@ function parseObjectAt(text, start) {
   }
   return null;
 }
-function ixigoRouteBlocks(text) {
+function ixigoRouteBlocks(text2) {
   const marker = '"services"';
   const blocks = [];
   const seen = /* @__PURE__ */ new Set();
@@ -34108,12 +34108,12 @@ function ixigoRouteBlocks(text) {
   let guard = 0;
   while (guard < 40) {
     guard += 1;
-    const at = text.indexOf(marker, from);
+    const at = text2.indexOf(marker, from);
     if (at < 0) break;
     from = at + marker.length;
     for (let i = at; i >= 0 && at - i < 5e5; i -= 1) {
-      if (text[i] !== "{") continue;
-      const parsed = parseObjectAt(text, i);
+      if (text2[i] !== "{") continue;
+      const parsed = parseObjectAt(text2, i);
       if (parsed && typeof parsed === "object" && Array.isArray(parsed.services)) {
         const key = `${i}`;
         if (!seen.has(key)) {
@@ -34743,12 +34743,12 @@ function valueAfter(lines, label, from = 0, to = lines.length) {
   if (!v || NA.test(v)) return void 0;
   return v;
 }
-function detectNetwork(text) {
-  if (/rupay/i.test(text)) return "RuPay";
-  if (/diners/i.test(text)) return "Diners Club";
-  if (/american express|\bamex\b/i.test(text)) return "American Express";
-  if (/mastercard|master card/i.test(text)) return "Mastercard";
-  if (/\bvisa\b/i.test(text)) return "Visa";
+function detectNetwork(text2) {
+  if (/rupay/i.test(text2)) return "RuPay";
+  if (/diners/i.test(text2)) return "Diners Club";
+  if (/american express|\bamex\b/i.test(text2)) return "American Express";
+  if (/mastercard|master card/i.test(text2)) return "Mastercard";
+  if (/\bvisa\b/i.test(text2)) return "Visa";
   return void 0;
 }
 function parseApr(interest) {
@@ -34821,7 +34821,7 @@ function parseIssuerIndex(html2, bankSlug) {
   return [...out];
 }
 function bankCardUrl(bankSlug, cardName) {
-  const q3 = encodeURIComponent(cardName);
+  const q5 = encodeURIComponent(cardName);
   const BASE2 = {
     "hdfc-bank": "https://www.hdfc.bank.in/credit-cards",
     "sbi-card": "https://www.sbicard.com/en/personal/credit-cards.page",
@@ -35049,10 +35049,10 @@ var init_bankCardLinks = __esm({
 
 // server/workers/verticals/creditcards.ts
 function queryPlan(raw) {
-  const q3 = raw || "";
-  const banks = BANK_ALIASES.filter((b) => b.re.test(q3)).map((b) => b.slug);
-  const tokens3 = q3.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((t) => t.length > 2 && !STOP2.has(t) && !BANK_ALIASES.some((b) => b.re.test(t)));
-  return { banks, tokens: tokens3, intents: INTENTS.filter((i) => i.re.test(q3)) };
+  const q5 = raw || "";
+  const banks = BANK_ALIASES.filter((b) => b.re.test(q5)).map((b) => b.slug);
+  const tokens3 = q5.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((t) => t.length > 2 && !STOP2.has(t) && !BANK_ALIASES.some((b) => b.re.test(t)));
+  return { banks, tokens: tokens3, intents: INTENTS.filter((i) => i.re.test(q5)) };
 }
 function banksFor(plan, universe, map = (s) => s) {
   const wanted = plan.banks.map((b) => universe.find((u) => map(u) === b) || b).filter((b) => universe.includes(b));
@@ -35211,16 +35211,307 @@ var init_creditcards = __esm({
   }
 });
 
+// server/workers/parsers/grabon.ts
+function text(html2) {
+  return String(html2 || "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+}
+function parseGrabonCoupons(html2, pageUrl) {
+  const body = String(html2 || "");
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const cardRe = /id="cpn_(\d+)"([\s\S]{0,6000}?)(?=id="cpn_\d+"|<\/section>|$)/g;
+  let m;
+  while (m = cardRe.exec(body)) {
+    const id = m[1];
+    const block = m[2];
+    const titleRaw = block.match(/<p[^>]*class="[^"]*title[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+    const title = text(titleRaw ? titleRaw[1] : "").slice(0, 200);
+    if (!title) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const offerType = (block.match(/data-gcpn-type="([^"]*)"/i) || [])[1] || "";
+    const validTill = (block.match(/data-date="([^"]*)"/i) || [])[1] || "";
+    const rawCode = (block.match(/data-code="([^"]*)"/i) || [])[1] || "";
+    const code = CODE_NOISE.test(rawCode.trim()) ? "" : rawCode.trim().slice(0, 40);
+    const discountRaw = block.match(/<span[^>]*class="[^"]*\bbm\b[^"]*"[^>]*>([\s\S]*?)<\/span>\s*<div/i);
+    const discount = text(discountRaw ? discountRaw[1] : "").slice(0, 60);
+    out.push({
+      id,
+      title,
+      ...discount ? { discount } : {},
+      ...offerType ? { offerType } : {},
+      ...code ? { code } : {},
+      ...validTill ? { validTill } : {},
+      url: pageUrl
+    });
+  }
+  return out;
+}
+function storeSlugFromQuery(query) {
+  const cleaned = String(query || "").toLowerCase().replace(/\b(coupons?|promo codes?|vouchers?|offers?|discount codes?|deals?|codes?|india|for|on|the|best|today)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleaned) return null;
+  const slug5 = cleaned.split(" ")[0];
+  return slug5.length >= 3 ? slug5 : null;
+}
+var CODE_NOISE;
+var init_grabon = __esm({
+  "server/workers/parsers/grabon.ts"() {
+    CODE_NOISE = /^(deal activated|activate offer|get deal|show coupon|view deal|grab deal)$/i;
+  }
+});
+
+// server/workers/verticals/coupons.ts
+function q3(ctx) {
+  return String(ctx.query?.rawQuery || "").trim();
+}
+var STORE_LABELS, couponsWorker;
+var init_coupons = __esm({
+  "server/workers/verticals/coupons.ts"() {
+    init_verticalWorker();
+    init_httpClient();
+    init_contract();
+    init_grabon();
+    STORE_LABELS = {
+      amazon: "Amazon",
+      flipkart: "Flipkart",
+      myntra: "Myntra",
+      ajio: "AJIO",
+      swiggy: "Swiggy",
+      zomato: "Zomato",
+      bigbasket: "BigBasket",
+      nykaa: "Nykaa",
+      tatacliq: "Tata CLiQ",
+      croma: "Croma",
+      makemytrip: "MakeMyTrip",
+      goibibo: "Goibibo",
+      ixigo: "ixigo",
+      agoda: "Agoda",
+      booking: "Booking.com",
+      dominos: "Domino's",
+      pizzahut: "Pizza Hut",
+      kfc: "KFC",
+      uber: "Uber",
+      ola: "Ola",
+      paytm: "Paytm",
+      phonepe: "PhonePe",
+      zepto: "Zepto",
+      blinkit: "Blinkit",
+      jiomart: "JioMart",
+      dmart: "DMart"
+    };
+    couponsWorker = {
+      vertical: "coupons",
+      tasks: [
+        {
+          sourceId: "w_coupons_grabon",
+          name: "Coupons worker: GrabOn store pages",
+          priority: 12,
+          timeoutMs: 2e4,
+          run: async (ctx) => {
+            const query = q3(ctx);
+            if (!query) return [];
+            const slug5 = storeSlugFromQuery(query);
+            if (!slug5) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `Coupons need a store name (e.g. "amazon coupons"); "${query}" names none.`);
+            }
+            const url = `https://www.grabon.in/${slug5}-coupons/`;
+            const r = await ctx.fetch(url, { headers: { "Accept-Language": "en-IN,en;q=0.9" } });
+            if (r.status === 404 || r.status === 410) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn has no coupon page for "${slug5}" (HTTP ${r.status}).`);
+            }
+            if (r.status !== 200 || !r.body) {
+              throw new AcquisitionError("ACCESS_CHALLENGE", `GrabOn HTTP ${r.status} for ${url}`, r.status);
+            }
+            if (looksLikeChallenge(r.body)) throw new AcquisitionError("ACCESS_CHALLENGE", "GrabOn presented a challenge page");
+            const offers = parseGrabonCoupons(r.body, url);
+            if (!offers.length) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn page for "${slug5}" carried no readable offers.`);
+            }
+            const seller = STORE_LABELS[slug5] || slug5.charAt(0).toUpperCase() + slug5.slice(1);
+            return offers.slice(0, 20).map((o) => newRawItem(ctx.source, {
+              title: o.title,
+              seller,
+              sellerUrl: url,
+              currency: "INR",
+              brand: seller,
+              attributes: {
+                store: seller,
+                ...o.discount ? { discount_text: o.discount } : {},
+                ...o.offerType ? { offer_type: o.offerType } : {},
+                ...o.validTill ? { valid_till: o.validTill } : {},
+                ...o.code ? { coupon_code: o.code } : {},
+                offer_page: url,
+                price_basis: "a coupon is a discount, not a priced product: the offer text, code and validity are the comparable facts",
+                data_note: `Offer as published by GrabOn for ${seller}, observed ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}; the store decides the final discount at checkout`
+              },
+              evidence: {
+                sourceUrl: url,
+                sourceReference: `grabon:${slug5}:${o.id}`,
+                extractedFields: ["title", ...o.discount ? ["discount_text"] : [], ...o.code ? ["coupon_code"] : [], ...o.validTill ? ["valid_till"] : []]
+              }
+            }));
+          }
+        }
+      ]
+    };
+    registerVerticalWorker(couponsWorker);
+  }
+});
+
+// server/workers/verticals/giftcards.ts
+function q4(ctx) {
+  return String(ctx.query?.rawQuery || "").trim();
+}
+function brandFromQuery(query) {
+  const t = String(query || "").toLowerCase();
+  return BRANDS.find((b) => t.includes(b)) || null;
+}
+function shape(rows, source, brand, url) {
+  return rows.slice(0, 20).map((it) => ({
+    ...it,
+    brand: it.brand || (brand ? brand.replace(/\b\w/g, (c) => c.toUpperCase()) : "Gift card"),
+    attributes: {
+      ...it.attributes || {},
+      product_type: "gift_card",
+      denomination: it.price ? `\u20B9${it.price}` : "",
+      gift_card_page: url,
+      data_note: `Gift-card SKU as listed by the seller, observed ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}; the issuer's terms decide where it can be redeemed`
+    }
+  }));
+}
+var BRANDS, giftCardsWorker;
+var init_giftcards = __esm({
+  "server/workers/verticals/giftcards.ts"() {
+    init_verticalWorker();
+    init_httpClient();
+    init_flipkart();
+    init_amazonIn();
+    BRANDS = [
+      "amazon",
+      "flipkart",
+      "myntra",
+      "ajio",
+      "nykaa",
+      "swiggy",
+      "zomato",
+      "bigbasket",
+      "dmart",
+      "jiomart",
+      "taj",
+      "marriott",
+      "itc",
+      "radisson",
+      "oyo",
+      "makemytrip",
+      "goibibo",
+      "cleartrip",
+      "yatra",
+      "ixigo",
+      "bookmyshow",
+      "pvr",
+      "inox",
+      "croma",
+      "reliance",
+      "tata",
+      "westside",
+      "lifestyle",
+      "shoppers stop",
+      "starbucks",
+      "dominos",
+      "pizzahut",
+      "kfc",
+      "burger king",
+      "google play",
+      "apple",
+      "netflix",
+      "spotify",
+      "uber",
+      "ola",
+      "paytm",
+      "phonepe",
+      "freecharge",
+      "mobikwik"
+    ];
+    giftCardsWorker = {
+      vertical: "giftcards",
+      tasks: [
+        {
+          sourceId: "w_giftcards_flipkart",
+          name: "Gift cards worker: Flipkart gift-card search",
+          priority: 12,
+          timeoutMs: 25e3,
+          run: async (ctx) => {
+            const query = q4(ctx);
+            if (!query) return [];
+            const term = /gift\s*card/i.test(query) ? query : `${query} gift card`;
+            const url = `https://www.flipkart.com/search?q=${encodeURIComponent(term)}`;
+            const r = await ctx.fetch(url, { headers: { "Accept-Language": "en-IN,en;q=0.9" } });
+            if (r.status !== 200 || !r.body) {
+              throw new AcquisitionError("ACCESS_CHALLENGE", `Flipkart gift-card search HTTP ${r.status}`, r.status);
+            }
+            if (looksLikeChallenge(r.body)) throw new AcquisitionError("ACCESS_CHALLENGE", "Flipkart presented a challenge page");
+            const parsed = parseFlipkart(r.body, ctx.source, url);
+            const cards = parsed.filter((it) => /gift\s*card/i.test(String(it.title || "")));
+            const brand = brandFromQuery(query);
+            const wanted = brand ? cards.filter((it) => new RegExp(brand.replace(/\s+/g, "\\s*"), "i").test(String(it.title || ""))) : cards;
+            if (!wanted.length) {
+              throw new AcquisitionError(
+                "EMPTY_RESPONSE",
+                brand ? `Flipkart has no ${brand} gift card on its search page right now (${cards.length} other gift cards found, none ${brand}).` : "Flipkart gift-card search returned no gift-card rows."
+              );
+            }
+            return shape(wanted, ctx.source, brand, url);
+          }
+        },
+        {
+          // Amazon.in: verified 9 Dec 2026 — a plain request gets a 1.3 KB stub, but with a full browser header set the
+          // search page is 872 KB of real Amazon Pay gift cards. This is what makes "amazon gift card" answer with
+          // AMAZON cards instead of being refused for brand accuracy.
+          sourceId: "w_giftcards_amazon",
+          name: "Gift cards worker: Amazon.in gift-card search",
+          priority: 12,
+          timeoutMs: 25e3,
+          run: async (ctx) => {
+            const query = q4(ctx);
+            if (!query) return [];
+            const term = /gift\s*card/i.test(query) ? query : `${query} gift card`;
+            const url = `https://www.amazon.in/s?k=${encodeURIComponent(term)}`;
+            const r = await ctx.fetch(url, {
+              headers: {
+                Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Accept-Language": "en-IN,en-GB;q=0.9,en;q=0.8",
+                "Upgrade-Insecure-Requests": "1"
+              }
+            });
+            if (r.status !== 200 || !r.body) throw new AcquisitionError("ACCESS_CHALLENGE", `Amazon gift-card search HTTP ${r.status}`, r.status);
+            if (looksLikeChallenge(r.body)) throw new AcquisitionError("ACCESS_CHALLENGE", "Amazon presented a challenge page");
+            const parsed = parseAmazonIn(r.body, ctx.source, url);
+            const cards = parsed.filter((it) => /gift\s*card/i.test(String(it.title || "")));
+            const brand = brandFromQuery(query);
+            const wanted = brand ? cards.filter((it) => new RegExp(brand.replace(/\s+/g, "\\s*"), "i").test(String(it.title || ""))) : cards;
+            if (!wanted.length) {
+              throw new AcquisitionError("EMPTY_RESPONSE", brand ? `Amazon has no ${brand} gift card on this search page right now.` : "Amazon gift-card search returned no gift-card rows.");
+            }
+            return shape(wanted, ctx.source, brand, url);
+          }
+        }
+      ]
+    };
+    registerVerticalWorker(giftCardsWorker);
+  }
+});
+
 // server/workers/parsers/bankbazaarAccounts.ts
-function rateSlabs(text) {
-  const nums = [...text.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 15);
+function rateSlabs(text2) {
+  const nums = [...text2.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 15);
   if (!nums.length) return {};
   return { min: Math.min(...nums), max: Math.max(...nums) };
 }
-function rupees2(text) {
-  const lakh = /(\d+(?:\.\d+)?)\s*(?:lakh|lac)/i.exec(text);
+function rupees2(text2) {
+  const lakh = /(\d+(?:\.\d+)?)\s*(?:lakh|lac)/i.exec(text2);
   if (lakh) return Math.round(Number(lakh[1]) * 1e5);
-  const m = /(?:₹|rs\.?\s*)\s*([\d,]+(?:\.\d+)?)/i.exec(text.replace(/&#8377;/g, "\u20B9"));
+  const m = /(?:₹|rs\.?\s*)\s*([\d,]+(?:\.\d+)?)/i.exec(text2.replace(/&#8377;/g, "\u20B9"));
   if (!m) return void 0;
   const n = Number(m[1].replace(/,/g, ""));
   return Number.isFinite(n) ? n : void 0;
@@ -35374,10 +35665,10 @@ function parsePaisabazaarSavings(html2, source, pageUrl) {
   return out;
 }
 function parseZerodhaCharges(html2, source, pageUrl) {
-  const text = html2.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
-  const m = /₹\s*(\d{2,5})[^₹]{0,80}Demat AMC/i.exec(text) || /Demat AMC[^₹]{0,80}₹\s*(\d{2,5})/i.exec(text);
+  const text2 = html2.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
+  const m = /₹\s*(\d{2,5})[^₹]{0,80}Demat AMC/i.exec(text2) || /Demat AMC[^₹]{0,80}₹\s*(\d{2,5})/i.exec(text2);
   const amc = m ? Number(m[1]) : void 0;
-  const freeFirstYear = /free for first year/i.test(text);
+  const freeFirstYear = /free for first year/i.test(text2);
   if (amc === void 0 && !freeFirstYear) return [];
   return [newRawItem(source, {
     title: "Zerodha Demat Account",
@@ -35399,10 +35690,10 @@ function parseZerodhaCharges(html2, source, pageUrl) {
   })];
 }
 function parseGrowwCharges(html2, source, pageUrl) {
-  const text = html2.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
-  const m = /Account Maintenance Charges[^₹0-9]{0,30}(₹|Rs\.?\s*)\s*([\d,]+)/i.exec(text) || /Account Maintenance Charges[^"]{0,10}"amount":"(\d+)"/i.exec(text);
+  const text2 = html2.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
+  const m = /Account Maintenance Charges[^₹0-9]{0,30}(₹|Rs\.?\s*)\s*([\d,]+)/i.exec(text2) || /Account Maintenance Charges[^"]{0,10}"amount":"(\d+)"/i.exec(text2);
   const amount = m ? Number((m[2] ?? m[1]).replace(/,/g, "")) : void 0;
-  const brokerage = /equity brokerage[^₹]{0,10}₹\s*([\d.]+)/i.exec(text);
+  const brokerage = /equity brokerage[^₹]{0,10}₹\s*([\d.]+)/i.exec(text2);
   if (amount === void 0 && !brokerage) return [];
   return [newRawItem(source, {
     title: "Groww Demat Account",
@@ -35434,9 +35725,9 @@ var init_bankbazaarAccounts = __esm({
 
 // server/workers/verticals/account.ts
 function accountTypeOf(ctx) {
-  const q3 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`.toLowerCase();
-  if (/demat|trading|share market|stock|broker|invest/.test(q3)) return "demat";
-  if (/current|business account|msme|firm account/.test(q3)) return "current";
+  const q5 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`.toLowerCase();
+  if (/demat|trading|share market|stock|broker|invest/.test(q5)) return "demat";
+  if (/current|business account|msme|firm account/.test(q5)) return "current";
   return "savings";
 }
 async function acquire(ctx, url, parse, label) {
@@ -35543,6 +35834,8 @@ var init_verticals = __esm({
     init_movies();
     init_bus();
     init_creditcards();
+    init_coupons();
+    init_giftcards();
     init_account();
     init_verticalWorker();
   }
@@ -36690,10 +36983,10 @@ var init_orchestrator = __esm({
 
 // server/search/sellerMemory.ts
 function routeKeyOf(parts) {
-  const q3 = clean3(parts.query).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const q5 = clean3(parts.query).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   const origin2 = clean3(parts.origin);
   const destination = clean3(parts.destination);
-  const corridor = origin2 && destination ? `${origin2}>${destination}` : q3;
+  const corridor = origin2 && destination ? `${origin2}>${destination}` : q5;
   return [corridor, clean3(parts.city), clean3(parts.pincode)].filter(Boolean).join("|").slice(0, 240) || "global";
 }
 function dateKeyOf(depart, ret) {
@@ -37465,16 +37758,16 @@ __export(linkinr_exports, {
   linkinrStats: () => linkinrStats,
   linkinrTrackingUrl: () => linkinrTrackingUrl
 });
-function parseCsv(text) {
+function parseCsv(text2) {
   const rows = [];
   let row = [];
   let cell = "";
   let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
+  for (let i = 0; i < text2.length; i++) {
+    const ch = text2[i];
     if (inQuotes) {
       if (ch === '"') {
-        if (text[i + 1] === '"') {
+        if (text2[i + 1] === '"') {
           cell += '"';
           i++;
         } else inQuotes = false;
@@ -37537,8 +37830,8 @@ function loadRegistry() {
       }
     });
     if (!csvPath) throw new Error(`campaigns.csv not found (tried ${candidates.length} paths)`);
-    const text = import_fs6.default.readFileSync(csvPath, "utf8");
-    const rows = parseCsv(text);
+    const text2 = import_fs6.default.readFileSync(csvPath, "utf8");
+    const rows = parseCsv(text2);
     if (!rows.length) return campaignByDomain = map;
     const header = rows[0].map((h) => h.trim().toLowerCase());
     const col = (name) => header.indexOf(name);
@@ -38035,7 +38328,7 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
   if (!v) return "";
   if (!String(title || "").trim() && !String(ctx.route || "").trim() && !String(ctx.city || "").trim()) return "";
   const has = (...keys) => keys.some((k) => v.includes(k));
-  const q3 = e(String(title || "").trim().slice(0, 80));
+  const q5 = e(String(title || "").trim().slice(0, 80));
   const t = String(title || "").trim();
   const r = route(ctx.route);
   const d = dates(ctx.date);
@@ -38043,29 +38336,29 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
   const cq = city ? e(city) : "";
   const from = r ? cityCode(r.from) || r.from : "";
   const to = r ? cityCode(r.to) || r.to : "";
-  if (has("amazon")) return `https://www.amazon.in/s?k=${q3}`;
-  if (has("flipkart") && has("minute")) return `https://www.flipkart.com/search?q=${q3}&marketplace=GROCERY`;
-  if (has("flipkart")) return `https://www.flipkart.com/search?q=${q3}`;
-  if (has("shopsy")) return `https://www.shopsy.in/search?q=${q3}`;
-  if (has("digihaat")) return `https://digihaat.in/en/search?q=${q3}`;
+  if (has("amazon")) return `https://www.amazon.in/s?k=${q5}`;
+  if (has("flipkart") && has("minute")) return `https://www.flipkart.com/search?q=${q5}&marketplace=GROCERY`;
+  if (has("flipkart")) return `https://www.flipkart.com/search?q=${q5}`;
+  if (has("shopsy")) return `https://www.shopsy.in/search?q=${q5}`;
+  if (has("digihaat")) return `https://digihaat.in/en/search?q=${q5}`;
   if (has("myntra")) return `https://www.myntra.com/${slug2(t)}`;
-  if (has("ajio")) return `https://www.ajio.com/search/?text=${q3}`;
-  if (has("tata") && has("cliq")) return `https://www.tatacliq.com/search/?searchCategory=all&text=${q3}`;
-  if (has("nykaa")) return `https://www.nykaa.com/search/result/?q=${q3}`;
-  if (has("croma")) return `https://www.croma.com/searchB?q=${q3}`;
-  if (has("xiaomi") || has("mi.com")) return `https://www.mi.com/in/search/?keyword=${q3}`;
-  if (has("oppo")) return `https://www.oppo.com/in/search/?q=${q3}`;
-  if (has("realme")) return `https://www.realme.com/in/search?keyword=${q3}`;
-  if (has("lenovo")) return `https://www.lenovo.com/in/en/search?fq=${q3}`;
-  if (has("instamart")) return `https://www.swiggy.com/instamart/search?query=${q3}`;
-  if (has("blinkit")) return `https://blinkit.com/s/?q=${q3}`;
-  if (has("zepto")) return `https://www.zepto.com/search?query=${q3}`;
-  if (has("bigbasket", "bb now", "bbnow")) return `https://www.bigbasket.com/ps/?q=${q3}`;
-  if (has("swiggy")) return `https://www.swiggy.com/search?query=${q3}`;
-  if (has("zomato")) return `https://www.zomato.com/search?query=${q3}`;
+  if (has("ajio")) return `https://www.ajio.com/search/?text=${q5}`;
+  if (has("tata") && has("cliq")) return `https://www.tatacliq.com/search/?searchCategory=all&text=${q5}`;
+  if (has("nykaa")) return `https://www.nykaa.com/search/result/?q=${q5}`;
+  if (has("croma")) return `https://www.croma.com/searchB?q=${q5}`;
+  if (has("xiaomi") || has("mi.com")) return `https://www.mi.com/in/search/?keyword=${q5}`;
+  if (has("oppo")) return `https://www.oppo.com/in/search/?q=${q5}`;
+  if (has("realme")) return `https://www.realme.com/in/search?keyword=${q5}`;
+  if (has("lenovo")) return `https://www.lenovo.com/in/en/search?fq=${q5}`;
+  if (has("instamart")) return `https://www.swiggy.com/instamart/search?query=${q5}`;
+  if (has("blinkit")) return `https://blinkit.com/s/?q=${q5}`;
+  if (has("zepto")) return `https://www.zepto.com/search?query=${q5}`;
+  if (has("bigbasket", "bb now", "bbnow")) return `https://www.bigbasket.com/ps/?q=${q5}`;
+  if (has("swiggy")) return `https://www.swiggy.com/search?query=${q5}`;
+  if (has("zomato")) return `https://www.zomato.com/search?query=${q5}`;
   if (has("domino")) return `https://www.dominos.co.in/menu`;
   if (has("ovenstory", "oven story")) return `https://www.ovenstory.in/menu`;
-  if (has("eatsure", "eat sure")) return `https://www.eatsure.com/search?q=${q3}`;
+  if (has("eatsure", "eat sure")) return `https://www.eatsure.com/search?q=${q5}`;
   if (has("bookmyshow", "book my show")) return city ? `https://in.bookmyshow.com/explore/movies-${slug2(city)}` : "https://in.bookmyshow.com/explore/movies";
   if (has("district")) return "https://www.district.in/movies";
   if (has("paytm")) return "https://paytm.com/movies/";
@@ -38235,20 +38528,20 @@ function isDeepOfferUrl(vertical, url) {
     return false;
   }
   const p = u.pathname.toLowerCase();
-  const q3 = u.search.toLowerCase();
+  const q5 = u.search.toLowerCase();
   const v = String(vertical || "").toLowerCase();
   if (v === "hotels" || v === "hotel") {
     if (/hotels-in-|search|listing/.test(p)) return false;
     if (/\/(hotel|hotels|property|stay)\/[^/]{3,}/.test(p)) return true;
-    return /(hotelid|hotel_id|propertyid|property_id)=/.test(q3);
+    return /(hotelid|hotel_id|propertyid|property_id)=/.test(q5);
   }
   if (v === "flights") {
     if (/search|results|listing/.test(p)) return false;
-    return /(itinerary|booking|book|flight\/|pnr|fare)/.test(p) || /(itineraryid|bookingid|fare_id|itinerary_id)=/.test(q3);
+    return /(itinerary|booking|book|flight\/|pnr|fare)/.test(p) || /(itineraryid|bookingid|fare_id|itinerary_id)=/.test(q5);
   }
   if (v === "bus") {
     if (/search|results|listing/.test(p)) return false;
-    return /(bus\/|booking|book|seat|ticket)/.test(p) || /(tripid|serviceid|trip_id|service_id)=/.test(q3);
+    return /(bus\/|booking|book|seat|ticket)/.test(p) || /(tripid|serviceid|trip_id|service_id)=/.test(q5);
   }
   return /\/(p|product|dp|buy|item)\/[^/]{2,}/.test(p);
 }
@@ -38667,8 +38960,8 @@ function merchantSearchFallback(vendor, title, vertical, travel) {
   const deep = merchantDeepLink(vendor, title, vertical, travel || {});
   if (deep) return deep;
   const v = String(vendor || "").toLowerCase();
-  const q3 = encodeURIComponent(String(title || "").trim().slice(0, 80));
-  if (!v || !q3) return "";
+  const q5 = encodeURIComponent(String(title || "").trim().slice(0, 80));
+  if (!v || !q5) return "";
   const has = (...keys) => keys.some((k) => v.includes(k));
   const mmtFlightSrp = () => {
     const legs2 = String(travel?.route || "").toLowerCase().split(/\s+to\s+/);
@@ -38683,19 +38976,19 @@ function merchantSearchFallback(vendor, title, vertical, travel) {
     const it = `${from}-${to}-${day}/${m}/${y}`;
     return `https://www.makemytrip.com/flight/search?itinerary=${encodeURIComponent(it)}&tripType=O&paxType=1-A-C&intl=false&cabinClass=E&cc=INR`;
   };
-  if (has("amazon")) return `https://www.amazon.in/s?k=${q3}`;
-  if (has("flipkart")) return `https://www.flipkart.com/search?q=${q3}`;
-  if (has("shopsy")) return `https://www.shopsy.in/search?q=${q3}`;
-  if (has("digihaat")) return `https://digihaat.in/en/search?q=${q3}`;
+  if (has("amazon")) return `https://www.amazon.in/s?k=${q5}`;
+  if (has("flipkart")) return `https://www.flipkart.com/search?q=${q5}`;
+  if (has("shopsy")) return `https://www.shopsy.in/search?q=${q5}`;
+  if (has("digihaat")) return `https://digihaat.in/en/search?q=${q5}`;
   if (has("myntra")) return `https://www.myntra.com/${encodeURIComponent(String(title || "").trim().toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, "-").slice(0, 60))}`;
-  if (has("ajio")) return `https://www.ajio.com/search/?text=${q3}`;
-  if (has("tata") && has("cliq")) return `https://www.tatacliq.com/search/?searchCategory=all&text=${q3}`;
-  if (has("swiggy") && has("instamart")) return `https://www.swiggy.com/instamart/search?query=${q3}`;
-  if (has("swiggy")) return `https://swiggy.com/search?query=${q3}`;
-  if (has("blinkit")) return `https://blinkit.com/s/?q=${q3}`;
-  if (has("zepto")) return `https://www.zepto.com/search?query=${q3}`;
-  if (has("bigbasket", "bb now")) return `https://www.bigbasket.com/ps/?q=${q3}`;
-  if (has("zomato")) return `https://www.zomato.com/search?query=${q3}`;
+  if (has("ajio")) return `https://www.ajio.com/search/?text=${q5}`;
+  if (has("tata") && has("cliq")) return `https://www.tatacliq.com/search/?searchCategory=all&text=${q5}`;
+  if (has("swiggy") && has("instamart")) return `https://www.swiggy.com/instamart/search?query=${q5}`;
+  if (has("swiggy")) return `https://swiggy.com/search?query=${q5}`;
+  if (has("blinkit")) return `https://blinkit.com/s/?q=${q5}`;
+  if (has("zepto")) return `https://www.zepto.com/search?query=${q5}`;
+  if (has("bigbasket", "bb now")) return `https://www.bigbasket.com/ps/?q=${q5}`;
+  if (has("zomato")) return `https://www.zomato.com/search?query=${q5}`;
   if (has("domino")) return `https://www.dominos.co.in/menu`;
   if (has("bookmyshow")) return "https://in.bookmyshow.com/explore/movies";
   if (has("makemytrip")) {
@@ -38981,13 +39274,13 @@ async function expirePastOffers() {
   );
   return r.affectedRows || 0;
 }
-function parsePayoutText(text) {
-  if (!text) return 0;
-  const pct2 = /([\d.]+)\s*%/.exec(text);
+function parsePayoutText(text2) {
+  if (!text2) return 0;
+  const pct2 = /([\d.]+)\s*%/.exec(text2);
   if (pct2) return Number(pct2[1]) * 10;
-  const rs = /₹\s*([\d,.]+)/.exec(text);
+  const rs = /₹\s*([\d,.]+)/.exec(text2);
   if (rs) return Number(rs[1].replace(/,/g, ""));
-  const any = /([\d.]+)/.exec(text);
+  const any = /([\d.]+)/.exec(text2);
   return any ? Number(any[1]) : 0;
 }
 function normKey(s) {
@@ -39018,33 +39311,33 @@ function dedupBestOffers(rows) {
   }
   return Array.from(best.values());
 }
-async function listOffers(q3) {
+async function listOffers(q5) {
   const store7 = getStore();
   const where = ["status = 'active'"];
   const params = [];
-  if (q3.source) {
+  if (q5.source) {
     where.push("network_source = ?");
-    params.push(q3.source);
+    params.push(q5.source);
   }
-  if (q3.merchant) {
+  if (q5.merchant) {
     where.push("merchant_name LIKE ?");
-    params.push(`%${q3.merchant}%`);
+    params.push(`%${q5.merchant}%`);
   }
-  if (q3.category) {
+  if (q5.category) {
     where.push("categories LIKE ?");
-    params.push(`%${q3.category}%`);
+    params.push(`%${q5.category}%`);
   }
-  if (q3.hasCoupon) {
+  if (q5.hasCoupon) {
     where.push("coupon_code IS NOT NULL AND coupon_code != ?");
     params.push("");
   }
-  if (q3.search) {
+  if (q5.search) {
     where.push("(title LIKE ? OR merchant_name LIKE ?)");
-    params.push(`%${q3.search}%`, `%${q3.search}%`);
+    params.push(`%${q5.search}%`, `%${q5.search}%`);
   }
-  const order = q3.sort === "expiry_soon" ? "expires_at ASC" : q3.sort === "discount_high_to_low" ? "discount_value DESC" : "updated_at DESC";
-  const limit = Math.min(Math.max(q3.limit ?? 20, 1), 100);
-  const offset = Math.max(q3.offset ?? 0, 0);
+  const order = q5.sort === "expiry_soon" ? "expires_at ASC" : q5.sort === "discount_high_to_low" ? "discount_value DESC" : "updated_at DESC";
+  const limit = Math.min(Math.max(q5.limit ?? 20, 1), 100);
+  const offset = Math.max(q5.offset ?? 0, 0);
   const pool2 = Math.max(limit * 4, 200);
   const sql = `SELECT id, network_source, network_offer_id, merchant_name, merchant_logo, title, description, coupon_code,
                discount_value, discount_type, affiliate_url, original_url, categories, starts_at, expires_at, status, commission_note, created_at, updated_at
@@ -39271,10 +39564,10 @@ async function dealsForSeller(seller, limit = 6) {
   return all.sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9)).slice(0, limit);
 }
 function extractDiscountScore(d) {
-  const text = String(d.discountText || d.discount_text || "");
-  const pctMatch = text.match(/(\d+(?:\.\d+)?)\s*%/);
+  const text2 = String(d.discountText || d.discount_text || "");
+  const pctMatch = text2.match(/(\d+(?:\.\d+)?)\s*%/);
   if (pctMatch) return Number(pctMatch[1]);
-  const amtMatch = text.match(/(?:rs\.?|₹|\$)\s*([\d,]+)/i) || text.match(/([\d,]+)\s*(?:off|cashback|discount)/i);
+  const amtMatch = text2.match(/(?:rs\.?|₹|\$)\s*([\d,]+)/i) || text2.match(/([\d,]+)\s*(?:off|cashback|discount)/i);
   if (amtMatch) {
     const val = Number(amtMatch[1].replace(/,/g, ""));
     if (!Number.isNaN(val) && val > 0) return val >= 100 ? val / 10 : val;
@@ -40088,10 +40381,10 @@ async function verifyImage(url) {
 async function lookupProductImage(seller, dish) {
   if (Date.now() < breakerUntil) return null;
   const brand = seller.toLowerCase().includes("domino") ? "domino's" : String(seller || "").trim();
-  const q3 = encodeURIComponent(`${brand} ${dish} menu`.replace(/\s+/g, " ").trim());
+  const q5 = encodeURIComponent(`${brand} ${dish} menu`.replace(/\s+/g, " ").trim());
   let html2 = "";
   try {
-    const r = await cffiFetch(`https://www.bing.com/images/async?q=${q3}&first=0&count=25&mmasync=1`, { impersonate: "chrome", timeoutMs: 1e4 });
+    const r = await cffiFetch(`https://www.bing.com/images/async?q=${q5}&first=0&count=25&mmasync=1`, { impersonate: "chrome", timeoutMs: 1e4 });
     if (r.status !== 200) throw new Error(`bing HTTP ${r.status}`);
     html2 = String(r.body || "");
   } catch (e2) {
@@ -40843,9 +41136,9 @@ var init_ranking = __esm({
 });
 
 // server/search/queryRelevance.ts
-function tokens(text) {
+function tokens(text2) {
   const out = /* @__PURE__ */ new Set();
-  for (const raw of String(text || "").toLowerCase().split(/[^a-z0-9]+/)) {
+  for (const raw of String(text2 || "").toLowerCase().split(/[^a-z0-9]+/)) {
     if (!raw || raw.length < 2 || STOP3.has(raw)) continue;
     let t = raw.replace(/(ies)$/, "y").replace(/(es|s)$/, "");
     if (!t) t = raw;
@@ -40853,13 +41146,13 @@ function tokens(text) {
   }
   return out;
 }
-function queryTokens(q3) {
+function queryTokens(q5) {
   const parts = [];
-  const raw = q3?.rawQuery || q3?.raw || q3?.query || "";
-  const entity = q3?.entityName ? String(q3.entityName) : "";
+  const raw = q5?.rawQuery || q5?.raw || q5?.query || "";
+  const entity = q5?.entityName ? String(q5.entityName) : "";
   if (raw) parts.push(String(raw));
   if (entity) parts.push(entity);
-  const t = q3?.terms;
+  const t = q5?.terms;
   if (Array.isArray(t)) parts.push(t.join(" "));
   if (!parts.join("")) return /* @__PURE__ */ new Set();
   return tokens(parts.join(" "));
@@ -40874,26 +41167,26 @@ function isAccessoryOfQuery(title, rawQuery) {
   if (!t.trim()) return false;
   t = t.replace(CHARGING_CASE_RE, " ");
   if (PACKAGED_GOOD_RE.test(t)) t = t.replace(PACKAGING_WORD_RE, " ");
-  const q3 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
-  return ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q3) || SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q3);
+  const q5 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  return ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q5) || SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q5);
 }
 function isOffCategoryForStaple(title, rawQuery) {
   const t = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
-  const q3 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
-  if (!t.trim() || !q3.trim()) return false;
-  if (PERSONAL_CARE_TYPE_RE.test(q3)) return false;
-  if (!GROCERY_STAPLE_RE.test(q3)) return false;
+  const q5 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  if (!t.trim() || !q5.trim()) return false;
+  if (PERSONAL_CARE_TYPE_RE.test(q5)) return false;
+  if (!GROCERY_STAPLE_RE.test(q5)) return false;
   return PERSONAL_CARE_TYPE_RE.test(t);
 }
 function passesQueryRelevance(offer, parsed) {
-  const q3 = parsed;
-  const qt = queryTokens(q3);
+  const q5 = parsed;
+  const qt = queryTokens(q5);
   if (qt.size === 0) return true;
   const rt = rowTokens(offer);
   let hits = 0;
   for (const tok of qt) if (rt.has(tok)) hits++;
   if (!(qt.size <= 1 ? hits >= 1 : hits / qt.size >= 0.6)) return false;
-  const rawQuery = String(q3?.rawQuery || q3?.raw || q3?.query || "");
+  const rawQuery = String(q5?.rawQuery || q5?.raw || q5?.query || "");
   return !isAccessoryOfQuery(String(offer.title || ""), rawQuery);
 }
 var STOP3, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE, PERSONAL_CARE_TYPE_RE, GROCERY_STAPLE_RE;
@@ -41452,8 +41745,8 @@ function productQueryText(rawQuery) {
   const parts = String(rawQuery || "").split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean);
   return parts.length > 1 ? parts[0] : String(rawQuery || "").trim();
 }
-function numericTokens(text) {
-  return String(text || "").replace(ATTRIBUTE_NUMBER, " ").toLowerCase().match(/\d+/g) || [];
+function numericTokens(text2) {
+  return String(text2 || "").replace(ATTRIBUTE_NUMBER, " ").toLowerCase().match(/\d+/g) || [];
 }
 function coversQuery(title, product) {
   const norm13 = (x) => " " + String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
@@ -41919,8 +42212,8 @@ function filterByNamedProviders(offers, entityName) {
   const requiredProviders = PROVIDER_QUERY_PATTERNS.filter(([qRe]) => qRe.test(String(entityName))).map(([, oRe]) => oRe);
   if (requiredProviders.length === 0) return offers;
   return offers.filter((o) => {
-    const text = `${o.title} ${o.vendor || ""}`.toLowerCase();
-    return requiredProviders.some((re) => re.test(text));
+    const text2 = `${o.title} ${o.vendor || ""}`.toLowerCase();
+    return requiredProviders.some((re) => re.test(text2));
   });
 }
 function filterByQueryEntity(offers, query) {
@@ -41934,8 +42227,8 @@ function filterByQueryEntity(offers, query) {
   }
   return offers.filter((o) => {
     const attrText = CATEGORICAL_ATTR_KEYS.map((k) => String(o.attributes?.[k] ?? "")).join(" ");
-    const text = `${o.title} ${o.vendor || ""} ${attrText}`.toLowerCase();
-    const hits = tokens3.filter((t) => text.includes(t)).length;
+    const text2 = `${o.title} ${o.vendor || ""} ${attrText}`.toLowerCase();
+    const hits = tokens3.filter((t) => text2.includes(t)).length;
     return hits >= Math.ceil(tokens3.length / 2);
   });
 }
@@ -41957,20 +42250,20 @@ function parseRouteQuery(raw) {
   return { from, to };
 }
 function resolveCabQuery(raw, cityHint) {
-  const q3 = String(raw || "").trim();
-  if (!q3) return q3;
-  if (parseRouteQuery(q3)) return q3;
-  const text = (q3 + " " + (cityHint || "")).toLowerCase();
+  const q5 = String(raw || "").trim();
+  if (!q5) return q5;
+  if (parseRouteQuery(q5)) return q5;
+  const text2 = (q5 + " " + (cityHint || "")).toLowerCase();
   const known = Object.keys(CAB_DEFAULT_DEST);
-  const typed = q3.toLowerCase();
-  const city = known.find((c) => new RegExp(`\\b${c}\\b`).test(typed)) || known.find((c) => new RegExp(`\\b${c}\\b`).test(text));
-  if (!city) return q3;
+  const typed = q5.toLowerCase();
+  const city = known.find((c) => new RegExp(`\\b${c}\\b`).test(typed)) || known.find((c) => new RegExp(`\\b${c}\\b`).test(text2));
+  if (!city) return q5;
   const dest = CAB_DEFAULT_DEST[city];
   const title = city.charAt(0).toUpperCase() + city.slice(1);
   return `${title} to ${dest}`;
 }
-function placeHit(text, side) {
-  const s = (text || "").toLowerCase();
+function placeHit(text2, side) {
+  const s = (text2 || "").toLowerCase();
   const alias = Object.entries(PLACE_ALIASES).filter(([, v]) => v === side.city).map(([k]) => k);
   return !!(side.code && new RegExp(`\\b${side.code}\\b`, "i").test(s) || side.city && (s.includes(side.city) || alias.some((a) => s.includes(a))));
 }
@@ -41994,9 +42287,9 @@ function routeFilter(offers, query) {
 }
 function destinationFilter(offers, query) {
   const head3 = String(query.rawQuery || "").split(",")[0];
-  const q3 = normPlace2(head3);
+  const q5 = normPlace2(head3);
   const city = (query.location?.city || "").toLowerCase();
-  const target = q3.city || city;
+  const target = q5.city || city;
   if (!target) return offers;
   const names = /* @__PURE__ */ new Set([target]);
   for (const [k, v] of Object.entries(PLACE_ALIASES)) {
@@ -42312,7 +42605,7 @@ function merchantTexts(o) {
     o.title,
     o.url,
     o.exitUrl,
-    ...quotes.flatMap((q3) => [q3?.sellerName, q3?.seller, q3?.provider, q3?.site])
+    ...quotes.flatMap((q5) => [q5?.sellerName, q5?.seller, q5?.provider, q5?.site])
   ];
 }
 function dropExcludedOffers(vertical, offers) {
@@ -42745,8 +43038,8 @@ var init_flightSchedule = __esm({
     ARR_KEYS2 = ["arrival_time", "arrival time", "arrival", "arr_time", "arrTime", "sta", "arr", "to_time"];
     textTimes = (offer) => {
       const texts = [offer?.title, offer?.subtitle, offer?.description, offer?.attributes?.data_note].filter((t) => typeof t === "string" && t.trim() !== "");
-      for (const text of texts) {
-        const m = /(\d{1,2}:\d{2})\s*(?:→|->|–|—|-|to)\s*(\d{1,2}:\d{2})/i.exec(text);
+      for (const text2 of texts) {
+        const m = /(\d{1,2}:\d{2})\s*(?:→|->|–|—|-|to)\s*(\d{1,2}:\d{2})/i.exec(text2);
         if (!m) continue;
         const departure = normalizeClockTime(m[1]);
         const arrival = normalizeClockTime(m[2]);
@@ -42787,10 +43080,10 @@ var init_flightSchedule = __esm({
 
 // server/search/accountTypeGate.ts
 function requestedAccountKind(rawQuery) {
-  const q3 = String(rawQuery || "").toLowerCase();
-  if (/\bdemat\b|d\.?mat\b|\btrading\b|\bbroking\b|share (?:market|khaata)|stock (?:market|account)/.test(q3)) return "demat";
-  if (/\bcurrent\b/.test(q3)) return "current";
-  if (/\bsavings?\b|\bsaving account\b|\bsalary\b/.test(q3)) return "savings";
+  const q5 = String(rawQuery || "").toLowerCase();
+  if (/\bdemat\b|d\.?mat\b|\btrading\b|\bbroking\b|share (?:market|khaata)|stock (?:market|account)/.test(q5)) return "demat";
+  if (/\bcurrent\b/.test(q5)) return "current";
+  if (/\bsavings?\b|\bsaving account\b|\bsalary\b/.test(q5)) return "savings";
   return "";
 }
 function rowAccountKind(row) {
@@ -42803,10 +43096,10 @@ function rowAccountKind(row) {
     ...Array.isArray(row?.features) ? row.features : [],
     ...Object.values(row?.specs || {})
   ];
-  const text = bags.filter(Boolean).join(" ").toLowerCase();
-  if (/\bdemat\b|d\.?mat\b|\btrading account\b|\bbroking account\b/.test(text)) return "demat";
-  if (/\bcurrent account\b/.test(text)) return "current";
-  if (/\bsavings? account\b|\bsavings?\b|\bsalary account\b/.test(text)) return "savings";
+  const text2 = bags.filter(Boolean).join(" ").toLowerCase();
+  if (/\bdemat\b|d\.?mat\b|\btrading account\b|\bbroking account\b/.test(text2)) return "demat";
+  if (/\bcurrent account\b/.test(text2)) return "current";
+  if (/\bsavings? account\b|\bsavings?\b|\bsalary account\b/.test(text2)) return "savings";
   return "";
 }
 function enforceAccountKind(rows, kind) {
@@ -43115,7 +43408,7 @@ var init_travelDateGate = __esm({
       ["varanasi", "banaras"],
       ["ahmedabad", "amdavad"]
     ];
-    NO_PRICE_VERTICALS = ["loans", "insurance", "creditcards", "account", "banking"];
+    NO_PRICE_VERTICALS = ["loans", "insurance", "creditcards", "account", "banking", "coupons"];
     MOVIE_VERTICALS = ["movies", "movie"];
     SOURCE_ALIASES = {
       emt: "easemytrip",
@@ -44425,8 +44718,8 @@ async function stillAcquiringResponse(parsed, start) {
   };
 }
 function routeFloorMatches(rawQuery, offer) {
-  const q3 = String(rawQuery || "").toLowerCase();
-  const sides = q3.split(/\s+to\s+/);
+  const q5 = String(rawQuery || "").toLowerCase();
+  const sides = q5.split(/\s+to\s+/);
   if (sides.length < 2) return true;
   const parens = /\([^)]*\)/g;
   const tokens3 = (side) => side.replace(parens, " ").replace(/[^a-z\s]/g, " ").split(/\s+/).filter((t) => t.length >= 3 && !["the", "and"].includes(t));
@@ -44449,22 +44742,22 @@ function routeFloorMatches(rawQuery, offer) {
   if (!declared) return false;
   return matches(declared);
 }
-function declaredRouteSides(text) {
+function declaredRouteSides(text2) {
   const re = /(?:\u2192|->|\s+to\s+)/gi;
   const seps = [];
   let m;
-  while ((m = re.exec(text)) !== null) {
+  while ((m = re.exec(text2)) !== null) {
     seps.push({ idx: m.index, len: m[0].length });
     if (seps.length > 8) break;
   }
   if (seps.length === 0) return null;
   const first = seps[0];
   const last = seps[seps.length - 1];
-  return { originSide: text.slice(0, first.idx), destSide: text.slice(last.idx + last.len) };
+  return { originSide: text2.slice(0, first.idx), destSide: text2.slice(last.idx + last.len) };
 }
-function namesOtherCity(text, city) {
+function namesOtherCity(text2, city) {
   if (!city) return false;
-  const hay = String(text || "").toLowerCase();
+  const hay = String(text2 || "").toLowerCase();
   const want = String(city || "").toLowerCase().trim();
   if (!hay || !want) return false;
   if (hay.includes(want)) return false;
@@ -46129,8 +46422,8 @@ var init_liveSearchGate = __esm({
 });
 
 // server/search/moviesPriceFill.ts
-function moneyFrom(text) {
-  const m = String(text || "").match(/(?:₹|rs\.?|inr)\s*([0-9][0-9,]{1,7})/i) || String(text || "").match(/\b([0-9]{3,6})\b/);
+function moneyFrom(text2) {
+  const m = String(text2 || "").match(/(?:₹|rs\.?|inr)\s*([0-9][0-9,]{1,7})/i) || String(text2 || "").match(/\b([0-9]{3,6})\b/);
   if (!m) return 0;
   const n = Number(m[1].replace(/,/g, ""));
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -46221,10 +46514,10 @@ var init_readPathCache = __esm({
 function fallbackFor(m, vertical, ctx) {
   const path22 = m.path?.[vertical] ?? "";
   if (m.domain === "booking.com" && vertical === "hotels") {
-    const q3 = new URLSearchParams({ ss: ctx.city || "India", selected_currency: "INR", lang: "en-gb" });
-    if (ctx.depart) q3.set("checkin", ctx.depart);
-    if (ctx.returnDate) q3.set("checkout", ctx.returnDate);
-    return `https://www.booking.com/searchresults.html?${q3.toString()}`;
+    const q5 = new URLSearchParams({ ss: ctx.city || "India", selected_currency: "INR", lang: "en-gb" });
+    if (ctx.depart) q5.set("checkin", ctx.depart);
+    if (ctx.returnDate) q5.set("checkout", ctx.returnDate);
+    return `https://www.booking.com/searchresults.html?${q5.toString()}`;
   }
   if (m.domain === "agoda.com") return `https://www.agoda.com/search?q=${encodeURIComponent(ctx.city || "India")}`;
   const base = `https://www.${m.domain}/${path22}`;
@@ -46723,15 +47016,15 @@ var init_liveSeatSession = __esm({
 });
 
 // server/alexa/handler.ts
-function ssmlEscape(text) {
-  return String(text == null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+function ssmlEscape(text2) {
+  return String(text2 == null ? "" : text2).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
-function speak(text, opts = {}) {
+function speak(text2, opts = {}) {
   return {
     version: "1.0",
     ...opts.attributes ? { sessionAttributes: opts.attributes } : {},
     response: {
-      outputSpeech: { type: "SSML", ssml: `<speak>${ssmlEscape(text)}</speak>` },
+      outputSpeech: { type: "SSML", ssml: `<speak>${ssmlEscape(text2)}</speak>` },
       ...opts.card ? { card: { type: "Simple", title: opts.card.title, content: opts.card.content } } : {},
       ...opts.reprompt ? { reprompt: { outputSpeech: { type: "SSML", ssml: `<speak>${ssmlEscape(opts.reprompt)}</speak>` } } } : {},
       shouldEndSession: !opts.reprompt
@@ -46753,8 +47046,8 @@ function isOurSkill(envelope, expectedSkillId) {
 function inferVertical(query, slotVertical) {
   const explicit = String(slotVertical || "").trim().toLowerCase();
   if (explicit) return VERTICAL_FROM_SLOT[explicit] || explicit;
-  const q3 = String(query || "");
-  for (const h of VERTICAL_HINTS) if (h.re.test(q3)) return h.vertical;
+  const q5 = String(query || "");
+  for (const h of VERTICAL_HINTS) if (h.re.test(q5)) return h.vertical;
   return "ecommerce";
 }
 function speakPrice(amount) {
@@ -46785,13 +47078,13 @@ function pickVoiceHits(response, limit = 3) {
   return unique.slice(0, Math.max(1, limit));
 }
 function buildSpokenAnswer(query, hits, totalSellers) {
-  const q3 = String(query || "").trim();
+  const q5 = String(query || "").trim();
   if (!hits.length) {
-    return `I could not verify a live price for ${q3} just now. Prices change fast, so open Try1Second dot com to see the comparison, or ask me again in a moment.`;
+    return `I could not verify a live price for ${q5} just now. Prices change fast, so open Try1Second dot com to see the comparison, or ask me again in a moment.`;
   }
   const first = hits[0];
   const ate = (s) => s ? ` at ${s}` : "";
-  const pricePart = `the lowest verified price for ${q3} is ${speakPrice(first.price)}${ate(first.seller)}`;
+  const pricePart = `the lowest verified price for ${q5} is ${speakPrice(first.price)}${ate(first.seller)}`;
   const rest = hits.slice(1);
   const others = rest.length ? ` I also found ${rest.map((h) => h.seller ? `${h.seller} at ${speakPrice(h.price)}` : `${speakPrice(h.price)} elsewhere`).join(", and ")}.` : "";
   const sellers = totalSellers > 1 ? `${totalSellers} sellers compared.` : "";
@@ -46805,9 +47098,9 @@ function slot(envelope, ...names) {
   }
   return "";
 }
-function clip2(text, max = 480) {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
+function clip2(text2, max = 480) {
+  if (text2.length <= max) return text2;
+  const cut = text2.slice(0, max);
   const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(", "));
   return (stop > 120 ? cut.slice(0, stop + 1) : cut).trim();
 }
@@ -47097,12 +47390,12 @@ function computeStoreTotals(items) {
     const missing2 = [];
     const itemized = [];
     for (const it of items) {
-      const q3 = it.qty > 0 ? it.qty : 1;
+      const q5 = it.qty > 0 ? it.qty : 1;
       const match = it.unitPrices.find((u) => u.seller === seller);
       if (match) {
-        total += match.price * q3;
+        total += match.price * q5;
         itemsCovered += 1;
-        itemized.push({ name: it.name, qty: q3, price: match.price * q3, unitPrice: match.price, url: match.url });
+        itemized.push({ name: it.name, qty: q5, price: match.price * q5, unitPrice: match.price, url: match.url });
       } else {
         missing2.push(it.name);
       }
@@ -47116,13 +47409,13 @@ function computeStoreTotals(items) {
   const lines = [];
   const missing = [];
   for (const it of items) {
-    const q3 = it.qty > 0 ? it.qty : 1;
+    const q5 = it.qty > 0 ? it.qty : 1;
     const cheapest3 = it.unitPrices[0];
     if (!cheapest3) {
       missing.push(it.name);
       continue;
     }
-    lines.push({ name: it.name, qty: q3, seller: cheapest3.seller, unitPrice: cheapest3.price, price: cheapest3.price * q3, url: cheapest3.url });
+    lines.push({ name: it.name, qty: q5, seller: cheapest3.seller, unitPrice: cheapest3.price, price: cheapest3.price * q5, url: cheapest3.url });
   }
   const spend = /* @__PURE__ */ new Map();
   for (const l of lines) spend.set(l.seller, (spend.get(l.seller) || 0) + l.price);
@@ -47374,9 +47667,9 @@ var init_routeGate = __esm({
 });
 
 // server/pipeline/productGrouping.ts
-function sizeTokens(text) {
+function sizeTokens(text2) {
   const out = [];
-  const t = text.toLowerCase().replace(/(\d),(\d)/g, "$1$2");
+  const t = text2.toLowerCase().replace(/(\d),(\d)/g, "$1$2");
   for (const m of t.matchAll(UNIT_RE)) {
     let n = parseFloat(m[1]);
     let u = UNIT_CANON[m[2]] || m[2];
@@ -47501,15 +47794,15 @@ function groupSameProduct(items, extra = () => ({})) {
     }
     const bySeller = /* @__PURE__ */ new Map();
     for (const m of members) {
-      for (const q3 of m.sellerQuotes) {
-        const key = String(q3.sellerName || "").toLowerCase();
+      for (const q5 of m.sellerQuotes) {
+        const key = String(q5.sellerName || "").toLowerCase();
         const cur = bySeller.get(key);
-        if (!cur || q3.price > 0 && (cur.price <= 0 || q3.price < cur.price)) bySeller.set(key, { ...q3 });
+        if (!cur || q5.price > 0 && (cur.price <= 0 || q5.price < cur.price)) bySeller.set(key, { ...q5 });
       }
     }
     const quotes = Array.from(bySeller.values()).sort((a, b) => (a.price > 0 ? a.price : Infinity) - (b.price > 0 ? b.price : Infinity));
-    quotes.forEach((q3, i) => {
-      q3.isLowest = i === 0 && q3.price > 0;
+    quotes.forEach((q5, i) => {
+      q5.isLowest = i === 0 && q5.price > 0;
     });
     const priced = members.filter((m) => m.primaryPrice > 0).sort((a, b) => a.primaryPrice - b.primaryPrice);
     const head3 = members[0].vertical === "creditcards" ? [...members].sort((a, b) => Object.keys(a.specs || {}).length - Object.keys(b.specs || {}).length).pop() : priced[0] || members[0];
@@ -48022,7 +48315,7 @@ var init_relatedRowImages = __esm({
 });
 
 // server/auth/mailer.ts
-async function post(from, to, subject, html2, text) {
+async function post(from, to, subject, html2, text2) {
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -48030,7 +48323,7 @@ async function post(from, to, subject, html2, text) {
         Authorization: `Bearer ${settings.resendApiKey}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ from, to: [to], subject, html: html2, text: text || html2.replace(/<[^>]+>/g, " ") })
+      body: JSON.stringify({ from, to: [to], subject, html: html2, text: text2 || html2.replace(/<[^>]+>/g, " ") })
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -48045,15 +48338,15 @@ async function post(from, to, subject, html2, text) {
     return { ok: false, error: e2?.message || "network failure" };
   }
 }
-async function sendEmail(to, subject, html2, text) {
+async function sendEmail(to, subject, html2, text2) {
   if (!settings.resendApiKey) return { ok: false, error: "Email delivery is not configured (RESEND_API_KEY missing)" };
   const from = settings.mailFrom || TEST_SENDER;
-  const first = await post(from, to, subject, html2, text);
+  const first = await post(from, to, subject, html2, text2);
   if (first.ok) return { ok: true, id: first.id };
   const domainProblem = /not verified|domain|not allowed|testing emails/i.test(String(first.error || ""));
   if (domainProblem && from !== TEST_SENDER) {
     log.warn("Mailer", `Retrying ${to} from the Resend test sender after: ${first.error}`);
-    const second = await post(TEST_SENDER, to, subject, html2, text);
+    const second = await post(TEST_SENDER, to, subject, html2, text2);
     if (second.ok) return { ok: true, id: second.id };
     return { ok: false, error: second.error || first.error };
   }
@@ -49378,13 +49671,13 @@ function sanitizeParams(raw) {
 }
 function buildUberBookUrl(opts) {
   if (!opts.cfg.uberEnabled) return null;
-  const q3 = [];
-  if (opts.cfg.uberClientId) q3.push(`client_id=${encodeURIComponent(opts.cfg.uberClientId)}`);
-  q3.push(`pickup=${opts.pickup ? encJson({ latitude: opts.pickup.lat, longitude: opts.pickup.lng, addressLine1: opts.pickup.name.slice(0, 120) }) : "my_location"}`);
-  q3.push(`drop[0]=${encJson({ latitude: opts.drop.lat, longitude: opts.drop.lng, addressLine1: opts.drop.name.slice(0, 120) })}`);
+  const q5 = [];
+  if (opts.cfg.uberClientId) q5.push(`client_id=${encodeURIComponent(opts.cfg.uberClientId)}`);
+  q5.push(`pickup=${opts.pickup ? encJson({ latitude: opts.pickup.lat, longitude: opts.pickup.lng, addressLine1: opts.pickup.name.slice(0, 120) }) : "my_location"}`);
+  q5.push(`drop[0]=${encJson({ latitude: opts.drop.lat, longitude: opts.drop.lng, addressLine1: opts.drop.name.slice(0, 120) })}`);
   const extra = sanitizeParams(opts.cfg.uberExtraParams);
-  if (extra) q3.push(extra);
-  return `https://m.uber.com/looking/?${q3.join("&")}`;
+  if (extra) q5.push(extra);
+  return `https://m.uber.com/looking/?${q5.join("&")}`;
 }
 function buildOlaBookUrl(opts) {
   if (!opts.cfg.olaEnabled) return null;
@@ -49401,11 +49694,11 @@ function buildOlaBookUrl(opts) {
 }
 function buildUberAppSchemeUrl(opts) {
   if (!opts.cfg.uberEnabled) return null;
-  const q3 = ["action=setPickup"];
-  if (opts.cfg.uberClientId) q3.push(`client_id=${encodeURIComponent(opts.cfg.uberClientId)}`);
-  q3.push(opts.pickup ? `pickup[latitude]=${opts.pickup.lat}&pickup[longitude]=${opts.pickup.lng}&pickup[nickname]=${encodeURIComponent(opts.pickup.name.slice(0, 120))}` : "pickup=my_location");
-  q3.push(`dropoff[latitude]=${opts.drop.lat}&dropoff[longitude]=${opts.drop.lng}&dropoff[nickname]=${encodeURIComponent(opts.drop.name.slice(0, 120))}`);
-  return `uber://?${q3.join("&")}`;
+  const q5 = ["action=setPickup"];
+  if (opts.cfg.uberClientId) q5.push(`client_id=${encodeURIComponent(opts.cfg.uberClientId)}`);
+  q5.push(opts.pickup ? `pickup[latitude]=${opts.pickup.lat}&pickup[longitude]=${opts.pickup.lng}&pickup[nickname]=${encodeURIComponent(opts.pickup.name.slice(0, 120))}` : "pickup=my_location");
+  q5.push(`dropoff[latitude]=${opts.drop.lat}&dropoff[longitude]=${opts.drop.lng}&dropoff[nickname]=${encodeURIComponent(opts.drop.name.slice(0, 120))}`);
+  return `uber://?${q5.join("&")}`;
 }
 function buildOlaAppSchemeUrl(opts) {
   if (!opts.cfg.olaEnabled) return null;
@@ -50469,7 +50762,7 @@ function memoComparisonItem(offer, travelSig, compute) {
 }
 function cloneItem(item) {
   const copy = { ...item };
-  if (Array.isArray(item.sellerQuotes)) copy.sellerQuotes = item.sellerQuotes.map((q3) => ({ ...q3 }));
+  if (Array.isArray(item.sellerQuotes)) copy.sellerQuotes = item.sellerQuotes.map((q5) => ({ ...q5 }));
   if (Array.isArray(item.priceHistory)) copy.priceHistory = item.priceHistory.slice();
   if (item.specs && typeof item.specs === "object") copy.specs = { ...item.specs };
   return copy;
@@ -50562,8 +50855,8 @@ function isSafePublicUrl(raw) {
   if (u.href.length > 2e3) return { ok: false, reason: "Link is too long" };
   return { ok: true, url: u };
 }
-function extractUrl(text) {
-  const m = String(text || "").match(/https?:\/\/[^\s<>"']+/i);
+function extractUrl(text2) {
+  const m = String(text2 || "").match(/https?:\/\/[^\s<>"']+/i);
   return m ? m[0].replace(/[),.;]+$/, "") : null;
 }
 function merchantFor(host) {
@@ -50891,25 +51184,25 @@ function cleanAssistantQuery(raw) {
   return String(raw || "").replace(NOISE3, " ").replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
 }
 function altShelfQuery(query, from, to) {
-  const q3 = String(query || "").trim();
-  if (!q3) return q3;
+  const q5 = String(query || "").trim();
+  if (!q5) return q5;
   if (to === "grocery" && from === "food") {
-    if (/\b(batter|mix|frozen|packet)\b/i.test(q3)) return q3;
-    return `${q3} batter`;
+    if (/\b(batter|mix|frozen|packet)\b/i.test(q5)) return q5;
+    return `${q5} batter`;
   }
   if (to === "food" && from === "grocery") {
-    if (/\b(dish|dishes|curry|plate|bowl|fried|masala)\b/i.test(q3)) return q3;
-    return `${q3} dishes`;
+    if (/\b(dish|dishes|curry|plate|bowl|fried|masala)\b/i.test(q5)) return q5;
+    return `${q5} dishes`;
   }
-  return q3;
+  return q5;
 }
-function searchable(text) {
-  const t = cleanAssistantQuery(text);
+function searchable(text2) {
+  const t = cleanAssistantQuery(text2);
   if (t.length < 3 || !/[a-z0-9]/i.test(t)) return false;
   return !/^(ok|okay|kk|haan|han|yes|yeah|no|nahi|hi|hello|hey|thanks|thank you|thx|bye|good|nice|test)\b/i.test(t);
 }
-function nearbyIntentFrom(text) {
-  const t = String(text || "").toLowerCase();
+function nearbyIntentFrom(text2) {
+  const t = String(text2 || "").toLowerCase();
   const nearbyWord = /(near me|nearby|near my|aas ?paas|aas-paas|paas me|paas mein|around me|around here|mere paas|मेरे पास|पास में|आसपास|ಆಸುಪಡಿ|அருகில்)/.test(t);
   const catMap = [
     [/cinema|movie theat|theatre|theater|multiplex|pvr|inox|मल्टीप्लेक्स|सिनेमा/, "movies"],
@@ -50935,8 +51228,8 @@ function nearbyIntentFrom(text) {
 }
 function buildAssistantSearch(raw, ctx = {}) {
   const normalized = normalizeAssistantQuestion(raw);
-  const text = normalized.text;
-  const intent = interpretAssistantQuestion(text);
+  const text2 = normalized.text;
+  const intent = interpretAssistantQuestion(text2);
   const withContext = (input) => ({
     ...input,
     ...ctx.city ? { city: ctx.city } : {},
@@ -50946,7 +51239,7 @@ function buildAssistantSearch(raw, ctx = {}) {
     ...Number.isFinite(ctx.lng) ? { lng: ctx.lng } : {},
     ...ctx.travelDates?.depart || intent.date ? { travelDates: { depart: intent.date || ctx.travelDates?.depart, return: ctx.travelDates?.return } } : {}
   });
-  const nearby = nearbyIntentFrom(text);
+  const nearby = nearbyIntentFrom(text2);
   if (nearby) {
     const place = nearby.place || ctx.city || ctx.locality || "";
     return {
@@ -50960,7 +51253,7 @@ function buildAssistantSearch(raw, ctx = {}) {
       input: withContext({ query: place || "near me", vertical: "nearby" })
     };
   }
-  const dual = dualCategoryFor(text);
+  const dual = dualCategoryFor(text2);
   if (intent.understood && intent.vertical) {
     const alt2 = dual && dual.primary === intent.vertical ? dual.secondary : null;
     return {
@@ -50968,21 +51261,21 @@ function buildAssistantSearch(raw, ctx = {}) {
       input: withContext({ query: intent.query, vertical: intent.vertical })
     };
   }
-  if (!searchable(text)) {
+  if (!searchable(text2)) {
     return {
       meta: {
         understood: false,
         assumedVertical: false,
         vertical: null,
-        query: cleanAssistantQuery(text) || text,
+        query: cleanAssistantQuery(text2) || text2,
         reply: 'What should I compare? Say a product ("iphone 15"), a route ("Delhi to Mumbai") or a place ("hotels in Goa") and I will price it across every site.'
       },
       input: null
     };
   }
-  const category = detectCategoryVertical(text);
-  const vertical = ACCOUNT_HINT.test(text) ? "account" : category || "ecommerce";
-  const query = (category ? cleanCategoryQuery(text) : cleanAssistantQuery(text)) || text;
+  const category = detectCategoryVertical(text2);
+  const vertical = ACCOUNT_HINT.test(text2) ? "account" : category || "ecommerce";
+  const query = (category ? cleanCategoryQuery(text2) : cleanAssistantQuery(text2)) || text2;
   const alt = dual && dual.primary === vertical ? dual.secondary : null;
   const where = vertical === "grocery" ? "the 10-minute grocery apps (Blinkit, Zepto, Instamart, BigBasket)" : vertical === "food" ? "the restaurant delivery apps (Zomato, Swiggy, EatSure, Domino's)" : vertical === "account" ? "every bank and comparison site" : "every shopping site";
   return {
@@ -51014,9 +51307,9 @@ function diversifyByProvider(rows, limit) {
   const queues = /* @__PURE__ */ new Map();
   for (const r of [...rows].sort((a, b) => priced(a) - priced(b))) {
     const key = String(r.provider || "").trim().toLowerCase() || "unknown";
-    const q3 = queues.get(key) || [];
-    q3.push(r);
-    queues.set(key, q3);
+    const q5 = queues.get(key) || [];
+    q5.push(r);
+    queues.set(key, q5);
   }
   const order = [...queues.keys()].sort((a, b) => priced(queues.get(a)[0]) - priced(queues.get(b)[0]));
   const out = [];
@@ -51024,9 +51317,9 @@ function diversifyByProvider(rows, limit) {
   while (out.length < limit) {
     let added = false;
     for (const key of order) {
-      const q3 = queues.get(key);
-      if (q3[round]) {
-        out.push(q3[round]);
+      const q5 = queues.get(key);
+      if (q5[round]) {
+        out.push(q5[round]);
         added = true;
         if (out.length >= limit) break;
       }
@@ -51345,8 +51638,8 @@ function readShareToken(token) {
     return null;
   }
 }
-function esc3(text) {
-  return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+function esc3(text2) {
+  return String(text2 ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function seenLabel(ts) {
   const d = new Date(Number(ts) || Date.now());
@@ -51521,8 +51814,8 @@ var init_shareLinks = __esm({
 });
 
 // server/lens/assistantAi.ts
-async function aiRouteQuestion(text) {
-  const question = String(text || "").trim().slice(0, 300);
+async function aiRouteQuestion(text2) {
+  const question = String(text2 || "").trim().slice(0, 300);
   if (!question) return null;
   const brain = readQuestion(question);
   if (!brain.vertical) return null;
@@ -51567,13 +51860,13 @@ __export(funnel_exports, {
   withinBudget: () => withinBudget2
 });
 function sessionToken(raw) {
-  const text = String(raw ?? "").trim();
-  if (/^[A-Za-z0-9_-]{6,64}$/.test(text)) return text;
-  if (!text) return "";
-  return "h_" + (0, import_node_crypto8.createHash)("sha256").update(`t1s-funnel|${text}`).digest("hex").slice(0, 24);
+  const text2 = String(raw ?? "").trim();
+  if (/^[A-Za-z0-9_-]{6,64}$/.test(text2)) return text2;
+  if (!text2) return "";
+  return "h_" + (0, import_node_crypto8.createHash)("sha256").update(`t1s-funnel|${text2}`).digest("hex").slice(0, 24);
 }
-function scrub(text, max = 200) {
-  return String(text ?? "").replace(EMAIL_RE, "[email]").replace(LONG_DIGITS_RE, "[number]").replace(/\s+/g, " ").trim().slice(0, max);
+function scrub(text2, max = 200) {
+  return String(text2 ?? "").replace(EMAIL_RE, "[email]").replace(LONG_DIGITS_RE, "[number]").replace(/\s+/g, " ").trim().slice(0, max);
 }
 function str2(v, max) {
   return scrub(v, max);
@@ -51806,20 +52099,20 @@ function writeSubject(sessionId, subject) {
   const oldest = [...store6.entries()].sort((a, b) => a[1].touchedAt - b[1].touchedAt).slice(0, store6.size - MAX_SESSIONS);
   for (const [key] of oldest) store6.delete(key);
 }
-function tokens2(text) {
-  return String(text || "").toLowerCase().replace(SITE_NAMES, " ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+function tokens2(text2) {
+  return String(text2 || "").toLowerCase().replace(SITE_NAMES, " ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
 }
-function followUpResidue(text) {
-  return tokens2(text).filter((t) => t.length >= 2 && !FOLLOW_VOCAB.has(t));
+function followUpResidue(text2) {
+  return tokens2(text2).filter((t) => t.length >= 2 && !FOLLOW_VOCAB.has(t));
 }
 function isConstraintToken(token) {
   if (/^\d+([.,]\d+)?$/.test(token)) return true;
   return UNITS.has(token);
 }
-function refineSubjectQuery(text, subject, knownPlace) {
+function refineSubjectQuery(text2, subject, knownPlace) {
   const no = { refine: false, query: "", vertical: "" };
   if (!subject || !subject.query) return no;
-  const raw = String(text || "").trim();
+  const raw = String(text2 || "").trim();
   if (!raw) return no;
   const residue = tokens2(raw).filter((x) => !FOLLOW_VOCAB.has(x));
   if (!residue.length) return no;
@@ -51846,10 +52139,10 @@ function refineSubjectQuery(text, subject, knownPlace) {
   }
   return { refine: true, query, vertical: subject.vertical, ...city ? { city } : {} };
 }
-function classifyFollowUp(text, subject) {
+function classifyFollowUp(text2, subject) {
   const none = { follow: false, kind: "repeat", query: "", vertical: "", reason: "new-question" };
   if (!subject || !subject.query) return none;
-  const raw = String(text || "").trim();
+  const raw = String(text2 || "").trim();
   if (!raw) return none;
   const residue = followUpResidue(raw);
   const looksLikeFollowUp = ASK_MORE.test(raw) || ASK_WHY_ONLY.test(raw) || ASK_CHEAPER.test(raw) || ASK_DETAIL.test(raw) || ASK_REPEAT.test(raw);
@@ -52212,8 +52505,8 @@ var init_assistantThread = __esm({
 });
 
 // server/lens/conversationBrain.ts
-function readMath(text) {
-  const t = norm9(text);
+function readMath(text2) {
+  const t = norm9(text2);
   const pctOf2 = t.match(/^(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)\s*(?:of|ka)\s*(\d+(?:\.\d+)?)$/) || t.match(/^(\d+(?:\.\d+)?)\s*(?:ka|of)\s*(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)$/);
   if (pctOf2) {
     const p = Number(pctOf2[1]);
@@ -52254,26 +52547,26 @@ function readMath(text) {
 function money3(n) {
   return `\u20B9${n.toLocaleString("en-IN")}`;
 }
-function looksLikeSearch(text, brain = readQuestion(text)) {
+function looksLikeSearch(text2, brain = readQuestion(text2)) {
   if (brain.vertical) return true;
   if (brain.route || brain.budget || brain.quantity || brain.pincode || brain.passengers) return true;
-  return /\b(?:price|rate|fare|ticket|deal|offer|coupon|discount|sasta|sasti|sabse|cheap|buy|kharid|order|book|booking|hotel|flight|bus|train|movie|show|grocery|atta|rice|chawal|loan|insurance|credit card|near me|ke paas)\b/.test(norm9(text));
+  return /\b(?:price|rate|fare|ticket|deal|offer|coupon|discount|sasta|sasti|sabse|cheap|buy|kharid|order|book|booking|hotel|flight|bus|train|movie|show|grocery|atta|rice|chawal|loan|insurance|credit card|near me|ke paas)\b/.test(norm9(text2));
 }
 function readConversation(raw, opts = {}) {
-  const text = String(raw || "").slice(0, 400);
-  const t = norm9(text);
-  const n = words2(text).length;
+  const text2 = String(raw || "").slice(0, 400);
+  const t = norm9(text2);
+  const n = words2(text2).length;
   if (!t) return { kind: "unknown", unknown: true };
   const now2 = opts.now || /* @__PURE__ */ new Date();
-  const brain = readQuestion(text);
+  const brain = readQuestion(text2);
   const asksForFacts = !brain.vertical && !brain.route && !brain.quantity && !brain.budget;
   if (asksForFacts) {
     for (const d of DOMAIN) {
       if (d.re.test(t)) return { kind: "domain", reply: d.reply };
     }
   }
-  if (looksLikeSearch(text, brain)) return { kind: "search" };
-  const math = readMath(text);
+  if (looksLikeSearch(text2, brain)) return { kind: "search" };
+  const math = readMath(text2);
   if (math !== null) {
     const hasPct = /%|percent|pratishat/.test(t);
     return {
@@ -52329,8 +52622,8 @@ function readConversation(raw, opts = {}) {
   return { kind: "unknown", unknown: true };
 }
 function unknownReply(raw) {
-  const q3 = String(raw || "").trim().slice(0, 80);
-  return `Ye sawaal mere paas verify karke rakhne ke liye nahi hai, is liye main andaaza nahi lagaunga${q3 ? ` ("${q3}")` : ""}. Jo main pakka kar sakta hoon: kisi product ka sabse sasta live price, flight/bus/hotel ka fare, grocery aur food comparison, movie shows, nearby places, loan/insurance/credit card options. Wahi poochho, ya Try1Second ke baare me kuch bhi poochho (free hai ya nahi, kaunse sites se compare karta hai, price kaise verify hota hai).`;
+  const q5 = String(raw || "").trim().slice(0, 80);
+  return `Ye sawaal mere paas verify karke rakhne ke liye nahi hai, is liye main andaaza nahi lagaunga${q5 ? ` ("${q5}")` : ""}. Jo main pakka kar sakta hoon: kisi product ka sabse sasta live price, flight/bus/hotel ka fare, grocery aur food comparison, movie shows, nearby places, loan/insurance/credit card options. Wahi poochho, ya Try1Second ke baare me kuch bhi poochho (free hai ya nahi, kaunse sites se compare karta hai, price kaise verify hota hai).`;
 }
 var norm9, words2, DOMAIN, GREETING, HOW_ARE_YOU, THANKS, BYE, IDENTITY, CAPABILITY, LANGUAGE, TIME_Q;
 var init_conversationBrain = __esm({
@@ -52659,8 +52952,8 @@ function ensureQuestionRouteTable() {
   }
   return routeTableReady;
 }
-function questionSignature(text) {
-  return String(text || "").toLowerCase().replace(/[^\p{L}\p{N}+ ]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 190);
+function questionSignature(text2) {
+  return String(text2 || "").toLowerCase().replace(/[^\p{L}\p{N}+ ]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 190);
 }
 async function recallQuestionRoute(sig) {
   if (!sig) return null;
@@ -53118,18 +53411,18 @@ function fcmCacheKey(sa) {
 function fcmServiceAccount() {
   const raw = (process.env.FCM_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_SERVICE_ACCOUNT_JSON || "").trim();
   const file = (process.env.FCM_SERVICE_ACCOUNT_FILE || "").trim();
-  let text = raw;
-  if (!text && file) {
+  let text2 = raw;
+  if (!text2 && file) {
     try {
-      text = import_node_fs10.default.readFileSync(file, "utf8");
+      text2 = import_node_fs10.default.readFileSync(file, "utf8");
     } catch (e2) {
       log.warn("Push", `FCM service account file unreadable: ${clip3(e2?.message || e2, 80)}`);
       return null;
     }
   }
-  if (!text) return null;
+  if (!text2) return null;
   try {
-    const j = JSON.parse(text);
+    const j = JSON.parse(text2);
     if (!j?.client_email || !j?.private_key || !j?.project_id) return null;
     return { client_email: String(j.client_email), private_key: String(j.private_key), project_id: String(j.project_id) };
   } catch {
@@ -54746,10 +55039,10 @@ async function catalogueCities(max = 10) {
 async function hourlyCatalogueSeeds(perCycle = 18) {
   const cities = await catalogueCities();
   const pairs = [];
-  for (const q3 of CATALOGUE_QUERIES) {
+  for (const q5 of CATALOGUE_QUERIES) {
     for (const c of cities) {
-      const query = q3.query.endsWith(" in") || q3.query.endsWith("tickets") ? `${q3.query} ${c.city}`.replace(/\s+/g, " ") : q3.query;
-      pairs.push({ query, vertical: q3.vertical, city: c.city, pincode: c.pincode });
+      const query = q5.query.endsWith(" in") || q5.query.endsWith("tickets") ? `${q5.query} ${c.city}`.replace(/\s+/g, " ") : q5.query;
+      pairs.push({ query, vertical: q5.vertical, city: c.city, pincode: c.pincode });
     }
   }
   if (!pairs.length) return [];
@@ -55028,7 +55321,7 @@ var init_warm = __esm({
       // tab must open on warm rows like the defaults do - not on a cold, empty page that only
       // fills after the first live scan. Warmed from the department table so the list can
       // never drift from the tabs again.
-      ...departmentSeedQueries().map((q3) => ({ query: q3, vertical: "ecommerce", city: "Indore", pincode: "452001" })),
+      ...departmentSeedQueries().map((q5) => ({ query: q5, vertical: "ecommerce", city: "Indore", pincode: "452001" })),
       // Owner 27 Oct ("result fast aane hi chaiye"): the product page compares retail AND
       // 10-minute grocery, so the everyday grocery basket is warmed too — these are the
       // queries that were landing cold and taking the full deadline.
@@ -55170,8 +55463,8 @@ var init_warm = __esm({
 });
 
 // server/nearby/enrich.ts
-function parseCount(text) {
-  const s = String(text || "").replace(/[^0-9.kK]/g, "");
+function parseCount(text2) {
+  const s = String(text2 || "").replace(/[^0-9.kK]/g, "");
   if (!s) return null;
   if (/k$/i.test(s)) {
     const n2 = Number(s.replace(/k$/i, ""));
@@ -56087,8 +56380,8 @@ async function googleNearby(lat, lng, category) {
       body: JSON.stringify({ includedTypes, maxResultCount: 20, locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: RADIUS_M } } })
     }).finally(() => clearTimeout(timer));
     if (!res.ok) {
-      const text = (await res.text()).slice(0, 160);
-      return { rows: [], note: `Google Places answered ${res.status}: ${text}` };
+      const text2 = (await res.text()).slice(0, 160);
+      return { rows: [], note: `Google Places answered ${res.status}: ${text2}` };
     }
     const data = await res.json();
     const places2 = Array.isArray(data.places) ? data.places : [];
@@ -57480,10 +57773,10 @@ var tilePng_exports = {};
 __export(tilePng_exports, {
   placeTile: () => placeTile
 });
-function hash(text) {
+function hash(text2) {
   let h = 2166136261;
-  for (let i = 0; i < text.length; i += 1) {
-    h ^= text.charCodeAt(i);
+  for (let i = 0; i < text2.length; i += 1) {
+    h ^= text2.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
@@ -57711,8 +58004,8 @@ async function fetchLiveQuotes(city, startDate, originCity) {
     }
   };
 }
-function cheapest2(q3) {
-  return q3.length ? q3[0].price : 0;
+function cheapest2(q5) {
+  return q5.length ? q5[0].price : 0;
 }
 var MAX_PER_KIND, PER_SEARCH_MS, FLIGHT_SEARCH_MS, TOTAL_BUDGET_MS, budgetDeadline, money4;
 var init_tripQuotes = __esm({
@@ -61425,12 +61718,12 @@ function renderTripPdf(plan, photos = []) {
       }
       doc.y = (col === 0 ? y : y + imgH + 52) + 4;
     }
-    const q3 = plan.quotes;
-    if (q3) {
+    const q5 = plan.quotes;
+    if (q5) {
       section(300);
       sectionTitle("Live Prices Right Now");
       doc.font("R").fontSize(9.5).fillColor(GREY).text(
-        `Real prices for ${q3.city}, read ${readAtLabel(q3.readAt)} IST from the sellers below. Fares and room rates move through the day, so confirm on the seller's page before you pay.`,
+        `Real prices for ${q5.city}, read ${readAtLabel(q5.readAt)} IST from the sellers below. Fares and room rates move through the day, so confirm on the seller's page before you pay.`,
         M,
         doc.y + 2,
         { width: W2, lineGap: 2 }
@@ -61465,9 +61758,9 @@ function renderTripPdf(plan, photos = []) {
         }
         doc.moveDown(0.5);
       };
-      group("Hotels", q3.hotels, q3.status.hotels, "per night");
-      group(`Flights from ${q3.origin}`, q3.flights, q3.status.flights, "per person");
-      group("Cabs and transfers", q3.cabs, q3.status.cabs, "per trip/day");
+      group("Hotels", q5.hotels, q5.status.hotels, "per night");
+      group(`Flights from ${q5.origin}`, q5.flights, q5.status.flights, "per person");
+      group("Cabs and transfers", q5.cabs, q5.status.cabs, "per trip/day");
       room(60);
       doc.moveDown(0.4);
       doc.font("R").fontSize(9).fillColor(GREY).text(
@@ -61648,7 +61941,7 @@ function photoQueries(line) {
   const parts = stripped.split(/\s+(?:and|&)\s+|,\s*/i).map((p) => p.trim()).filter((p) => p.length >= 4);
   const tail = (stripped.match(/\b(beach|falls|fort|temple|market|lake|palace|museum|church|cliffs?)\s*$/i) || [])[1];
   const withTail = parts.map((p) => tail && !new RegExp(`\\b${tail}\\b`, "i").test(p) ? `${p} ${tail}` : p);
-  return [...new Set([clean5, stripped, ...withTail, ...parts].filter((q3) => q3.length >= 4))].slice(0, 5);
+  return [...new Set([clean5, stripped, ...withTail, ...parts].filter((q5) => q5.length >= 4))].slice(0, 5);
 }
 function photoLabel(line) {
   const cleaned = String(line || "").replace(/\s+\b(day trip|half day|full day|evening|morning|sunset|sunrise|afternoon|night)\b\s*$/i, "").trim();
@@ -62398,8 +62691,8 @@ function discountFrom(title) {
   if (/free\s+(?:ticket|movie)/i.test(title)) return "Free ticket";
   return null;
 }
-function codeFrom(text) {
-  const m = String(text || "").match(/\b(?:code|coupon|promo)[:\s]+([A-Z0-9]{4,16})\b/i);
+function codeFrom(text2) {
+  const m = String(text2 || "").match(/\b(?:code|coupon|promo)[:\s]+([A-Z0-9]{4,16})\b/i);
   if (!m) return null;
   const code = m[1];
   if (/^(HTTP|HTML|JSON|OFFER|OFFERS|BOOK|SHOW|MOVIE|TERMS|INDIA)$/i.test(code)) return null;
@@ -63241,26 +63534,26 @@ async function buildQuickAppsList() {
   try {
     const CURATED_HOME_SIX_IDS = ["qapp-zomato", "qapp-flipkart", "qapp-amazon", "qapp-swiggy", "qapp-bookmyshow", "qapp-myntra"];
     const { INITIAL_QUICK_APP_PARTNERS: INITIAL_QUICK_APP_PARTNERS2 } = await Promise.resolve().then(() => (init_quickAppsData(), quickAppsData_exports));
-    const curatedSix = CURATED_HOME_SIX_IDS.map((id) => INITIAL_QUICK_APP_PARTNERS2.find((q3) => q3.id === id)).filter((q3) => !!q3);
-    const curatedLogos = await Promise.all(curatedSix.map((q3) => resolveMerchantCrispLogo(q3.name).catch(() => null)));
-    const homeSix = curatedSix.map((q3, i) => ({
-      id: q3.id,
-      name: q3.name,
-      iconUrl: curatedLogos[i] || q3.iconUrl,
-      category: q3.category || "Partner",
+    const curatedSix = CURATED_HOME_SIX_IDS.map((id) => INITIAL_QUICK_APP_PARTNERS2.find((q5) => q5.id === id)).filter((q5) => !!q5);
+    const curatedLogos = await Promise.all(curatedSix.map((q5) => resolveMerchantCrispLogo(q5.name).catch(() => null)));
+    const homeSix = curatedSix.map((q5, i) => ({
+      id: q5.id,
+      name: q5.name,
+      iconUrl: curatedLogos[i] || q5.iconUrl,
+      category: q5.category || "Partner",
       type: "CPS",
       deepLink: "",
-      webUrl: q3.webUrl,
-      description: q3.description || `Try1Second partner: live prices from ${q3.name}.`,
+      webUrl: q5.webUrl,
+      description: q5.description || `Try1Second partner: live prices from ${q5.name}.`,
       payoutRate: "Affiliate commission on every tracked sale",
       payoutAmount: 0,
       status: "active",
-      rating: q3.rating || 4.2,
-      downloadsOrUsers: q3.downloadsOrUsers || "",
-      badge: q3.badge || "Partner",
+      rating: q5.rating || 4.2,
+      downloadsOrUsers: q5.downloadsOrUsers || "",
+      badge: q5.badge || "Partner",
       bgColor: "bg-slate-700",
-      createdAt: q3.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
-      goUrl: createMaskingPointer(q3.webUrl, { offerId: q3.id, trusted: true })
+      createdAt: q5.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+      goUrl: createMaskingPointer(q5.webUrl, { offerId: q5.id, trusted: true })
       // curated partner allow-list
     }));
     const curatedDomains = new Set(QUICK_APP_HOME_SIX);
@@ -63304,26 +63597,26 @@ async function buildQuickAppsList() {
         }
       };
     });
-    const curatedRest = INITIAL_QUICK_APP_PARTNERS2.filter((q3) => !CURATED_HOME_SIX_IDS.includes(q3.id));
-    const restLogos = await Promise.all(curatedRest.map((q3) => resolveMerchantCrispLogo(q3.name).catch(() => null)));
-    const curatedExtra = curatedRest.map((q3, i) => ({
-      id: q3.id,
-      name: q3.name,
-      iconUrl: restLogos[i] || q3.iconUrl,
-      category: q3.category || "Partner",
+    const curatedRest = INITIAL_QUICK_APP_PARTNERS2.filter((q5) => !CURATED_HOME_SIX_IDS.includes(q5.id));
+    const restLogos = await Promise.all(curatedRest.map((q5) => resolveMerchantCrispLogo(q5.name).catch(() => null)));
+    const curatedExtra = curatedRest.map((q5, i) => ({
+      id: q5.id,
+      name: q5.name,
+      iconUrl: restLogos[i] || q5.iconUrl,
+      category: q5.category || "Partner",
       type: "CPS",
       deepLink: "",
-      webUrl: q3.webUrl,
-      description: q3.description || `Try1Second partner: live prices from ${q3.name}.`,
+      webUrl: q5.webUrl,
+      description: q5.description || `Try1Second partner: live prices from ${q5.name}.`,
       payoutRate: "Affiliate commission on every tracked sale",
       payoutAmount: 0,
       status: "active",
-      rating: q3.rating || 4.2,
-      downloadsOrUsers: q3.downloadsOrUsers || "",
-      badge: q3.badge || "Partner",
+      rating: q5.rating || 4.2,
+      downloadsOrUsers: q5.downloadsOrUsers || "",
+      badge: q5.badge || "Partner",
       bgColor: "bg-slate-700",
-      createdAt: q3.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
-      goUrl: createMaskingPointer(q3.webUrl, { offerId: q3.id, trusted: true })
+      createdAt: q5.createdAt || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+      goUrl: createMaskingPointer(q5.webUrl, { offerId: q5.id, trusted: true })
       // curated partner allow-list
     }));
     let customApps = [];
@@ -63433,7 +63726,7 @@ async function withPartnerRow(response, vertical) {
 async function ensureMandatedFlightSellers(rows, input) {
   const vertical = String(input?.vertical || rows?.[0]?.vertical || "");
   if (vertical !== "flights") return rows;
-  const has = (name) => (rows || []).some((r) => String(r?.seller || r?.vendor || "").toLowerCase() === name || (r?.sellerQuotes || []).some((q3) => String(q3?.sellerName || "").toLowerCase() === name));
+  const has = (name) => (rows || []).some((r) => String(r?.seller || r?.vendor || "").toLowerCase() === name || (r?.sellerQuotes || []).some((q5) => String(q5?.sellerName || "").toLowerCase() === name));
   if (has("yatra")) return rows;
   try {
     const presence = await buildFlightSellerPresence(
@@ -63864,8 +64157,8 @@ async function nearbyHandler(req, res) {
     res.setHeader("Vary", "User-Agent");
     const withMaps = answer.results.map((r) => {
       if (r.directionsUrl && /^https?:\/\//i.test(String(r.directionsUrl))) return r;
-      const q3 = [r.name, r.address].filter((x) => x && String(x).trim()).join(", ");
-      return { ...r, directionsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q3)}` };
+      const q5 = [r.name, r.address].filter((x) => x && String(x).trim()).join(", ");
+      return { ...r, directionsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q5)}` };
     });
     res.json(isAppApiCall(req) ? { ...answer, results: markAppExits(withMaps) } : { ...answer, results: withMaps });
   } catch (e2) {
@@ -64441,23 +64734,23 @@ var init_routes = __esm({
     });
     hotelLocationCache = /* @__PURE__ */ new Map();
     apiRouter.get("/hotels/locations", async (req, res) => {
-      const q3 = String(req.query.q || "").trim();
-      if (q3.length < 2) return res.json({ locations: [] });
-      const key = q3.toLowerCase();
+      const q5 = String(req.query.q || "").trim();
+      if (q5.length < 2) return res.json({ locations: [] });
+      const key = q5.toLowerCase();
       const hit = hotelLocationCache.get(key);
       if (hit && Date.now() - hit.at < 24 * 3600 * 1e3) return res.json({ locations: hit.docs });
       try {
         const [tg, mmtH, mmtC] = await Promise.all([
           cffiFetch(
-            `https://cdn.travelguru.com/api/v4/autosuggest?key=${encodeURIComponent(q3)}&filter=all&count=12&propertyType=all`,
+            `https://cdn.travelguru.com/api/v4/autosuggest?key=${encodeURIComponent(q5)}&filter=all&count=12&propertyType=all`,
             { impersonate: "chrome", timeoutMs: 15e3, headers: { Accept: "application/json", "x-api-key": YATRA_HOTELS_API_KEY, Referer: "https://hotel.yatra.com/", Origin: "https://hotel.yatra.com" } }
           ).catch(() => null),
           cffiFetch(
-            `https://mapi.makemytrip.com/autosuggest/v5/search?t=hotel&q=${encodeURIComponent(q3)}`,
+            `https://mapi.makemytrip.com/autosuggest/v5/search?t=hotel&q=${encodeURIComponent(q5)}`,
             { impersonate: "chrome", timeoutMs: 15e3, headers: { Accept: "application/json", Referer: "https://www.makemytrip.com/" } }
           ).catch(() => null),
           cffiFetch(
-            `https://mapi.makemytrip.com/autosuggest/v5/search?t=city&q=${encodeURIComponent(q3)}`,
+            `https://mapi.makemytrip.com/autosuggest/v5/search?t=city&q=${encodeURIComponent(q5)}`,
             { impersonate: "chrome", timeoutMs: 15e3, headers: { Accept: "application/json", Referer: "https://www.makemytrip.com/" } }
           ).catch(() => null)
         ]);
@@ -64518,13 +64811,13 @@ var init_routes = __esm({
     });
     busLocationCache = /* @__PURE__ */ new Map();
     apiRouter.get("/bus/locations", async (req, res) => {
-      const q3 = String(req.query.q || "").trim();
-      if (q3.length < 2) return res.json({ locations: [] });
-      const key = q3.toLowerCase();
+      const q5 = String(req.query.q || "").trim();
+      if (q5.length < 2) return res.json({ locations: [] });
+      const key = q5.toLowerCase();
       const hit = busLocationCache.get(key);
       if (hit && Date.now() - hit.at < 24 * 3600 * 1e3) return res.json({ locations: hit.docs });
       try {
-        const r = await cffiFetch(`https://www.redbus.in/rpw/api/citySuggestion?search=${encodeURIComponent(q3)}&limit=20`, {
+        const r = await cffiFetch(`https://www.redbus.in/rpw/api/citySuggestion?search=${encodeURIComponent(q5)}&limit=20`, {
           impersonate: "chrome",
           timeoutMs: 15e3,
           headers: { Accept: "application/json" }
@@ -64645,18 +64938,18 @@ var init_routes = __esm({
       }
     });
     apiRouter.get("/geo/search", async (req, res) => {
-      const q3 = String(req.query.q || "").slice(0, 120);
-      if (q3.trim().length < 2) return res.json({ results: [] });
-      const results2 = await geoSearch(q3, 6);
+      const q5 = String(req.query.q || "").slice(0, 120);
+      if (q5.trim().length < 2) return res.json({ results: [] });
+      const results2 = await geoSearch(q5, 6);
       res.json({ results: results2 });
     });
     apiRouter.get("/geo/suggest", async (req, res) => {
-      const q3 = String(req.query.q || "").slice(0, 120);
+      const q5 = String(req.query.q || "").slice(0, 120);
       const lat = Number(req.query.lat);
       const lng = Number(req.query.lng);
       const limit = Number(req.query.limit) || void 0;
-      if (q3.trim().length < 2) return res.json({ results: [] });
-      const results2 = await geoSuggest(q3, {
+      if (q5.trim().length < 2) return res.json({ results: [] });
+      const results2 = await geoSuggest(q5, {
         lat: Number.isFinite(lat) ? lat : void 0,
         lng: Number.isFinite(lng) ? lng : void 0,
         limit: Number.isFinite(limit) ? limit : void 0
@@ -65714,8 +66007,8 @@ var init_routes = __esm({
         return: input.travelDates?.return,
         city: input.city,
         route: (() => {
-          const q3 = String(input.query || "");
-          return /\bto\b/i.test(q3) ? q3 : void 0;
+          const q5 = String(input.query || "");
+          return /\bto\b/i.test(q5) ? q5 : void 0;
         })()
       };
       const mandatedResults = await ensureMandatedFlightSellers(keptResults, {
@@ -65740,7 +66033,7 @@ var init_routes = __esm({
           isRouteLevel: true,
           fareBasis: "route_calendar",
           subtitle: `${o?.seller || o?.vendor || "Seller"} \xB7 lowest fare on this route`,
-          sellerQuotes: (item.sellerQuotes || []).map((q3) => ({ ...q3, isLowest: false }))
+          sellerQuotes: (item.sellerQuotes || []).map((q5) => ({ ...q5, isLowest: false }))
         } : item;
         return req.body.vertical === "movie" ? { ...labelled, vertical: "movie", category: "movie" } : req.body.vertical === "account" ? { ...labelled, vertical: "account", category: "account" } : labelled;
       });
@@ -65957,10 +66250,10 @@ var init_routes = __esm({
       });
     });
     apiRouter.post("/product-page/prefetch", async (req, res) => {
-      const q3 = String(req.body?.query || "").trim().slice(0, 120);
-      res.json({ success: true, warming: q3.length >= 2 });
-      if (q3.length < 2) return;
-      const lensQuery = searchableTitle(normalizeTypedProductQuery(q3));
+      const q5 = String(req.body?.query || "").trim().slice(0, 120);
+      res.json({ success: true, warming: q5.length >= 2 });
+      if (q5.length < 2) return;
+      const lensQuery = searchableTitle(normalizeTypedProductQuery(q5));
       void Promise.resolve().then(() => runSearchFast({ query: lensQuery, vertical: "ecommerce", city: req.body?.city, pincode: req.body?.pincode }, 4e3)).catch(() => {
       });
     });
@@ -66613,31 +66906,31 @@ var init_routes = __esm({
       })();
     });
     apiRouter.post("/assist/intent", async (req, res) => {
-      const text = String(req.body?.text || "").slice(0, 300);
-      const base = interpretAssistantQuestion(text);
+      const text2 = String(req.body?.text || "").slice(0, 300);
+      const base = interpretAssistantQuestion(text2);
       if (base.understood && base.vertical) return res.json({ success: true, ...base, aiAssisted: false });
-      const ai = await aiRouteQuestion(text).catch(() => null);
+      const ai = await aiRouteQuestion(text2).catch(() => null);
       if (!ai) return res.json({ success: true, ...base, aiAssisted: false });
       res.json({ success: true, ...mergeAiIntent(base, ai), aiAssisted: true });
     });
     apiRouter.post("/assist/answer", async (req, res) => {
       const started4 = Date.now();
-      const text = String(req.body?.text || "").slice(0, 300);
+      const text2 = String(req.body?.text || "").slice(0, 300);
       const sessionId = String(
         req.headers["x-t1s-session"] || req.body?.sessionId || ""
       ).slice(0, 80);
       const subject = readSubject(sessionId);
-      if (text.trim()) {
+      if (text2.trim()) {
         const learned = await learnedAnswers().catch(() => []);
-        const turn = readConversation(text, { learned });
+        const turn = readConversation(text2, { learned });
         if (turn.kind !== "search" && turn.kind !== "unknown") {
-          if (turn.kind === "learned") void countLearnedUse(text).catch(() => void 0);
+          if (turn.kind === "learned") void countLearnedUse(text2).catch(() => void 0);
           return res.json({
             success: true,
             understood: true,
             assumedVertical: false,
             vertical: null,
-            query: text,
+            query: text2,
             reply: turn.reply || "",
             results: [],
             count: 0,
@@ -66648,14 +66941,14 @@ var init_routes = __esm({
           });
         }
         if (turn.kind === "unknown") {
-          void recordUnknown(text).catch(() => void 0);
+          void recordUnknown(text2).catch(() => void 0);
           return res.json({
             success: true,
             understood: false,
             assumedVertical: false,
             vertical: null,
-            query: text,
-            reply: unknownReply(text),
+            query: text2,
+            reply: unknownReply(text2),
             results: [],
             count: 0,
             pendingRefresh: false,
@@ -66665,12 +66958,12 @@ var init_routes = __esm({
           });
         }
       }
-      const verdict = classifyFollowUp(text, subject);
+      const verdict = classifyFollowUp(text2, subject);
       if (verdict.follow && subject) {
-        return answerFollowUp(res, { subject, verdict, sessionId, text, started: started4 });
+        return answerFollowUp(res, { subject, verdict, sessionId, text: text2, started: started4 });
       }
       if (subject) {
-        const refinement = refineSubjectQuery(text, subject, (t) => findPlaces(t)[0] || null);
+        const refinement = refineSubjectQuery(text2, subject, (t) => findPlaces(t)[0] || null);
         if (refinement.refine) {
           const refined = {
             ...subject,
@@ -66681,12 +66974,12 @@ var init_routes = __esm({
             subject: refined,
             verdict: { follow: true, kind: "repeat", query: refinement.query, vertical: subject.vertical, reason: "refinement" },
             sessionId,
-            text,
+            text: text2,
             started: started4
           });
         }
       }
-      let { meta, input } = buildAssistantSearch(text, {
+      let { meta, input } = buildAssistantSearch(text2, {
         // The thread's city carries into the next question unless the user names a new one, so
         // "aur sasta dikhao" after "dosa in Indore" does not silently lose Indore.
         city: req.body?.city ? String(req.body.city).slice(0, 60) : subject?.city || void 0,
@@ -66699,7 +66992,7 @@ var init_routes = __esm({
           return: String(req.body.travelDates.return || "").slice(0, 10) || void 0
         } : void 0
       });
-      const qSig = questionSignature(text);
+      const qSig = questionSignature(text2);
       if (!input) {
         const learned = await recallQuestionRoute(qSig).catch(() => null);
         if (learned && learned.fresh) {
@@ -66722,7 +67015,7 @@ var init_routes = __esm({
       if (String(input.vertical) === "nearby") {
         const { nearbyAnswer: nearbyAnswer2 } = await Promise.resolve().then(() => (init_aggregator(), aggregator_exports));
         const { nearbyIntentFrom: nearbyIntentFrom2 } = await Promise.resolve().then(() => (init_assistantAnswer(), assistantAnswer_exports));
-        const hint = nearbyIntentFrom2(text);
+        const hint = nearbyIntentFrom2(text2);
         const answer = await nearbyAnswer2({
           lat: Number.isFinite(Number(req.body?.lat)) ? Number(req.body.lat) : null,
           lng: Number.isFinite(Number(req.body?.lng)) ? Number(req.body.lng) : null,
@@ -66889,17 +67182,17 @@ var init_routes = __esm({
         const shaped = altSearchInput ? mergeDualRows(primaryShaped, altShaped, { primary: String(searchInput.vertical), secondary: altVertical }, 10) : primaryShaped;
         void ensureSearchMemoryTable().then(() => rememberAnswer(memKey, { rows, sellers: sourcesSucceeded.map((id) => id.replace(/^w_[a-z]+_/, "")) })).catch(() => void 0);
         if (rows.length) {
-          void resolveUnknown(text).catch(() => void 0);
+          void resolveUnknown(text2).catch(() => void 0);
           void rememberQuestionRoute(qSig, {
             vertical: String(searchInput.vertical || meta.vertical || ""),
             query: String(searchInput.query || meta.query || ""),
             city: String(searchInput.city || ""),
             depart: String(searchInput.travelDates?.depart || ""),
-            raw: text,
+            raw: text2,
             okRows: rows.length
           }).catch(() => void 0);
         }
-        const requestedQuantity = parseRequestedQuantity(text);
+        const requestedQuantity = parseRequestedQuantity(text2);
         const answer = shapeAssistantAnswer(
           fallbackVertical ? fallbackVertical : meta.vertical,
           meta.query,
@@ -68211,10 +68504,10 @@ function extractAmazonCardDeals(html2) {
 }
 function extractAmazonBankOffers(dpHtml, asin, title) {
   const out = [];
-  const text = dpHtml.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ").replace(/&[a-z]+;|&#\d+;/g, " ");
+  const text2 = dpHtml.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ").replace(/&[a-z]+;|&#\d+;/g, " ");
   const re = /(?:Bank Offer|Instant (?:Discount|Cashback)|Get (?:up to )?(?:₹|Rs\.?)\s?\d[\s\S]{0,180}?offer|No Cost EMI[^.]{0,120})[\s\S]{0,260}/gi;
   const seen = /* @__PURE__ */ new Set();
-  for (const m of text.matchAll(re)) {
+  for (const m of text2.matchAll(re)) {
     const raw = strip2(m[0].replace(/\s*•\s*/g, " ")).slice(0, 220);
     if (!raw || raw.length < 20) continue;
     if (!/[₹]|Rs\.?|\d\s*%/.test(raw)) continue;
@@ -69773,17 +70066,17 @@ function parseAdsenseDate(raw) {
 function splitCsvLine(line) {
   const out = [];
   let cell = "";
-  let q3 = false;
+  let q5 = false;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (q3) {
+    if (q5) {
       if (ch === '"') {
         if (line[i + 1] === '"') {
           cell += '"';
           i++;
-        } else q3 = false;
+        } else q5 = false;
       } else cell += ch;
-    } else if (ch === '"') q3 = true;
+    } else if (ch === '"') q5 = true;
     else if (ch === ",") {
       out.push(cell);
       cell = "";
@@ -69801,8 +70094,8 @@ function headerIndex(headers, key) {
   }
   return -1;
 }
-function parseAdsenseCsv(text, currencyDefault = "INR") {
-  const raw = String(text || "").replace(/^\uFEFF/, "");
+function parseAdsenseCsv(text2, currencyDefault = "INR") {
+  const raw = String(text2 || "").replace(/^\uFEFF/, "");
   const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (!lines.length) return { rows: [], skipped: 0, error: "Empty file" };
   const delim = lines[0].includes("	") && !lines[0].includes(",") ? "	" : ",";
@@ -70073,8 +70366,8 @@ async function syncFromAdsenseApi(days = 30) {
     return { ok: false, rows: 0, error: `AdSense API unreachable: ${msg}` };
   }
 }
-async function importAdsenseCsv(text, currency = "INR") {
-  const parsed = parseAdsenseCsv(text, currency);
+async function importAdsenseCsv(text2, currency = "INR") {
+  const parsed = parseAdsenseCsv(text2, currency);
   if (parsed.error) {
     await logSync("csv", false, 0, parsed.error);
     return { ok: false, rows: 0, skipped: 0, error: parsed.error };
@@ -71245,11 +71538,11 @@ var init_adminRoutes = __esm({
     });
     adminRouter.post("/adsense-revenue/csv", async (req, res) => {
       try {
-        const text = String(req.body?.csv || "");
-        if (text.trim().length < 10) return res.status(400).json({ success: false, error: "CSV text is empty" });
-        if (text.length > 2e6) return res.status(400).json({ success: false, error: "CSV too large \u2014 export a shorter date range" });
+        const text2 = String(req.body?.csv || "");
+        if (text2.trim().length < 10) return res.status(400).json({ success: false, error: "CSV text is empty" });
+        if (text2.length > 2e6) return res.status(400).json({ success: false, error: "CSV too large \u2014 export a shorter date range" });
         const { importAdsenseCsv: importAdsenseCsv2 } = await Promise.resolve().then(() => (init_adsenseRevenue(), adsenseRevenue_exports));
-        const out = await importAdsenseCsv2(text, String(req.body?.currency || "INR").toUpperCase());
+        const out = await importAdsenseCsv2(text2, String(req.body?.currency || "INR").toUpperCase());
         audit(req, "adsense.csv_import", String(out.rows), out.ok ? `${out.rows} days` : String(out.error || "failed"));
         res.status(out.ok ? 200 : 400).json({ success: out.ok, ...out });
       } catch (e2) {
@@ -74061,7 +74354,7 @@ function renderPriceHtml(entry, siblings, origin2) {
       `Our catalogue worker re-checks each store through the day. The stamp on this page shows when these numbers were last verified${fresh ? "" : ", and this page is due for a refresh"}.`
     ]
   ];
-  const faqHtml = faqs.map(([q3, a]) => `<details><summary>${esc5(q3)}</summary><p>${esc5(a)}</p></details>`).join("\n");
+  const faqHtml = faqs.map(([q5, a]) => `<details><summary>${esc5(q5)}</summary><p>${esc5(a)}</p></details>`).join("\n");
   const ld = [
     {
       "@context": "https://schema.org",
@@ -74075,7 +74368,7 @@ function renderPriceHtml(entry, siblings, origin2) {
       { "@type": "ListItem", position: 2, name: "Price comparisons", item: `${origin2}/price` },
       { "@type": "ListItem", position: 3, name: `${entry.product} in ${entry.city}`, item: canonical }
     ] },
-    { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(([q3, a]) => ({ "@type": "Question", name: q3, acceptedAnswer: { "@type": "Answer", text: a } })) }
+    { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(([q5, a]) => ({ "@type": "Question", name: q5, acceptedAnswer: { "@type": "Answer", text: a } })) }
   ].map((b) => `<script type="application/ld+json">${JSON.stringify(b)}</script>`).join("\n");
   const linkList = (items, label) => items.length ? `<h2>${esc5(label)}</h2>
 <ul class="links">${items.map((s) => `<li><a href="${esc5(s.path)}">${esc5(s.product)} in ${esc5(s.city)} - ${inr4(s.low)}</a></li>`).join("")}</ul>` : "";
@@ -77878,12 +78171,12 @@ function blocksHtml2(g) {
 function faqJsonLd(g) {
   const qa = g.blocks.filter((b) => b.t === "h2" && b.x.includes("?"));
   if (!qa.length) return "";
-  const entries3 = qa.map((q3) => {
-    const src2 = g.blocks[g.blocks.indexOf(q3) + 1];
+  const entries3 = qa.map((q5) => {
+    const src2 = g.blocks[g.blocks.indexOf(q5) + 1];
     const answer = src2 ? src2.t === "p" ? src2.x : src2.t === "ul" ? src2.items.join(" ") : g.description : g.description;
     return {
       "@type": "Question",
-      name: q3.x,
+      name: q5.x,
       acceptedAnswer: { "@type": "Answer", text: answer }
     };
   });
@@ -78504,8 +78797,8 @@ var import_express = __toESM(require("express"), 1);
 init_badRequestLog();
 var JSONISH = /^(application\/json|application\/[a-z0-9.+-]*\+json|text\/plain|text\/json)/i;
 var PASSTHROUGH = /^(multipart\/form-data|application\/octet-stream|application\/x-www-form-urlencoded)/i;
-function parseLenientJson(text) {
-  const clean5 = text.replace(/^\uFEFF/, "").trim();
+function parseLenientJson(text2) {
+  const clean5 = text2.replace(/^\uFEFF/, "").trim();
   if (!clean5) return { value: {}, repaired: true };
   try {
     return { value: JSON.parse(clean5), repaired: false };

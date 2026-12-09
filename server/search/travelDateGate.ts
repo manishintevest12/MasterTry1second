@@ -370,7 +370,9 @@ export function enforceRequestedCity<T>(offers: T[], vertical: string, city: str
  * Vertical-aware on purpose: loans / insurance / credit cards / bank accounts are lead requests
  * where no price exists at all, so they are never filtered here.
  */
-const NO_PRICE_VERTICALS = ['loans', 'insurance', 'creditcards', 'account', 'banking'];
+// OWNER 9 Dec: a coupon carries an offer, not a rupee price, so the price gate must not delete every coupon row —
+// that is why the coupons vertical answered empty even once it had a source.
+const NO_PRICE_VERTICALS = ['loans', 'insurance', 'creditcards', 'account', 'banking', 'coupons'];
 
 export function priceOfRow(o: any): number {
   const p = o?.prices || {};
