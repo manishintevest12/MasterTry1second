@@ -1125,6 +1125,62 @@ export async function catalogueFloorAnswer(
   return answer;
 }
 
+/** Seller identity for coverage merging: "EaseMyTrip" and "easemytrip " are the same seller. */
+function normSeller(v: any): string {
+  return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Rows the catalogue already holds for a seller this answer is missing, appended once each.
+ * Pure on purpose: the merge rule is what the tests pin down, the async wrapper only fetches.
+ */
+export function mergeCatalogueRows(results: any[], extra: any[]): { rows: any[]; added: number } {
+  const have = new Set(results.map((r) => normSeller(r?.provider)));
+  const out = [...results];
+  let added = 0;
+  for (const row of extra || []) {
+    const key = normSeller(row?.provider);
+    if (!key || have.has(key)) continue; // never a second card for a seller already in the answer
+    have.add(key);
+    out.push(row);
+    added += 1;
+  }
+  return { rows: out, added };
+}
+
+/**
+ * OWNER 9 Dec 2026: "hotels mai agoda aata hai kabhi, kabhi airbnb aata hai pr sb ek time pr ni aa rahe hai".
+ *
+ * Measured the same day: each sweep is a race, so whichever partners finished inside the deadline made the answer
+ * and the rest simply were not in it - Agoda one minute, Airbnb the next, and the device-backed sellers
+ * (Goibibo/Booking/MMT/Hotels.com) only when a phone happened to be eligible at selection time. The seller set
+ * therefore changed between two identical searches, which is what the owner is seeing.
+ *
+ * The catalogue already holds real, date-and-city gated rows for the sellers this sweep missed (that is what the
+ * slow-source warmer is for). A SETTLED answer now unions those rows in - one card per seller, the live row always
+ * winning - so the same search shows the same sellers every time. First paint is untouched: a pendingRefresh
+ * answer returns exactly as before, because that path is the one measured in milliseconds.
+ */
+async function withCatalogueCoverage(input: SearchInput, answer: SearchResponse): Promise<SearchResponse> {
+  try {
+    if (answer.state?.pendingRefresh === true) return answer;
+    const vertical = String(answer.query?.vertical || input.vertical || '');
+    if (!vertical) return answer;
+    const floor = await catalogueFloorAnswer(input, Date.now()).catch(() => null);
+    const extra = (floor?.results || []) as any[];
+    if (!extra.length) return answer;
+    const merged = mergeCatalogueRows((answer.results || []) as any[], extra);
+    if (!merged.added) return answer;
+    return {
+      ...answer,
+      results: merged.rows as any,
+      state: { ...(answer.state || {}), catalogueCoverage: merged.added },
+    } as SearchResponse;
+  } catch {
+    return answer;
+  }
+}
+
 export async function runSearch(input: SearchInput): Promise<SearchResponse> {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : '';
   if (repeatKey) {
@@ -1140,11 +1196,13 @@ export async function runSearch(input: SearchInput): Promise<SearchResponse> {
   const vertical = response.query?.vertical || input.vertical;
   const results = dropExcludedOffers(vertical, response.results || []);
   const answer = results.length === (response.results || []).length ? response : { ...response, results };
-  if (repeatKey && answer.state?.pendingRefresh !== true) {
+  // A settled answer carries every seller we already hold a real row for, not just the ones that won this race.
+  const covered = await withCatalogueCoverage(input, answer);
+  if (repeatKey && covered.state?.pendingRefresh !== true) {
     if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
-    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: answer });
+    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: covered });
   }
-  return answer;
+  return covered;
 }
 
 export async function runSearchPolled(input: SearchInput, deadlineMs = 15_000): Promise<SearchResponse> {
