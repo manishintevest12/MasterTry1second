@@ -1165,6 +1165,422 @@ var init_cache = __esm({
   }
 });
 
+// server/egress/devicePool.ts
+var devicePool_exports = {};
+__export(devicePool_exports, {
+  __clearHostSessions: () => __clearHostSessions,
+  completeJob: () => completeJob,
+  deviceEgressAvailable: () => deviceEgressAvailable,
+  deviceEgressFetch: () => deviceEgressFetch,
+  devicePoolHasOptedIn: () => devicePoolHasOptedIn,
+  devicePoolStatus: () => devicePoolStatus,
+  deviceRenderAvailable: () => deviceRenderAvailable,
+  deviceRenderFetch: () => deviceRenderFetch,
+  enqueueJob: () => enqueueJob,
+  hostAllowed: () => hostAllowed,
+  pollJob: () => pollJob,
+  registerDevice: () => registerDevice,
+  rememberHostSession: () => rememberHostSession,
+  resetDevicePool: () => resetDevicePool,
+  sessionCookieHeader: () => sessionCookieHeader,
+  tokenFor: () => tokenFor,
+  verifyDeviceToken: () => verifyDeviceToken
+});
+function hostAllowed(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return ALLOWED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+function hostOfUrl(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+function rememberHostSession(url, setCookie) {
+  const host = hostOfUrl(url);
+  if (!host) return;
+  const raw = Array.isArray(setCookie) ? setCookie : [String(setCookie || "")];
+  const pairs = [];
+  for (const line of raw) {
+    for (const chunk2 of String(line || "").split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
+      for (const part of chunk2.split(";")) {
+        const pair = part.trim();
+        if (!/^[A-Za-z0-9_.-]+=[^;\s]*$/.test(pair)) continue;
+        const name = pair.slice(0, pair.indexOf("=")).toLowerCase();
+        if (COOKIE_ATTRIBUTES.has(name)) continue;
+        pairs.push(pair);
+      }
+    }
+  }
+  if (!pairs.length) return;
+  const prev = sessions.get(host);
+  const merged = /* @__PURE__ */ new Map();
+  if (prev && now() - prev.at < SESSION_TTL_MS) {
+    for (const p of prev.cookie.split("; ")) {
+      const i = p.indexOf("=");
+      if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+    }
+  }
+  for (const p of pairs) {
+    const i = p.indexOf("=");
+    if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+  }
+  if (sessions.size > SESSION_MAX_HOSTS && !sessions.has(host)) sessions.clear();
+  sessions.set(host, { at: now(), cookie: [...merged].map(([k, v]) => `${k}=${v}`).join("; ") });
+}
+function sessionCookieHeader(urlOrHost) {
+  const host = urlOrHost.includes("://") ? hostOfUrl(urlOrHost) : String(urlOrHost || "").toLowerCase();
+  const hit = sessions.get(host);
+  if (!hit) return "";
+  if (now() - hit.at >= SESSION_TTL_MS) {
+    sessions.delete(host);
+    return "";
+  }
+  return hit.cookie;
+}
+function __clearHostSessions() {
+  sessions.clear();
+}
+function deviceId(deviceKey) {
+  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(String(deviceKey)).digest("hex").slice(0, 32);
+}
+function now() {
+  return Date.now();
+}
+function eligible(d, host, kind = "fetch") {
+  if (!d.optIn) return false;
+  if (kind === "render") {
+    if (!d.webview) return false;
+    if (d.battery !== null && d.battery < RENDER_BATTERY_FLOOR) return false;
+    if (now() - d.hourStartedAt > 36e5) {
+      d.hourStartedAt = now();
+      d.rendersThisHour = 0;
+    }
+    if (d.rendersThisHour >= RENDER_HOURLY_CAP) return false;
+  }
+  if (now() - d.lastSeen > DEVICE_TTL_MS) return false;
+  if (!d.wifi) return false;
+  if (d.battery !== null && d.battery < 20) return false;
+  if (d.cooldownUntil > now()) return false;
+  if (now() - d.hourStartedAt > 36e5) {
+    d.hourStartedAt = now();
+    d.jobsThisHour = 0;
+  }
+  if (d.jobsThisHour >= DEVICE_HOURLY_CAP) return false;
+  if (d.lastHost === host && now() - d.lastJobAt < 3e4) return false;
+  return true;
+}
+function registerDevice(hello) {
+  const key = String(hello?.deviceKey || "").trim();
+  if (key.length < 8) throw new Error("deviceKey required");
+  const id = deviceId(key);
+  const prev = devices.get(id);
+  const rec = prev || {
+    id,
+    lastSeen: now(),
+    wifi: false,
+    battery: null,
+    appVersion: "",
+    optIn: false,
+    jobs: 0,
+    ok: 0,
+    fail: 0,
+    lastJobAt: 0,
+    lastHost: "",
+    cooldownUntil: 0,
+    jobsThisHour: 0,
+    hourStartedAt: now(),
+    webview: false,
+    renders: 0,
+    rendersThisHour: 0
+  };
+  rec.lastSeen = now();
+  rec.wifi = hello.wifi === true;
+  rec.battery = typeof hello.battery === "number" ? hello.battery : null;
+  rec.appVersion = String(hello.appVersion || rec.appVersion || "").slice(0, 24);
+  rec.optIn = hello.optIn === true;
+  rec.webview = hello.webview === true;
+  devices.set(id, rec);
+  return { deviceId: id, token: tokenFor(id), eligible: eligible(rec, ""), poolSize: devices.size };
+}
+function tokenFor(id) {
+  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(`tok:${id}`).digest("hex").slice(0, 40);
+}
+function verifyDeviceToken(id, token) {
+  try {
+    const a = Buffer.from(tokenFor(id));
+    const b = Buffer.from(String(token || ""));
+    return a.length === b.length && (0, import_node_crypto.timingSafeEqual)(a, b);
+  } catch {
+    return false;
+  }
+}
+function enqueueJob(url, opts = {}) {
+  if (!hostAllowed(url)) return null;
+  if (jobs.size >= MAX_QUEUE) {
+    for (const [id, j] of jobs) if (j.state === "expired" || j.state === "done") {
+      jobs.delete(id);
+      break;
+    }
+    if (jobs.size >= MAX_QUEUE) return null;
+  }
+  const host = new URL(url).hostname.toLowerCase();
+  const kind = opts.kind === "render" ? "render" : "fetch";
+  const job = {
+    id: (0, import_node_crypto.randomUUID)(),
+    kind,
+    ...kind === "render" ? { waitMs: Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 12e3)) } : {},
+    url,
+    host,
+    method: opts.method === "POST" ? "POST" : "GET",
+    headers: opts.headers || {},
+    body: opts.body,
+    createdAt: now(),
+    expiresAt: now() + JOB_TTL_MS,
+    claimedBy: null,
+    state: "queued"
+  };
+  jobs.set(job.id, job);
+  dispatch(job);
+  return job.id;
+}
+function dispatch(job) {
+  const candidates = [...devices.values()].filter((d) => eligible(d, job.host, job.kind));
+  if (!candidates.length) return;
+  candidates.sort((a, b) => {
+    const rateA = a.jobs ? a.ok / a.jobs : 1;
+    const rateB = b.jobs ? b.ok / b.jobs : 1;
+    if (Math.abs(rateA - rateB) > 0.25) return rateB - rateA;
+    return a.lastJobAt - b.lastJobAt;
+  });
+  const chosen = candidates[0];
+  job.state = "claimed";
+  job.claimedBy = chosen.id;
+  chosen.lastJobAt = now();
+  chosen.lastHost = job.host;
+  chosen.jobsThisHour += 1;
+  if (job.kind === "render") {
+    chosen.rendersThisHour += 1;
+    chosen.renders += 1;
+  }
+  const waiting = waiters.get(chosen.id);
+  if (waiting && waiting.length) {
+    const resolve = waiting.shift();
+    waiters.set(chosen.id, waiting);
+    resolve(job);
+  }
+}
+function pollJob(id, maxWaitMs = 12e3) {
+  const rec = devices.get(id);
+  if (!rec || !rec.optIn) return Promise.resolve(null);
+  rec.lastSeen = now();
+  for (const job of jobs.values()) {
+    if (job.state === "claimed" && job.claimedBy === id && job.expiresAt > now()) return Promise.resolve(job);
+  }
+  return new Promise((resolve) => {
+    const list = waiters.get(id) || [];
+    const timer = setTimeout(() => {
+      const cur = waiters.get(id) || [];
+      waiters.set(id, cur.filter((fn) => fn !== done));
+      resolve(null);
+    }, Math.max(1e3, Math.min(maxWaitMs, 2e4)));
+    const done = (job) => {
+      clearTimeout(timer);
+      resolve(job);
+    };
+    list.push(done);
+    waiters.set(id, list);
+  });
+}
+function completeJob(id, jobId, out) {
+  const job = jobs.get(String(jobId));
+  if (!job || job.claimedBy !== id) return false;
+  job.state = "done";
+  jobs.delete(job.id);
+  const rec = devices.get(id);
+  if (rec) {
+    rec.lastSeen = now();
+    rec.jobs += 1;
+    const ok3 = !out.error && Number(out.status) > 0 && Number(out.status) < 500;
+    if (ok3) rec.ok += 1;
+    else {
+      rec.fail += 1;
+      rec.cooldownUntil = now() + 6e4;
+    }
+  }
+  const waiter = results.get(job.id);
+  if (!waiter) return true;
+  clearTimeout(waiter.timer);
+  results.delete(job.id);
+  if (out.error || !out.body || Number(out.status) >= 500) {
+    waiter.resolve(null);
+    return true;
+  }
+  const body = String(out.body);
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES) {
+    waiter.resolve(null);
+    return true;
+  }
+  const headers = out.headers && typeof out.headers === "object" ? out.headers : {};
+  const setCookie = headers["set-cookie"] || headers["Set-Cookie"] || headers["cookie"] || headers["Cookie"];
+  if (setCookie) rememberHostSession(job.url, setCookie);
+  waiter.resolve({
+    status: Number(out.status),
+    body,
+    contentType: String(out.contentType || ""),
+    tookMs: Number(out.tookMs) || 0,
+    headers
+  });
+  return true;
+}
+function deviceEgressFetch(url, opts = {}) {
+  const timeoutMs = Math.max(3e3, Math.min(Number(opts.timeoutMs) || 12e3, 2e4));
+  if (!devices.size) return Promise.resolve(null);
+  const session = sessionCookieHeader(url);
+  const withSession = session ? { ...opts, headers: { ...opts.headers || {}, cookie: session } } : opts;
+  const jobId = enqueueJob(url, withSession);
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+  });
+}
+function deviceEgressAvailable(host) {
+  const h = String(host || "").toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, "fetch"));
+}
+function devicePoolHasOptedIn() {
+  return [...devices.values()].some((d) => d.optIn && now() - d.lastSeen <= DEVICE_TTL_MS);
+}
+function deviceRenderAvailable(host) {
+  const h = String(host || "").toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, "render"));
+}
+function deviceRenderFetch(url, opts = {}) {
+  const waitMs = Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 12e3));
+  const timeoutMs = Math.max(8e3, Math.min(Number(opts.timeoutMs) || waitMs + 1e4, 25e3));
+  const host = (() => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return "";
+    }
+  })();
+  if (!deviceRenderAvailable(host)) return Promise.resolve(null);
+  const jobId = enqueueJob(url, { kind: "render", waitMs, headers: opts.headers });
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+  });
+}
+function devicePoolStatus() {
+  const all = [...devices.values()];
+  const hosts = /* @__PURE__ */ new Map();
+  for (const d of all) if (d.lastHost) hosts.set(d.lastHost, (hosts.get(d.lastHost) || 0) + d.jobs);
+  const jobsTotal = all.reduce((s, d) => s + d.jobs, 0);
+  const okTotal = all.reduce((s, d) => s + d.ok, 0);
+  let queued = 0, claimed = 0;
+  for (const j of jobs.values()) {
+    if (j.state === "queued") queued += 1;
+    else if (j.state === "claimed") claimed += 1;
+  }
+  return {
+    devices: all.length,
+    eligible: all.filter((d) => eligible(d, "", "fetch")).length,
+    queued,
+    claimed,
+    jobsServed: jobsTotal,
+    okRate: jobsTotal ? Math.round(okTotal / jobsTotal * 100) / 100 : 0,
+    renderCapable: all.filter((d) => d.webview && d.optIn).length,
+    rendersServed: all.reduce((s, d) => s + d.renders, 0),
+    topHosts: [...hosts.entries()].map(([host, n]) => ({ host, jobs: n })).sort((a, b) => b.jobs - a.jobs).slice(0, 5)
+  };
+}
+function resetDevicePool() {
+  devices.clear();
+  jobs.clear();
+  waiters.clear();
+  for (const w of results.values()) clearTimeout(w.timer);
+  results.clear();
+}
+var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, COOKIE_ATTRIBUTES, SESSION_TTL_MS, SESSION_MAX_HOSTS, sessions, SECRET;
+var init_devicePool = __esm({
+  "server/egress/devicePool.ts"() {
+    import_node_crypto = require("node:crypto");
+    ALLOWED_HOSTS = [
+      "www.makemytrip.com",
+      "makemytrip.com",
+      "www.goibibo.com",
+      "goibibo.com",
+      "hermes.goibibo.com",
+      "m.goibibo.com",
+      "www.booking.com",
+      "booking.com",
+      "www.agoda.com",
+      "agoda.com",
+      "www.trip.com",
+      "trip.com",
+      "us.trip.com",
+      "www.dmart.in",
+      "digital.dmart.in",
+      "media.dmart.in",
+      "www.cleartrip.com",
+      "www.yatra.com",
+      "www.ixigo.com",
+      "www.easemytrip.com",
+      "www.oyorooms.com",
+      "www.airbnb.co.in",
+      "www.airbnb.com"
+    ];
+    DEVICE_TTL_MS = 9e4;
+    JOB_TTL_MS = 2e4;
+    DEVICE_HOURLY_CAP = 60;
+    RENDER_HOURLY_CAP = 12;
+    RENDER_BATTERY_FLOOR = 35;
+    MAX_BODY_BYTES = 3e6;
+    MAX_QUEUE = 40;
+    devices = /* @__PURE__ */ new Map();
+    jobs = /* @__PURE__ */ new Map();
+    waiters = /* @__PURE__ */ new Map();
+    results = /* @__PURE__ */ new Map();
+    COOKIE_ATTRIBUTES = /* @__PURE__ */ new Set([
+      "path",
+      "domain",
+      "expires",
+      "max-age",
+      "samesite",
+      "secure",
+      "httponly",
+      "priority",
+      "partitioned",
+      "version",
+      "comment",
+      "commenturl",
+      "discard",
+      "port"
+    ]);
+    SESSION_TTL_MS = Math.max(6e4, Number(process.env.T1S_DEVICE_SESSION_MS || 15 * 6e4));
+    SESSION_MAX_HOSTS = 60;
+    sessions = /* @__PURE__ */ new Map();
+    SECRET = String(process.env.T1S_EGRESS_SECRET || "t1s-device-egress-v1");
+  }
+});
+
 // server/search/latencyBudget.ts
 function resultDeadlineMs(env = process.env) {
   const raw = Number(env.T1S_RESULT_DEADLINE_MS);
@@ -4396,422 +4812,6 @@ var init_health = __esm({
       return Number.isFinite(n) && n > 0 ? n : 10 * 6e4;
     };
     health = /* @__PURE__ */ new Map();
-  }
-});
-
-// server/egress/devicePool.ts
-var devicePool_exports = {};
-__export(devicePool_exports, {
-  __clearHostSessions: () => __clearHostSessions,
-  completeJob: () => completeJob,
-  deviceEgressAvailable: () => deviceEgressAvailable,
-  deviceEgressFetch: () => deviceEgressFetch,
-  devicePoolHasOptedIn: () => devicePoolHasOptedIn,
-  devicePoolStatus: () => devicePoolStatus,
-  deviceRenderAvailable: () => deviceRenderAvailable,
-  deviceRenderFetch: () => deviceRenderFetch,
-  enqueueJob: () => enqueueJob,
-  hostAllowed: () => hostAllowed,
-  pollJob: () => pollJob,
-  registerDevice: () => registerDevice,
-  rememberHostSession: () => rememberHostSession,
-  resetDevicePool: () => resetDevicePool,
-  sessionCookieHeader: () => sessionCookieHeader,
-  tokenFor: () => tokenFor,
-  verifyDeviceToken: () => verifyDeviceToken
-});
-function hostAllowed(url) {
-  let host;
-  try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    return false;
-  }
-  return ALLOWED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
-}
-function hostOfUrl(url) {
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-function rememberHostSession(url, setCookie) {
-  const host = hostOfUrl(url);
-  if (!host) return;
-  const raw = Array.isArray(setCookie) ? setCookie : [String(setCookie || "")];
-  const pairs = [];
-  for (const line of raw) {
-    for (const chunk2 of String(line || "").split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
-      for (const part of chunk2.split(";")) {
-        const pair = part.trim();
-        if (!/^[A-Za-z0-9_.-]+=[^;\s]*$/.test(pair)) continue;
-        const name = pair.slice(0, pair.indexOf("=")).toLowerCase();
-        if (COOKIE_ATTRIBUTES.has(name)) continue;
-        pairs.push(pair);
-      }
-    }
-  }
-  if (!pairs.length) return;
-  const prev = sessions.get(host);
-  const merged = /* @__PURE__ */ new Map();
-  if (prev && now() - prev.at < SESSION_TTL_MS) {
-    for (const p of prev.cookie.split("; ")) {
-      const i = p.indexOf("=");
-      if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
-    }
-  }
-  for (const p of pairs) {
-    const i = p.indexOf("=");
-    if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
-  }
-  if (sessions.size > SESSION_MAX_HOSTS && !sessions.has(host)) sessions.clear();
-  sessions.set(host, { at: now(), cookie: [...merged].map(([k, v]) => `${k}=${v}`).join("; ") });
-}
-function sessionCookieHeader(urlOrHost) {
-  const host = urlOrHost.includes("://") ? hostOfUrl(urlOrHost) : String(urlOrHost || "").toLowerCase();
-  const hit = sessions.get(host);
-  if (!hit) return "";
-  if (now() - hit.at >= SESSION_TTL_MS) {
-    sessions.delete(host);
-    return "";
-  }
-  return hit.cookie;
-}
-function __clearHostSessions() {
-  sessions.clear();
-}
-function deviceId(deviceKey) {
-  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(String(deviceKey)).digest("hex").slice(0, 32);
-}
-function now() {
-  return Date.now();
-}
-function eligible(d, host, kind = "fetch") {
-  if (!d.optIn) return false;
-  if (kind === "render") {
-    if (!d.webview) return false;
-    if (d.battery !== null && d.battery < RENDER_BATTERY_FLOOR) return false;
-    if (now() - d.hourStartedAt > 36e5) {
-      d.hourStartedAt = now();
-      d.rendersThisHour = 0;
-    }
-    if (d.rendersThisHour >= RENDER_HOURLY_CAP) return false;
-  }
-  if (now() - d.lastSeen > DEVICE_TTL_MS) return false;
-  if (!d.wifi) return false;
-  if (d.battery !== null && d.battery < 20) return false;
-  if (d.cooldownUntil > now()) return false;
-  if (now() - d.hourStartedAt > 36e5) {
-    d.hourStartedAt = now();
-    d.jobsThisHour = 0;
-  }
-  if (d.jobsThisHour >= DEVICE_HOURLY_CAP) return false;
-  if (d.lastHost === host && now() - d.lastJobAt < 3e4) return false;
-  return true;
-}
-function registerDevice(hello) {
-  const key = String(hello?.deviceKey || "").trim();
-  if (key.length < 8) throw new Error("deviceKey required");
-  const id = deviceId(key);
-  const prev = devices.get(id);
-  const rec = prev || {
-    id,
-    lastSeen: now(),
-    wifi: false,
-    battery: null,
-    appVersion: "",
-    optIn: false,
-    jobs: 0,
-    ok: 0,
-    fail: 0,
-    lastJobAt: 0,
-    lastHost: "",
-    cooldownUntil: 0,
-    jobsThisHour: 0,
-    hourStartedAt: now(),
-    webview: false,
-    renders: 0,
-    rendersThisHour: 0
-  };
-  rec.lastSeen = now();
-  rec.wifi = hello.wifi === true;
-  rec.battery = typeof hello.battery === "number" ? hello.battery : null;
-  rec.appVersion = String(hello.appVersion || rec.appVersion || "").slice(0, 24);
-  rec.optIn = hello.optIn === true;
-  rec.webview = hello.webview === true;
-  devices.set(id, rec);
-  return { deviceId: id, token: tokenFor(id), eligible: eligible(rec, ""), poolSize: devices.size };
-}
-function tokenFor(id) {
-  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(`tok:${id}`).digest("hex").slice(0, 40);
-}
-function verifyDeviceToken(id, token) {
-  try {
-    const a = Buffer.from(tokenFor(id));
-    const b = Buffer.from(String(token || ""));
-    return a.length === b.length && (0, import_node_crypto.timingSafeEqual)(a, b);
-  } catch {
-    return false;
-  }
-}
-function enqueueJob(url, opts = {}) {
-  if (!hostAllowed(url)) return null;
-  if (jobs.size >= MAX_QUEUE) {
-    for (const [id, j] of jobs) if (j.state === "expired" || j.state === "done") {
-      jobs.delete(id);
-      break;
-    }
-    if (jobs.size >= MAX_QUEUE) return null;
-  }
-  const host = new URL(url).hostname.toLowerCase();
-  const kind = opts.kind === "render" ? "render" : "fetch";
-  const job = {
-    id: (0, import_node_crypto.randomUUID)(),
-    kind,
-    ...kind === "render" ? { waitMs: Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 12e3)) } : {},
-    url,
-    host,
-    method: opts.method === "POST" ? "POST" : "GET",
-    headers: opts.headers || {},
-    body: opts.body,
-    createdAt: now(),
-    expiresAt: now() + JOB_TTL_MS,
-    claimedBy: null,
-    state: "queued"
-  };
-  jobs.set(job.id, job);
-  dispatch(job);
-  return job.id;
-}
-function dispatch(job) {
-  const candidates = [...devices.values()].filter((d) => eligible(d, job.host, job.kind));
-  if (!candidates.length) return;
-  candidates.sort((a, b) => {
-    const rateA = a.jobs ? a.ok / a.jobs : 1;
-    const rateB = b.jobs ? b.ok / b.jobs : 1;
-    if (Math.abs(rateA - rateB) > 0.25) return rateB - rateA;
-    return a.lastJobAt - b.lastJobAt;
-  });
-  const chosen = candidates[0];
-  job.state = "claimed";
-  job.claimedBy = chosen.id;
-  chosen.lastJobAt = now();
-  chosen.lastHost = job.host;
-  chosen.jobsThisHour += 1;
-  if (job.kind === "render") {
-    chosen.rendersThisHour += 1;
-    chosen.renders += 1;
-  }
-  const waiting = waiters.get(chosen.id);
-  if (waiting && waiting.length) {
-    const resolve = waiting.shift();
-    waiters.set(chosen.id, waiting);
-    resolve(job);
-  }
-}
-function pollJob(id, maxWaitMs = 12e3) {
-  const rec = devices.get(id);
-  if (!rec || !rec.optIn) return Promise.resolve(null);
-  rec.lastSeen = now();
-  for (const job of jobs.values()) {
-    if (job.state === "claimed" && job.claimedBy === id && job.expiresAt > now()) return Promise.resolve(job);
-  }
-  return new Promise((resolve) => {
-    const list = waiters.get(id) || [];
-    const timer = setTimeout(() => {
-      const cur = waiters.get(id) || [];
-      waiters.set(id, cur.filter((fn) => fn !== done));
-      resolve(null);
-    }, Math.max(1e3, Math.min(maxWaitMs, 2e4)));
-    const done = (job) => {
-      clearTimeout(timer);
-      resolve(job);
-    };
-    list.push(done);
-    waiters.set(id, list);
-  });
-}
-function completeJob(id, jobId, out) {
-  const job = jobs.get(String(jobId));
-  if (!job || job.claimedBy !== id) return false;
-  job.state = "done";
-  jobs.delete(job.id);
-  const rec = devices.get(id);
-  if (rec) {
-    rec.lastSeen = now();
-    rec.jobs += 1;
-    const ok3 = !out.error && Number(out.status) > 0 && Number(out.status) < 500;
-    if (ok3) rec.ok += 1;
-    else {
-      rec.fail += 1;
-      rec.cooldownUntil = now() + 6e4;
-    }
-  }
-  const waiter = results.get(job.id);
-  if (!waiter) return true;
-  clearTimeout(waiter.timer);
-  results.delete(job.id);
-  if (out.error || !out.body || Number(out.status) >= 500) {
-    waiter.resolve(null);
-    return true;
-  }
-  const body = String(out.body);
-  if (Buffer.byteLength(body) > MAX_BODY_BYTES) {
-    waiter.resolve(null);
-    return true;
-  }
-  const headers = out.headers && typeof out.headers === "object" ? out.headers : {};
-  const setCookie = headers["set-cookie"] || headers["Set-Cookie"] || headers["cookie"] || headers["Cookie"];
-  if (setCookie) rememberHostSession(job.url, setCookie);
-  waiter.resolve({
-    status: Number(out.status),
-    body,
-    contentType: String(out.contentType || ""),
-    tookMs: Number(out.tookMs) || 0,
-    headers
-  });
-  return true;
-}
-function deviceEgressFetch(url, opts = {}) {
-  const timeoutMs = Math.max(3e3, Math.min(Number(opts.timeoutMs) || 12e3, 2e4));
-  if (!devices.size) return Promise.resolve(null);
-  const session = sessionCookieHeader(url);
-  const withSession = session ? { ...opts, headers: { ...opts.headers || {}, cookie: session } } : opts;
-  const jobId = enqueueJob(url, withSession);
-  if (!jobId) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      results.delete(jobId);
-      jobs.delete(jobId);
-      resolve(null);
-    }, timeoutMs);
-    results.set(jobId, { resolve, timer });
-  });
-}
-function deviceEgressAvailable(host) {
-  const h = String(host || "").toLowerCase();
-  return [...devices.values()].some((d) => eligible(d, h, "fetch"));
-}
-function devicePoolHasOptedIn() {
-  return [...devices.values()].some((d) => d.optIn && now() - d.lastSeen <= DEVICE_TTL_MS);
-}
-function deviceRenderAvailable(host) {
-  const h = String(host || "").toLowerCase();
-  return [...devices.values()].some((d) => eligible(d, h, "render"));
-}
-function deviceRenderFetch(url, opts = {}) {
-  const waitMs = Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 12e3));
-  const timeoutMs = Math.max(8e3, Math.min(Number(opts.timeoutMs) || waitMs + 1e4, 25e3));
-  const host = (() => {
-    try {
-      return new URL(url).hostname;
-    } catch {
-      return "";
-    }
-  })();
-  if (!deviceRenderAvailable(host)) return Promise.resolve(null);
-  const jobId = enqueueJob(url, { kind: "render", waitMs, headers: opts.headers });
-  if (!jobId) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      results.delete(jobId);
-      jobs.delete(jobId);
-      resolve(null);
-    }, timeoutMs);
-    results.set(jobId, { resolve, timer });
-  });
-}
-function devicePoolStatus() {
-  const all = [...devices.values()];
-  const hosts = /* @__PURE__ */ new Map();
-  for (const d of all) if (d.lastHost) hosts.set(d.lastHost, (hosts.get(d.lastHost) || 0) + d.jobs);
-  const jobsTotal = all.reduce((s, d) => s + d.jobs, 0);
-  const okTotal = all.reduce((s, d) => s + d.ok, 0);
-  let queued = 0, claimed = 0;
-  for (const j of jobs.values()) {
-    if (j.state === "queued") queued += 1;
-    else if (j.state === "claimed") claimed += 1;
-  }
-  return {
-    devices: all.length,
-    eligible: all.filter((d) => eligible(d, "", "fetch")).length,
-    queued,
-    claimed,
-    jobsServed: jobsTotal,
-    okRate: jobsTotal ? Math.round(okTotal / jobsTotal * 100) / 100 : 0,
-    renderCapable: all.filter((d) => d.webview && d.optIn).length,
-    rendersServed: all.reduce((s, d) => s + d.renders, 0),
-    topHosts: [...hosts.entries()].map(([host, n]) => ({ host, jobs: n })).sort((a, b) => b.jobs - a.jobs).slice(0, 5)
-  };
-}
-function resetDevicePool() {
-  devices.clear();
-  jobs.clear();
-  waiters.clear();
-  for (const w of results.values()) clearTimeout(w.timer);
-  results.clear();
-}
-var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, COOKIE_ATTRIBUTES, SESSION_TTL_MS, SESSION_MAX_HOSTS, sessions, SECRET;
-var init_devicePool = __esm({
-  "server/egress/devicePool.ts"() {
-    import_node_crypto = require("node:crypto");
-    ALLOWED_HOSTS = [
-      "www.makemytrip.com",
-      "makemytrip.com",
-      "www.goibibo.com",
-      "goibibo.com",
-      "hermes.goibibo.com",
-      "m.goibibo.com",
-      "www.booking.com",
-      "booking.com",
-      "www.agoda.com",
-      "agoda.com",
-      "www.trip.com",
-      "trip.com",
-      "us.trip.com",
-      "www.dmart.in",
-      "digital.dmart.in",
-      "media.dmart.in",
-      "www.cleartrip.com",
-      "www.yatra.com",
-      "www.ixigo.com",
-      "www.easemytrip.com",
-      "www.oyorooms.com",
-      "www.airbnb.co.in",
-      "www.airbnb.com"
-    ];
-    DEVICE_TTL_MS = 9e4;
-    JOB_TTL_MS = 2e4;
-    DEVICE_HOURLY_CAP = 60;
-    RENDER_HOURLY_CAP = 12;
-    RENDER_BATTERY_FLOOR = 35;
-    MAX_BODY_BYTES = 3e6;
-    MAX_QUEUE = 40;
-    devices = /* @__PURE__ */ new Map();
-    jobs = /* @__PURE__ */ new Map();
-    waiters = /* @__PURE__ */ new Map();
-    results = /* @__PURE__ */ new Map();
-    COOKIE_ATTRIBUTES = /* @__PURE__ */ new Set([
-      "path",
-      "domain",
-      "expires",
-      "max-age",
-      "samesite",
-      "secure",
-      "httponly",
-      "priority",
-      "partitioned",
-      "version",
-      "comment",
-      "commenturl",
-      "discard",
-      "port"
-    ]);
-    SESSION_TTL_MS = Math.max(6e4, Number(process.env.T1S_DEVICE_SESSION_MS || 15 * 6e4));
-    SESSION_MAX_HOSTS = 60;
-    sessions = /* @__PURE__ */ new Map();
-    SECRET = String(process.env.T1S_EGRESS_SECRET || "t1s-device-egress-v1");
   }
 });
 
@@ -46000,7 +46000,14 @@ async function runLivePipeline(input, parsedIn, hooks) {
   let outcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
     const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2e3;
-    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || 15e3 : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || 12e3 : fastBudget;
+    const deviceCanServe = (() => {
+      try {
+        return devicePoolHasOptedIn();
+      } catch {
+        return false;
+      }
+    })();
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 12e3) : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
@@ -46089,6 +46096,7 @@ var init_searchOrchestrator = __esm({
     init_lastPrice();
     init_cache();
     init_logger();
+    init_devicePool();
     init_latencyBudget();
     init_queryUnderstanding();
     init_registry();

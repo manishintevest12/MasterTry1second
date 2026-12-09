@@ -18,6 +18,7 @@ import { canonicalCity, knownCityInText } from '../common/cityAlias';
 import { recordSourcePrices, enrichFailedWithLastPrice } from '../common/lastPrice';
 import { buildCacheKey, cacheGet, cachePut, cacheDel, revalidateInBackground } from '../common/cache';
 import { log } from '../common/logger';
+import { devicePoolHasOptedIn } from '../egress/devicePool';
 import { firstPaintMs, resultDeadlineMs } from './latencyBudget';
 import { aiAssistedUnderstanding, understandQuery } from '../query/queryUnderstanding';
 import { selectSources } from '../sources/registry';
@@ -2277,6 +2278,20 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
     // seller list looked like a three-partner app. The partners were all registered and working; they never got time.
     // Flights and hotels therefore get their own acquisition budget again (their workers are built for ~20 s), and the
     // visitor still gets the catalogue floor instantly plus the completed seller set on the next poll.
+    /**
+     * OWNER 9 Dec 2026 ("test kr ke batao ab result aa raha hai ki nahi sb ka"): measured on production with a device
+     * online, Goibibo, Booking.com, MakeMyTrip and Airbnb ALL ended as `DEADLINE_CUT (+12s budget)`. The jobs had been
+     * dispatched to the phone (the pool log shows goibibo and booking fetch jobs firing), but the hotels sweep gives up
+     * at 12s while those workers are built for 28-75s. The partners were never blocked; they were cut off mid-request.
+     *
+     * So when a phone can actually serve the gated partners, hotels and flights get the acquisition time their workers
+     * were built for. The visitor does not wait for it: the first paint is still the catalogue floor or the cached
+     * answer with pendingRefresh, and the next poll replays the completed seller set. With no phone online the budgets
+     * stay exactly as they were, because nothing would use the extra time.
+     */
+    const deviceCanServe = (() => {
+      try { return devicePoolHasOptedIn(); } catch { return false; }
+    })();
     const verticalBudget = parsed.vertical === 'cab'
       ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
       : parsed.vertical === 'grocery'
@@ -2291,9 +2306,9 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
         : parsed.vertical === 'creditcards'
           ? (Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12_000)
         : parsed.vertical === 'flights'
-          ? (Number(process.env.T1S_FLIGHTS_SWEEP_MS) || 15_000)
+          ? (Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22_000 : 15_000))
           : parsed.vertical === 'hotels'
-            ? (Number(process.env.T1S_HOTELS_SWEEP_MS) || 12_000)
+            ? (Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26_000 : 12_000))
             : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     // Owner 24 Oct OTA expansion: flights now carries 37 registered sources
