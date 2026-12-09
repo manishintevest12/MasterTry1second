@@ -1575,6 +1575,32 @@ apiRouter.post('/search', async (req, res) => {
       }
     }
   } catch { /* a fast answer is still a valid answer on its own */ }
+  // OWNER 9 Dec ("cab vertical mai kabhi ola aata hai, kabhi rapido aata hai, kabhi bharat taxi aata hai kabhi ni"):
+  // measured on production, the partners do not flap - the QUERY SHAPE decides who can answer. Ola/Rapido/Uber price a
+  // TRIP (both ends geocoded); Bharat Taxi/InDrive price a CITY. So "Indore" answers Bharat Taxi + InDrive, a route
+  // answers Ola + Rapido, and a locality that does not geocode answers nobody - each looking like a partner that
+  // randomly vanished. Rather than invent a fare, the answer now says which shape it is and what to add.
+  try {
+    if (String(input.vertical) === 'cab') {
+      const cabRows = ((((response as any)?.results) || []) as any[]);
+      const sellers = new Set(cabRows.map((r: any) => String(r?.seller || r?.vendor || '').toLowerCase()));
+      const missing = (['uber', 'ola', 'rapido'] as const).filter((p) => ![...sellers].some((sName) => sName.includes(p)));
+      if (missing.length) {
+        const label = missing.map((p) => (p === 'ola' ? 'Ola' : p === 'uber' ? 'Uber' : 'Rapido')).join(', ');
+        const asked = String(input.query || '');
+        const hasRoute = /\b(to|→)\b/i.test(asked);
+        const notice = hasRoute
+          ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} returns on the next scan.`
+          : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
+        const prevState = ((response as any)?.state) || {};
+        response = {
+          ...((response as any) || {}),
+          honestNotice: notice,
+          state: { ...prevState, honestNotice: notice },
+        } as any;
+      }
+    }
+  } catch { /* a notice must never break the answer */ }
   if (response && (response as any).results?.length) {
     // Everything the feed learns is remembered too, so "Ask Try1Second" starts from real history
     // rather than only from questions asked inside the assistant.

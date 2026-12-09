@@ -66176,6 +66176,26 @@ var init_routes = __esm({
         }
       } catch {
       }
+      try {
+        if (String(input.vertical) === "cab") {
+          const cabRows = response?.results || [];
+          const sellers = new Set(cabRows.map((r) => String(r?.seller || r?.vendor || "").toLowerCase()));
+          const missing = ["uber", "ola", "rapido"].filter((p) => ![...sellers].some((sName) => sName.includes(p)));
+          if (missing.length) {
+            const label = missing.map((p) => p === "ola" ? "Ola" : p === "uber" ? "Uber" : "Rapido").join(", ");
+            const asked = String(input.query || "");
+            const hasRoute = /\b(to|→)\b/i.test(asked);
+            const notice = hasRoute ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} returns on the next scan.` : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
+            const prevState = response?.state || {};
+            response = {
+              ...response || {},
+              honestNotice: notice,
+              state: { ...prevState, honestNotice: notice }
+            };
+          }
+        }
+      } catch {
+      }
       if (response && response.results?.length) {
         const r = response;
         if (!r.state?.pendingRefresh) {
