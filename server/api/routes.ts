@@ -1587,10 +1587,13 @@ apiRouter.post('/search', async (req, res) => {
       const missing = (['uber', 'ola', 'rapido'] as const).filter((p) => ![...sellers].some((sName) => sName.includes(p)));
       if (missing.length) {
         const label = missing.map((p) => (p === 'ola' ? 'Ola' : p === 'uber' ? 'Uber' : 'Rapido')).join(', ');
-        const asked = String(input.query || '');
-        const hasRoute = /\b(to|→)\b/i.test(asked);
-        const notice = hasRoute
-          ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} returns on the next scan.`
+        // Wording follows what the answer HOLDS, not the typed words: the pipeline normalises a city question into a
+        // route internally, which is how "Indore" kept getting the trip sentence. No trip row at all => the useful
+        // action is to add a drop location.
+        const hasTripRows = cabRows.some((r: any) => /uber|ola|rapido/i.test(String(r?.seller || r?.vendor || '')));
+        const verb = missing.length > 1 ? 'return' : 'returns';
+        const notice = hasTripRows
+          ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} ${verb} on the next scan.`
           : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
         const prevState = ((response as any)?.state) || {};
         response = {

@@ -66200,9 +66200,9 @@ var init_routes = __esm({
           const missing = ["uber", "ola", "rapido"].filter((p) => ![...sellers].some((sName) => sName.includes(p)));
           if (missing.length) {
             const label = missing.map((p) => p === "ola" ? "Ola" : p === "uber" ? "Uber" : "Rapido").join(", ");
-            const asked = String(input.query || "");
-            const hasRoute = /\b(to|→)\b/i.test(asked);
-            const notice = hasRoute ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} returns on the next scan.` : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
+            const hasTripRows = cabRows.some((r) => /uber|ola|rapido/i.test(String(r?.seller || r?.vendor || "")));
+            const verb = missing.length > 1 ? "return" : "returns";
+            const notice = hasTripRows ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} ${verb} on the next scan.` : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
             const prevState = response?.state || {};
             response = {
               ...response || {},
