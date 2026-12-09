@@ -46,7 +46,7 @@ const SELLERS: { key: string; name: string; slug: string; vertical: string; alia
   { key: 'ajio', name: 'AJIO', slug: 'ajio', vertical: 'ecommerce' },
   { key: 'nykaa', name: 'Nykaa', slug: 'nykaa', vertical: 'ecommerce' },
   { key: 'croma', name: 'Croma', slug: 'croma', vertical: 'ecommerce' },
-  { key: 'reliancedigital', name: 'Reliance Digital', slug: 'reliancedigital', vertical: 'ecommerce', aliases: ['reliance digital'] },
+  { key: 'reliancedigital', name: 'Reliance Digital', slug: 'reliance-digital', vertical: 'ecommerce', aliases: ['reliance digital'] },
   { key: 'tatacliq', name: 'Tata CLiQ', slug: 'tatacliq', vertical: 'ecommerce', aliases: ['tata cliq', 'tata neu'] },
   { key: 'shopsy', name: 'Shopsy', slug: 'shopsy', vertical: 'ecommerce' },
   { key: 'meesho', name: 'Meesho', slug: 'meesho', vertical: 'ecommerce' },
@@ -69,7 +69,7 @@ const SELLERS: { key: string; name: string; slug: string; vertical: string; alia
   { key: 'dominos', name: "Domino's", slug: 'dominos', vertical: 'food', aliases: ['domino s', 'domino'] },
   { key: 'pizzahut', name: 'Pizza Hut', slug: 'pizzahut', vertical: 'food', aliases: ['pizza hut'] },
   { key: 'kfc', name: 'KFC', slug: 'kfc', vertical: 'food' },
-  { key: 'burgerking', name: 'Burger King', slug: 'burger-king', vertical: 'food', aliases: ['burger king'] },
+  { key: 'burgerking', name: 'Burger King', slug: 'burgerking', vertical: 'food', aliases: ['burger king'] },
   { key: 'mcdonalds', name: "McDonald's", slug: 'mcdonalds', vertical: 'food', aliases: ['mcdonald s', 'mcdonald'] },
   { key: 'faasos', name: 'Faasos', slug: 'faasos', vertical: 'food' },
   // hotels
@@ -84,12 +84,12 @@ const SELLERS: { key: string; name: string; slug: string; vertical: string; alia
   { key: 'airbnb', name: 'Airbnb', slug: 'airbnb', vertical: 'hotels' },
   { key: 'cleartrip', name: 'Cleartrip', slug: 'cleartrip', vertical: 'hotels' },
   { key: 'expedia', name: 'Expedia', slug: 'expedia', vertical: 'hotels' },
-  { key: 'hotelscom', name: 'Hotels.com', slug: 'hotels-com', vertical: 'hotels', aliases: ['hotels com'] },
-  { key: 'treebo', name: 'Treebo', slug: 'treebo', vertical: 'hotels' },
+  { key: 'hotelscom', name: 'Hotels.com', slug: 'hotels', vertical: 'hotels', aliases: ['hotels com'] },
+  { key: 'treebo', name: 'Treebo', slug: 'treebohotels', vertical: 'hotels' },
   { key: 'fabhotels', name: 'FabHotels', slug: 'fabhotels', vertical: 'hotels' },
   // flights
   { key: 'indigo', name: 'IndiGo', slug: 'indigo', vertical: 'flights' },
-  { key: 'airindia', name: 'Air India', slug: 'air-india', vertical: 'flights', aliases: ['air india'] },
+  { key: 'airindia', name: 'Air India', slug: 'airindia', vertical: 'flights', aliases: ['air india'] },
   { key: 'akasa', name: 'Akasa Air', slug: 'akasa-air', vertical: 'flights', aliases: ['akasa air'] },
   { key: 'spicejet', name: 'SpiceJet', slug: 'spicejet', vertical: 'flights' },
   { key: 'airindiaexpress', name: 'Air India Express', slug: 'air-india-express', vertical: 'flights', aliases: ['air india express'] },
@@ -98,12 +98,12 @@ const SELLERS: { key: string; name: string; slug: string; vertical: string; alia
   { key: 'abhibus', name: 'AbhiBus', slug: 'abhibus', vertical: 'bus' },
   // cab
   { key: 'uber', name: 'Uber', slug: 'uber', vertical: 'cab' },
-  { key: 'ola', name: 'Ola', slug: 'ola', vertical: 'cab', aliases: ['ola cabs'] },
+  { key: 'ola', name: 'Ola', slug: 'olacabs', vertical: 'cab', aliases: ['ola cabs'] },
   { key: 'rapido', name: 'Rapido', slug: 'rapido', vertical: 'cab' },
   { key: 'blusmart', name: 'BluSmart', slug: 'blusmart', vertical: 'cab' },
   // movies
   { key: 'bookmyshow', name: 'BookMyShow', slug: 'bookmyshow', vertical: 'movies' },
-  { key: 'pvr', name: 'PVR INOX', slug: 'pvr', vertical: 'movies', aliases: ['pvr inox', 'inox'] },
+  { key: 'pvr', name: 'PVR INOX', slug: 'pvrcinemas', vertical: 'movies', aliases: ['pvr inox', 'inox'] },
   { key: 'district', name: 'District by Zomato', slug: 'district', vertical: 'movies' },
   // finance
   { key: 'bankbazaar', name: 'BankBazaar', slug: 'bankbazaar', vertical: 'creditcards' },
@@ -112,6 +112,9 @@ const SELLERS: { key: string; name: string; slug: string; vertical: string; alia
   { key: 'coverfox', name: 'Coverfox', slug: 'coverfox', vertical: 'insurance' },
   { key: 'insurancedekho', name: 'InsuranceDekho', slug: 'insurancedekho', vertical: 'insurance' },
   { key: 'cred', name: 'CRED', slug: 'cred', vertical: 'creditcards' },
+  // NOTE (9 Dec, measured): Amazon Fresh, More Supermarket and BluSmart have no coupon page on this site at any slug
+  // we probed, so they are deliberately left out — the exit sheet shows their own offers page only. Never map a seller
+  // to a page that is about a different merchant just to fill the slot.
   // gift cards
   { key: 'woohoo', name: 'Woohoo', slug: 'woohoo', vertical: 'giftcards' },
   { key: 'gyftr', name: 'Gyftr', slug: 'gyftr', vertical: 'giftcards' },

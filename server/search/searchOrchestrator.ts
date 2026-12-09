@@ -2281,6 +2281,15 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
       ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
       : parsed.vertical === 'grocery'
         ? (Number(process.env.T1S_GROCERY_SWEEP_MS) || 30_000)
+        // OWNER 9 Dec ("all 13 verticals"): credit cards answered ZERO rows forever, on every fresh process, with
+        // sourcesAttempted empty. Traced: the pipeline DOES select CardInsider/Paisabazaar/BankBazaar, but they were
+        // being cut at the 2 s fast budget — CardInsider reads an issuer index and then card pages, which measures
+        // 3-8 s — so every run produced DEADLINE_CUT, the empty answer was negative-cached, and the vertical could
+        // never fill. Its sources are slow by nature and its prices do not move minute to minute, so it gets a real
+        // acquisition budget like grocery/flights/hotels: the visitor still gets an instant first paint and the next
+        // poll carries the cards.
+        : parsed.vertical === 'creditcards'
+          ? (Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12_000)
         : parsed.vertical === 'flights'
           ? (Number(process.env.T1S_FLIGHTS_SWEEP_MS) || 15_000)
           : parsed.vertical === 'hotels'
