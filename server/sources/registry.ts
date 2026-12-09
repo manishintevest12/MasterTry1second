@@ -239,7 +239,13 @@ export function selectSources(query: ParsedQuery, opts: { allowStale?: boolean; 
     // A slow source is served from the catalogue warmer - unless a phone can fetch it, in which case it is fast
     // enough to run inside the search itself (see devicePoolCanFetch above).
     if (!opts.includeSlow && SLOW_SOURCE_IDS.has(s.id) && !devicePoolCanFetch()) return false;
-    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical)) return false;
+    // OWNER 9 Dec ("onion tho flipkart, amazon sb pr hai tho wo sb v tho aana chaiye"): Amazon, Flipkart, JioMart and
+    // Snapdeal list fresh produce under their grocery storefronts, but they are registered as ECOMMERCE sources, so a
+    // grocery search never asked them and the comparison stopped at the 10-minute apps. A grocery search now also
+    // considers the marketplaces that really sell groceries; fashion/electronics-only sources stay out.
+    const GROCERY_CAPABLE = /amazon|flipkart|jiomart|snapdeal|dmart|bigbasket|instamart|zepto|blinkit/i;
+    const groceryViaMarketplace = vertical === 'grocery' && s.verticals.includes('ecommerce') && GROCERY_CAPABLE.test(s.id);
+    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical) && !groceryViaMarketplace) return false;
     if (!mandated && !canAttempt(s.id)) return false;
     // A mandated partner whose circuit is open is probed on its own clock instead of every search.
     if (mandated && !canAttempt(s.id) && !mandatedProbeDue(s.id)) return false;

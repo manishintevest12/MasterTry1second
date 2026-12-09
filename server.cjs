@@ -36589,7 +36589,9 @@ function selectSources(query, opts = {}) {
     const mandated = isMandatedSource(s.id);
     if (!s.enabled && !mandated) return false;
     if (!opts.includeSlow && SLOW_SOURCE_IDS.has(s.id) && !devicePoolCanFetch()) return false;
-    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical)) return false;
+    const GROCERY_CAPABLE = /amazon|flipkart|jiomart|snapdeal|dmart|bigbasket|instamart|zepto|blinkit/i;
+    const groceryViaMarketplace = vertical === "grocery" && s.verticals.includes("ecommerce") && GROCERY_CAPABLE.test(s.id);
+    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical) && !groceryViaMarketplace) return false;
     if (!mandated && !canAttempt(s.id)) return false;
     if (mandated && !canAttempt(s.id) && !mandatedProbeDue(s.id)) return false;
     if (s.requiresAuthorization && !s.config.apiKey && s.method !== "partner_feed") return false;
