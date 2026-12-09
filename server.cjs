@@ -4405,6 +4405,7 @@ __export(devicePool_exports, {
   completeJob: () => completeJob,
   deviceEgressAvailable: () => deviceEgressAvailable,
   deviceEgressFetch: () => deviceEgressFetch,
+  devicePoolHasOptedIn: () => devicePoolHasOptedIn,
   devicePoolStatus: () => devicePoolStatus,
   deviceRenderAvailable: () => deviceRenderAvailable,
   deviceRenderFetch: () => deviceRenderFetch,
@@ -4630,6 +4631,9 @@ function deviceEgressFetch(url, opts = {}) {
 function deviceEgressAvailable(host) {
   const h = String(host || "").toLowerCase();
   return [...devices.values()].some((d) => eligible(d, h, "fetch"));
+}
+function devicePoolHasOptedIn() {
+  return [...devices.values()].some((d) => d.optIn && now() - d.lastSeen <= DEVICE_TTL_MS);
 }
 function deviceRenderAvailable(host) {
   const h = String(host || "").toLowerCase();
@@ -36022,7 +36026,8 @@ function isMandatedSource(id) {
 }
 function devicePoolCanFetch() {
   try {
-    return deviceEgressAvailable("");
+    if (deviceEgressAvailable("")) return true;
+    return devicePoolHasOptedIn();
   } catch {
     return false;
   }
@@ -44459,6 +44464,7 @@ __export(searchOrchestrator_exports, {
   filterRowsByAge: () => filterRowsByAge,
   floorWindows: () => floorWindows,
   gateTravelDateResponse: () => gateTravelDateResponse,
+  mergeCatalogueRows: () => mergeCatalogueRows,
   namesOtherCity: () => namesOtherCity,
   peekCachedAnswer: () => peekCachedAnswer,
   questionKeyOf: () => questionKeyOf,
@@ -45090,6 +45096,41 @@ async function catalogueFloorAnswer(input, startMs = Date.now()) {
   const answer = await progressiveCatalogueResponse(vertical, parsed, offers, startMs, true);
   return answer;
 }
+function normSeller(v) {
+  return String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function mergeCatalogueRows(results2, extra) {
+  const have = new Set(results2.map((r) => normSeller(r?.provider)));
+  const out = [...results2];
+  let added = 0;
+  for (const row of extra || []) {
+    const key = normSeller(row?.provider);
+    if (!key || have.has(key)) continue;
+    have.add(key);
+    out.push(row);
+    added += 1;
+  }
+  return { rows: out, added };
+}
+async function withCatalogueCoverage(input, answer) {
+  try {
+    if (answer.state?.pendingRefresh === true) return answer;
+    const vertical = String(answer.query?.vertical || input.vertical || "");
+    if (!vertical) return answer;
+    const floor = await catalogueFloorAnswer(input, Date.now()).catch(() => null);
+    const extra = floor?.results || [];
+    if (!extra.length) return answer;
+    const merged = mergeCatalogueRows(answer.results || [], extra);
+    if (!merged.added) return answer;
+    return {
+      ...answer,
+      results: merged.rows,
+      state: { ...answer.state || {}, catalogueCoverage: merged.added }
+    };
+  } catch {
+    return answer;
+  }
+}
 async function runSearch(input) {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : "";
   if (repeatKey) {
@@ -45100,11 +45141,12 @@ async function runSearch(input) {
   const vertical = response.query?.vertical || input.vertical;
   const results2 = dropExcludedOffers(vertical, response.results || []);
   const answer = results2.length === (response.results || []).length ? response : { ...response, results: results2 };
-  if (repeatKey && answer.state?.pendingRefresh !== true) {
+  const covered = await withCatalogueCoverage(input, answer);
+  if (repeatKey && covered.state?.pendingRefresh !== true) {
     if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
-    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: answer });
+    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: covered });
   }
-  return answer;
+  return covered;
 }
 async function runSearchPolled(input, deadlineMs = 15e3) {
   const deadline = Date.now() + deadlineMs;

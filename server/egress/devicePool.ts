@@ -322,6 +322,16 @@ export function deviceEgressAvailable(host?: string): boolean {
  * phone — real device, real residential IP, real WebView — is the one place that challenge is meant to be solved, so
  * the render is done there and only the finished DOM comes back to us.
  */
+/**
+ * Is the pool real - i.e. does at least one phone exist that has agreed to help and is still checking in?
+ * Deliberately broader than deviceEgressAvailable: eligibility flickers for 30s after every job (rotation) and the
+ * moment a phone leaves the foreground, so selection must not ride on that instant. A device that never opted in
+ * still does not count, because it can never answer a job.
+ */
+export function devicePoolHasOptedIn(): boolean {
+  return [...devices.values()].some((d) => d.optIn && now() - d.lastSeen <= DEVICE_TTL_MS);
+}
+
 export function deviceRenderAvailable(host?: string): boolean {
   const h = String(host || '').toLowerCase();
   return [...devices.values()].some((d) => eligible(d, h, 'render'));

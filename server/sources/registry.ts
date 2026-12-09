@@ -8,7 +8,7 @@
 import type { ParsedQuery, SourceConfig, VerticalId } from '../types';
 import { settings } from '../common/settings';
 import { canAttempt, getHealth, mandatedProbeDue } from './health';
-import { deviceEgressAvailable } from '../egress/devicePool';
+import { deviceEgressAvailable, devicePoolHasOptedIn } from '../egress/devicePool';
 import { allVerticalWorkers } from '../workers/verticals';
 import { log } from '../common/logger';
 
@@ -215,7 +215,15 @@ const SLOW_SOURCE_IDS = new Set(['w_hotels_goibibo', 'w_hotels_booking', 'w_hote
  * as before: the warmer keeps them in the catalogue and nothing times out inside a search.
  */
 function devicePoolCanFetch(): boolean {
-  try { return deviceEgressAvailable(''); } catch { return false; }
+  try {
+    if (deviceEgressAvailable('')) return true;
+    // OWNER 9 Dec: eligibility flickers - a phone is ineligible for 30s after serving a job (rotation) and drops
+    // out the moment it leaves the foreground. Gating SELECTION on that instant meant Goibibo/Booking/MMT hotels
+    // were dropped from the sweep most of the time, so they never even reached the ladder. A pool that holds ANY
+    // phone is enough to select them: the worker's own ladder still decides per request whether a device answers,
+    // and falls back to direct/browser when none does.
+    return devicePoolHasOptedIn();
+  } catch { return false; }
 }
 
 export function isSlowSource(id: string): boolean { return SLOW_SOURCE_IDS.has(id); }
