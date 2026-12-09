@@ -30,7 +30,7 @@ import { handleAlexaRequest, type AlexaRequestEnvelope } from '../alexa/handler'
 import { liveSearchForVoice } from '../alexa/searchClient';
 import { orderFlightRowsLast } from '../search/feedOrder';
 import { resultDeadlineMs } from '../search/latencyBudget';
-import { isAccessoryOfQuery } from '../search/queryRelevance';
+import { isAccessoryOfQuery, isFlavouredFormOfProduce } from '../search/queryRelevance';
 import { basketVerdict, bestUnitPricesPerStore, computeStoreTotals, unitPriceOf, type BasketItemIn, type ItemCompare, type StoreOfferIn } from '../smartcart/basket';
 import { sourcesStatusReport } from '../sources/registry';
 import { parseRouteQuery, resolveCabQuery } from '../verticals/verticalEngine';
@@ -2887,6 +2887,9 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     // for 'mobile power banks'. Demoted below the majority tier (shared guard with
     // the catalogue-replay gate in server/search/queryRelevance.ts).
     if (isAccessoryOfQuery(String(o.title || ''), String(input.query || ''))) hit = Math.min(hit, 0.4);
+    // OWNER 9 Dec ("onion dhoondo tho onion chips v aa jata hai"): a produce query names the fresh item; a row
+    // flavoured or processed from it is a different product, so it drops to the bottom exactly like an accessory.
+    if (isFlavouredFormOfProduce(String(o.title || ''), String(input.query || ''))) hit = 0;
     // Finance rows carry their comparable value in attributes when the page publishes
     // a rate/premium schedule rather than one purchasable price — those are valued.
     const financeAttrValued = ['loans', 'insurance', 'creditcards', 'banking'].includes(String((o as any).vertical))

@@ -140,6 +140,31 @@ export function isOffCategoryForStaple(title: string, rawQuery: string): boolean
   return PERSONAL_CARE_TYPE_RE.test(t);
 }
 
+/** Bare produce/ingredient nouns: the shopper wants the fresh item, not a product made from it. */
+const PRODUCE_RE = /\b(onion|onions|pyaz|pyaaz|kanda|potato|potatoes|aloo|tomato|tomatoes|tamatar|garlic|lehsun|ginger|adrak|chilli|chilli|mirchi|capsicum|shimla\s*mirch|cucumber|kheera|cabbage|patta\s*gobhi|carrot|gajar|cauliflower|gobhi|brinjal|baingan|okra|bhindi|spinach|palak|coriander|dhaniya|mint|pudina|beans|peas|matar|lemon|nimbu|apple|seban|banana|kela|mango|aam|orange|santra|grapes|angoor|papaya|watermelon|tarbooj|pomegranate|anar|guava|amrud|pineapple|ananas|coconut|nariyal)\b/;
+
+/** Words that mean the row is a DIFFERENT product built from (or flavoured like) that produce. */
+const PROCESSED_FORM_RE = /\b(chips?|wafers?|namkeen|bhujia|sev|kurkure|noodles?|maggi|pasta|sauce|ketchup|powder|masala|soup|pickle|achar|papad|biscuits?|cookies?|snacks?|instant|ready\s*to\s*eat|seasoning|dip|paste|puree|juice|squash|flavou?r(ed|ing)?|granules?|cubes?|crushed|dried|dehydrated|no\s*onion|no\s*garlic|biryani|pulao|paratha|samosa|kabab|tikka|pizza|burger)\b/;
+
+/**
+ * OWNER 9 Dec (screenshot: "onion" showed Maggi No-Onion-No-Garlic noodles and Lay's Cream & Onion chips as
+ * cheaper partners): a produce query names the FRESH item, and a row whose title carries a flavour/processed
+ * marker is a different product, not a cheaper seller of it. The shopper who types "onion" is never shopping
+ * for onion-flavoured chips, so those rows must not sit in the same comparison.
+ */
+export function isFlavouredFormOfProduce(title: string, rawQuery: string): boolean {
+  const t = String(title || '').replace(/\([^)]*\)/g, ' ').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  const q = String(rawQuery || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  if (!t.trim() || !q.trim()) return false;
+  // The shopper explicitly asked for the processed thing ("onion powder", "potato chips") - leave those alone.
+  if (PROCESSED_FORM_RE.test(q)) return false;
+  if (!PRODUCE_RE.test(q)) return false;
+  // The query must be the produce itself, not a dish that happens to contain it.
+  const qTokens = q.split(/\s+/).filter((w) => w.length > 1);
+  if (qTokens.length > 2) return false;
+  return PROCESSED_FORM_RE.test(t);
+}
+
 /** True when the catalogue row is relevant to the typed query. */
 export function passesQueryRelevance(
   offer: { title?: string; brand?: string | null; attributes?: Record<string, string> | null },
