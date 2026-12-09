@@ -215,6 +215,35 @@ export async function recipeFor(
   ]);
 }
 
+/**
+ * Store a recipe that came from somewhere other than the local stealth browser — today that is a PHONE harvest.
+ *
+ * OWNER 9 Dec: "worker aisa bna dete ki DataDome/Akamai rok hi naa ske". MEASURED today on this host with the real
+ * system Chrome: Booking.com answers the harvest browser with HTTP 202 and MMT with a 200 stub, zero data endpoints
+ * captured — the local browser cannot win those two edges (Booking detects the automation channel, MMT/Akamai is at
+ * the IP/ASN). A real phone is the one client those edges are built to serve, so the phone does the RARE harvest and
+ * hands back the endpoint + headers + cookies; this function banks that recipe so curl_cffi can replay it for every
+ * later search without a browser at all.
+ */
+export function putRecipe(id: string, recipe: EndpointRecipe): void {
+  const stamped = { ...recipe, id, capturedAt: recipe.capturedAt || Date.now() };
+  memory.set(id, stamped);
+  const file = cacheFile();
+  if (!file) return;
+  try {
+    const all = JSON.parse(fs.readFileSync(file, 'utf8') || '{}');
+    all[id] = stamped;
+    fs.writeFileSync(file, JSON.stringify(all));
+  } catch { /* memory-only is fine; the next search re-harvests */ }
+}
+
+/** Read a banked recipe without ever triggering a harvest (used by the phone-harvest wait loop). */
+export function getRecipe(id: string): EndpointRecipe | null {
+  const hit = memory.get(id) || readPersisted(id) || null;
+  if (hit) memory.set(id, hit);
+  return hit;
+}
+
 /** Drop a recipe (the endpoint moved, or the edge revoked the cookies). */
 export function forgetRecipe(id: string): void {
   memory.delete(id);

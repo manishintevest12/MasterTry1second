@@ -225,7 +225,14 @@ def harvest(req):
             try:
                 browser = p.chromium.launch(channel="chromium", headless=headless, args=launch_args)
             except Exception:
-                browser = p.chromium.launch(headless=headless, args=launch_args)
+                # MEASURED 9 Dec: on this host (and on the VPS) Playwright's bundled browser is NOT installed, so the
+                # harvest died with "Executable doesn't exist at /root/.cache/ms-playwright/..." and the endpoint rung
+                # silently produced nothing for every seller. The system Chrome IS installed, so use it by channel
+                # before giving up on a bare launch.
+                try:
+                    browser = p.chromium.launch(channel="chrome", headless=headless, args=launch_args)
+                except Exception:
+                    browser = p.chromium.launch(headless=headless, args=launch_args)
             ctx = browser.new_context(
                 user_agent=("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                             "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),

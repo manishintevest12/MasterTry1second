@@ -16,7 +16,7 @@ import { fillMoviePricesFromBand, movieAnswerIsUnpricedSnapshot } from '../searc
 import { cachedRead } from './readPathCache';
 import { enforceAccountKind, requestedAccountKind } from '../search/accountTypeGate';
 import { proxyPoolStatus } from '../common/proxyRotator';
-import { registerDevice, pollJob, completeJob, devicePoolStatus, verifyDeviceToken } from '../egress/devicePool';
+import { registerDevice, pollJob, completeJob, devicePoolStatus, verifyDeviceToken, harvestStatus } from '../egress/devicePool';
 import { runProxyDiscovery, listStoredProxies } from '../common/proxyDiscovery';
 import { resolveEcomDepartment } from '../lens/ecomDepartments';
 import { recallGood, recallGoodForVertical, rememberGood } from '../search/lastKnownGood';
@@ -5154,6 +5154,35 @@ apiRouter.get('/deals/for-seller', async (req, res) => {
   } catch { res.json({ success: true, deals: [], best: { offer: null, coupon: null } }); }
 });
 
+/**
+ * Admin: prove the vault end-to-end for one seller — banked recipe or not, which endpoint it picks, and what a replay
+ * returns. This is the measurable check for "worker aisa bna dete ki DataDome/Akamai rok hi naa ske": once a phone has
+ * harvested, this route replays the seller's own endpoint with curl_cffi and reports the bytes that came back.
+ */
+apiRouter.get('/admin/vault-probe', authMiddleware, requireAdmin, async (req, res) => {
+  try {
+    const { vaultReplay, vaultReady } = await import('../acquisition/vaultReplay');
+    const page = String(req.query.page || '');
+    if (!/^https:\/\//i.test(page)) return res.status(400).json({ success: false, error: 'page must be an https url' });
+    const want = String(req.query.want || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const must = String(req.query.must || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const ready = vaultReady(page, String(req.query.id || ''));
+    const out = await vaultReplay({
+      id: String(req.query.id || 'probe'),
+      pageUrl: page,
+      want: want.length ? want : ['graphql', 'search', 'hotel', 'listing'],
+      must: must.length ? must : [],
+      timeoutMs: 15_000,
+    });
+    res.json({
+      success: true,
+      ready,
+      replayed: Boolean(out),
+      ...(out ? { via: out.via, endpoint: out.endpoint, ageMs: out.ageMs, bytes: out.body.length, sample: out.body.slice(0, 300) } : {}),
+    });
+  } catch (e: any) { res.status(500).json({ success: false, error: String(e?.message || e).slice(0, 200) }); }
+});
+
 /** Admin: coupon coverage per vertical — how many of our sellers have a live coupon page right now. */
 apiRouter.get('/admin/coupon-coverage', authMiddleware, requireAdmin, async (_req, res) => {
   try {
@@ -5896,6 +5925,8 @@ apiRouter.get('/egress/job', async (req, res) => {
         id: job.id,
         kind: job.kind,
         ...(job.waitMs ? { waitMs: job.waitMs } : {}),
+        // harvest jobs: which page requests the phone should capture (a render returns DOM, a harvest returns endpoints)
+        ...(job.want && job.want.length ? { want: job.want } : {}),
         url: job.url,
         method: job.method,
         headers: job.headers,
@@ -5920,13 +5951,16 @@ apiRouter.post('/egress/result', async (req, res) => {
     tookMs: Number(req.body?.tookMs) || 0,
     // The phone's own response headers (set-cookie above all): the session it earned is reused instead of re-won.
     headers: req.body?.headers && typeof req.body.headers === 'object' ? req.body.headers : undefined,
+    // harvest jobs: the data endpoints the page called plus the cookies the edge accepted. Banked as a recipe so
+    // curl_cffi can replay the seller's own endpoint for every later search without a browser.
+    harvest: req.body?.harvest && typeof req.body.harvest === 'object' ? req.body.harvest : undefined,
   });
   res.json({ success: accepted });
 });
 
 // Owner-only view of the pool (no identities: devices are HMACs, never keys or numbers).
 apiRouter.get('/egress/stats', async (req, res) => {
-  res.json({ success: true, ...devicePoolStatus() });
+  res.json({ success: true, ...harvestStatus(), ...devicePoolStatus() });
 });
 
 // ============ Rewards: referrals & spins (Section 18) ============

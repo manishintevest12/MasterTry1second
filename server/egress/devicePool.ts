@@ -27,6 +27,7 @@
  * invented and nothing is retried in a loop.
  */
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { putRecipe, getRecipe } from '../acquisition/endpointRecipe';
 
 export interface DeviceHello {
   deviceKey: string;
@@ -61,8 +62,14 @@ export interface DeviceRecord {
 
 export interface DeviceJob {
   id: string;
-  /** `fetch` = plain HTTPS GET by the phone; `render` = load the page in a WebView and return the final DOM. */
-  kind: 'fetch' | 'render';
+  /**
+   * `fetch` = plain HTTPS GET by the phone; `render` = load the page in a WebView and return the final DOM;
+   * `harvest` = load the page in a WebView and return the DATA ENDPOINTS it called (url, method, headers, body) plus
+   * the cookies the edge accepted — the one thing a real phone can win and our server cannot.
+   */
+  kind: 'fetch' | 'render' | 'harvest';
+  /** harvest jobs: substrings that mark a request as interesting ("graphql", "searchresults", "hotel"). */
+  want?: string[];
   /** How long the phone should let the page settle before reading the DOM (render jobs only). */
   waitMs?: number;
   url: string;
@@ -198,9 +205,21 @@ function deviceId(deviceKey: string): string {
 
 function now(): number { return Date.now(); }
 
-function eligible(d: DeviceRecord, host: string, kind: 'fetch' | 'render' = 'fetch'): boolean {
+/**
+ * Recipe id a PHONE harvest banks under. Deliberately separate from the local-browser recipes (`mmt_hotels` etc.) so a
+ * failed local harvest can never overwrite what a real device won.
+ */
+export const harvestRecipeId = (host: string): string => `devharvest:${String(host || '').toLowerCase()}`;
+
+/** What the pool has actually banked, for /api/egress/stats — proof the harvest path is working, not a promise. */
+const harvestBanked: Array<{ host: string; at: number; requests: number }> = [];
+export function harvestStatus(): { banked: Array<{ host: string; at: number; requests: number }>; capableHosts: number } {
+  return { banked: harvestBanked.slice(-20), capableHosts: [...devices.values()].filter((d) => d.optIn && d.webview).length };
+}
+
+function eligible(d: DeviceRecord, host: string, kind: 'fetch' | 'render' | 'harvest' = 'fetch'): boolean {
   if (!d.optIn) return false;
-  if (kind === 'render') {
+  if (kind === 'render' || kind === 'harvest') {
     if (!d.webview) return false;
     if (d.battery !== null && d.battery < RENDER_BATTERY_FLOOR) return false;
     if (now() - d.hourStartedAt > 3_600_000) { d.hourStartedAt = now(); d.rendersThisHour = 0; }
@@ -253,7 +272,7 @@ export function verifyDeviceToken(id: string, token: string): boolean {
 /** Queue one job and hand it to the best device. Returns the job id, or null when the URL is not ours to fetch. */
 export function enqueueJob(
   url: string,
-  opts: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string; kind?: 'fetch' | 'render'; waitMs?: number } = {},
+  opts: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string; kind?: 'fetch' | 'render' | 'harvest'; waitMs?: number; want?: string[] } = {},
 ): string | null {
   if (!hostAllowed(url)) return null;
   if (jobs.size >= MAX_QUEUE) {
@@ -262,11 +281,12 @@ export function enqueueJob(
     if (jobs.size >= MAX_QUEUE) return null;
   }
   const host = new URL(url).hostname.toLowerCase();
-  const kind: 'fetch' | 'render' = opts.kind === 'render' ? 'render' : 'fetch';
+  const kind: 'fetch' | 'render' | 'harvest' = opts.kind === 'render' ? 'render' : opts.kind === 'harvest' ? 'harvest' : 'fetch';
   const job: DeviceJob = {
     id: randomUUID(),
     kind,
-    ...(kind === 'render' ? { waitMs: Math.max(1_500, Math.min(Number(opts.waitMs) || 6_000, 12_000)) } : {}),
+    ...(kind === 'render' || kind === 'harvest' ? { waitMs: Math.max(1_500, Math.min(Number(opts.waitMs) || 6_000, 15_000)) } : {}),
+    ...(kind === 'harvest' ? { want: (opts.want || []).map((w) => String(w).toLowerCase()).slice(0, 8) } : {}),
     url, host,
     method: opts.method === 'POST' ? 'POST' : 'GET',
     headers: opts.headers || {},
@@ -297,7 +317,7 @@ function dispatch(job: DeviceJob): void {
   chosen.lastJobAt = now();
   chosen.lastHost = job.host;
   chosen.jobsThisHour += 1;
-  if (job.kind === 'render') { chosen.rendersThisHour += 1; chosen.renders += 1; }
+  if (job.kind === 'render' || job.kind === 'harvest') { chosen.rendersThisHour += 1; chosen.renders += 1; }
   const waiting = waiters.get(chosen.id);
   if (waiting && waiting.length) {
     const resolve = waiting.shift()!;
@@ -331,7 +351,18 @@ export function pollJob(id: string, maxWaitMs = 12_000): Promise<DeviceJob | nul
   });
 }
 
-export function completeJob(id: string, jobId: string, out: { status: number; body?: string; contentType?: string; error?: string; tookMs?: number; headers?: Record<string, string> }): boolean {
+export interface DeviceHarvestPayload {
+  /** The XHR/fetch calls the page made, in the shape the recipe vault already replays. */
+  requests?: Array<{ url?: string; method?: string; status?: number; contentType?: string; headers?: Record<string, string>; postData?: string; body?: string; keys?: string[] }>;
+  cookies?: Record<string, string>;
+  userAgent?: string;
+}
+
+export function completeJob(
+  id: string,
+  jobId: string,
+  out: { status: number; body?: string; contentType?: string; error?: string; tookMs?: number; headers?: Record<string, string>; harvest?: DeviceHarvestPayload },
+): boolean {
   const job = jobs.get(String(jobId));
   if (!job || job.claimedBy !== id) return false;
   job.state = 'done';
@@ -343,6 +374,41 @@ export function completeJob(id: string, jobId: string, out: { status: number; bo
     const ok = !out.error && Number(out.status) > 0 && Number(out.status) < 500;
     if (ok) rec.ok += 1; else { rec.fail += 1; rec.cooldownUntil = now() + 60_000; }
   }
+  // A harvest result is a RECIPE, not a page: bank it so curl_cffi can replay the seller's own endpoint for every
+  // later search. Nothing is banked when the phone saw no data endpoint — an empty recipe would only pretend.
+  if (job.kind === 'harvest') {
+    const h = out.harvest || {};
+    const requests = (h.requests || []).filter((r) => r && typeof r.url === 'string' && /^https:\/\//i.test(r.url));
+    if (requests.length) {
+      try {
+        putRecipe(harvestRecipeId(job.host), {
+          id: harvestRecipeId(job.host),
+          host: job.host,
+          pageUrl: job.url,
+          capturedAt: now(),
+          userAgent: h.userAgent,
+          cookies: h.cookies || {},
+          requests: requests.map((r) => ({
+            url: String(r.url),
+            method: String(r.method || 'GET').toUpperCase(),
+            status: Number(r.status) || 200,
+            contentType: String(r.contentType || ''),
+            headers: r.headers || {},
+            postData: String(r.postData || ''),
+            bodyLen: String(r.body || '').length,
+            score: 0,
+            sample: '',
+            keys: r.keys || [],
+          })),
+        });
+        harvestBanked.push({ host: job.host, at: now(), requests: requests.length });
+      } catch { /* vault unavailable: the caller simply re-requests a harvest next time */ }
+    }
+    const harvestWaiter = results.get(job.id);
+    if (harvestWaiter) { clearTimeout(harvestWaiter.timer); results.delete(job.id); harvestWaiter.resolve({ status: 200, body: '', contentType: '', tookMs: 0, headers: {} }); }
+    return true;
+  }
+
   const waiter = results.get(job.id);
   if (!waiter) return true;
   clearTimeout(waiter.timer);
@@ -472,4 +538,59 @@ export function resetDevicePool(): void {
   devices.clear(); jobs.clear(); waiters.clear();
   for (const w of results.values()) clearTimeout(w.timer);
   results.clear();
+}
+
+
+/**
+ * Is a phone online that could HARVEST this host right now (load the page in a WebView and hand back its data
+ * endpoints)? Same capability as a render, which is why it shares the render budget.
+ */
+export function deviceHarvestAvailable(host?: string): boolean {
+  const h = String(host || '').toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, 'harvest'));
+}
+
+/**
+ * Ask a phone to harvest a seller's data endpoint and bank it as a replayable recipe.
+ *
+ * This is the answer to "worker aisa bna dete ki DataDome/Akamai rok hi naa ske": the phone is the client those edges
+ * are built to serve, so it wins the challenge ONCE; every later search replays the endpoint it captured with
+ * curl_cffi and no browser at all. Resolves the banked recipe, or null when no phone could serve it in time.
+ */
+export async function requestDeviceHarvest(
+  url: string,
+  want: string[],
+  opts: { waitMs?: number; timeoutMs?: number; maxAgeMs?: number } = {},
+): Promise<EndpointRecipeLike | null> {
+  let host = '';
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return null; }
+  const id = harvestRecipeId(host);
+  // A recipe the edge has already revoked must not be handed back as if it were fresh: age is the only signal we have
+  // locally, and a stale one would be replayed, refused and dropped on every single search.
+  const maxAge = Math.max(60_000, Number(opts.maxAgeMs) || 45 * 60_000);
+  const existing = getRecipe(id);
+  if (existing && now() - Number((existing as any).capturedAt || 0) < maxAge) return existing as EndpointRecipeLike;
+  if (!deviceHarvestAvailable(host)) return null;
+  const waitMs = Math.max(3_000, Math.min(Number(opts.waitMs) || 9_000, 15_000));
+  const timeoutMs = Math.max(10_000, Math.min(Number(opts.timeoutMs) || waitMs + 12_000, 30_000));
+  const jobId = enqueueJob(url, { kind: 'harvest', waitMs, want });
+  if (!jobId) return null;
+  const started = now();
+  return await new Promise((resolve) => {
+    const tick = setInterval(() => {
+      const recipe = getRecipe(id);
+      if (recipe) { clearInterval(tick); resolve(recipe as EndpointRecipeLike); return; }
+      if (now() - started > timeoutMs) { clearInterval(tick); jobs.delete(jobId); resolve(null); }
+    }, 500);
+  });
+}
+
+/** Minimal shape this module needs from a banked recipe (kept local so the pool never imports the vault's types). */
+export interface EndpointRecipeLike {
+  id: string;
+  host: string;
+  pageUrl: string;
+  capturedAt: number;
+  cookies: Record<string, string>;
+  requests: Array<{ url: string; method: string; headers: Record<string, string>; postData?: string; keys?: string[]; status?: number; contentType?: string }>;
 }

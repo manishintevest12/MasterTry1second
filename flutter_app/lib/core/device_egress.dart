@@ -135,11 +135,14 @@ class DeviceEgress {
       if (reg == null) return;
       final job = await _poll(reg);
       if (job == null) return;
-      final isRender = '${job['kind']}' == 'render';
-      if (isRender && _rendersThisHour >= maxRendersPerHour) return;
+      final kind = '${job['kind']}';
+      final isRender = kind == 'render';
+      final isHarvest = kind == 'harvest';
+      // A harvest loads a page in the WebView too, so it costs the same budget as a render.
+      if ((isRender || isHarvest) && _rendersThisHour >= maxRendersPerHour) return;
       _jobsThisHour++;
-      final result = isRender ? await _render(job) : await _perform(job);
-      if (isRender && (result['status'] as int? ?? 0) > 0) _rendersThisHour++;
+      final result = isHarvest ? await _harvest(job) : (isRender ? await _render(job) : await _perform(job));
+      if ((isRender || isHarvest) && (result['status'] as int? ?? 0) > 0) _rendersThisHour++;
       await _report(reg, job['id'] as String, result);
     } catch (_) {
       _failed++;
@@ -327,6 +330,159 @@ class DeviceEgress {
       } catch (_) {
         /* nothing to clean */
       }
+    }
+  }
+
+  /// HARVEST: load the page in the hidden WebView and hand back the DATA ENDPOINTS it called.
+  ///
+  /// OWNER 9 Dec: "worker aisa bna dete ki DataDome/Akamai rok hi naa ske next time se". The page's own XHR/fetch
+  /// calls carry exactly the data we want, and the phone is the one client Booking.com / MMT are built to serve. So the
+  /// phone wins the challenge ONCE, reports the endpoint url + headers + body it used and the cookies the edge gave
+  /// it, and the server replays that endpoint with curl_cffi for every later search — no browser, no render.
+  ///
+  /// The recording is plain JS instrumentation of fetch/XHR, injected before the page's own scripts run. Nothing of the
+  /// user's is read: only the URLs the seller's own page requested, their headers and bodies, and document.cookie.
+  static Future<Map<String, Object?>> _harvest(Map<String, dynamic> job) async {
+    final started = DateTime.now();
+    final jobId = job['id'] as String;
+    final url = '${job['url']}';
+    final waitMs = (job['waitMs'] as int?) ?? 8000;
+    final want = <String>[];
+    final rawWant = job['want'];
+    if (rawWant is List) {
+      for (final w in rawWant) {
+        want.add('$w'.toLowerCase());
+      }
+    }
+    if (!await _canRender()) {
+      return {'jobId': jobId, 'status': 0, 'error': 'battery below render floor'};
+    }
+    final overlay = AppState.instance.navigator.currentState?.overlay;
+    if (overlay == null) {
+      return {'jobId': jobId, 'status': 0, 'error': 'app not ready to harvest'};
+    }
+
+    const instrument = """
+      (function(){
+        if (window.__t1s) return;
+        window.__t1s = [];
+        var keep = function(u){ return typeof u === 'string' && u.indexOf('http') === 0; };
+        try {
+          var of = window.fetch;
+          window.fetch = function(input, init){
+            try {
+              var u = (input && input.url) ? input.url : String(input);
+              if (keep(u)) window.__t1s.push({url:u, method:((init&&init.method)||'GET').toUpperCase(), postData:(init&&init.body)?String(init.body):''});
+            } catch(e){}
+            return of.apply(this, arguments);
+          };
+        } catch(e){}
+        try {
+          var oo = XMLHttpRequest.prototype.open, os = XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.open = function(m,u){ this.__t1s = {url:String(u), method:String(m||'GET').toUpperCase(), postData:''}; return oo.apply(this, arguments); };
+          XMLHttpRequest.prototype.send = function(b){
+            try { if (this.__t1s) { this.__t1s.postData = b ? String(b) : ''; window.__t1s.push(this.__t1s); } } catch(e){}
+            return os.apply(this, arguments);
+          };
+        } catch(e){}
+      })();
+      """;
+
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0x00000000));
+    final finished = Completer<void>();
+    controller.setNavigationDelegate(NavigationDelegate(
+      onPageStarted: (_) {
+        // Runs before the page's own scripts, so fetch/XHR are already wrapped when the listing calls them.
+        unawaited(controller.runJavaScript(instrument).catchError((_) {}));
+      },
+      onPageFinished: (_) {
+        if (!finished.isCompleted) finished.complete();
+      },
+      onWebResourceError: (_) {
+        if (!finished.isCompleted) finished.complete();
+      },
+    ));
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: -2,
+        top: -2,
+        width: 1,
+        height: 1,
+        child: IgnorePointer(child: WebViewWidget(controller: controller)),
+      ),
+    );
+    overlay.insert(entry);
+
+    try {
+      unawaited(controller.loadRequest(Uri.parse(url)).catchError((_) {}));
+      await finished.future.timeout(const Duration(seconds: 20), onTimeout: () {});
+      await Future<void>.delayed(Duration(milliseconds: waitMs));
+      // A second injection in case the first navigation wiped the wrapper (some sites do a full redirect).
+      try {
+        await controller.runJavaScript(instrument).timeout(const Duration(seconds: 4));
+      } catch (_) {}
+      final raw = await controller
+          .runJavaScriptReturningResult('JSON.stringify(window.__t1s || [])')
+          .timeout(const Duration(seconds: 8));
+      final text = raw is String ? raw : '$raw';
+      final requests = <Map<String, Object?>>[];
+      try {
+        final decoded = jsonDecode(text);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is! Map) continue;
+            final u = '${item['url'] ?? ''}';
+            if (!u.startsWith('http')) continue;
+            final lower = u.toLowerCase();
+            // Only what the server asked for (plus anything carrying a payload it may want).
+            if (want.isNotEmpty && !want.any((w) => lower.contains(w))) continue;
+            requests.add({
+              'url': u,
+              'method': '${item['method'] ?? 'GET'}'.toUpperCase(),
+              'postData': '${item['postData'] ?? ''}',
+              'headers': {'accept': 'application/json, text/plain, */*'},
+            });
+            if (requests.length >= 12) break;
+          }
+        }
+      } catch (_) {
+        /* nothing recorded: report honestly and let the server move on */
+      }
+      String jar = '';
+      try {
+        final c = await controller.runJavaScriptReturningResult('document.cookie').timeout(const Duration(seconds: 4));
+        jar = c is String ? c : '$c';
+      } catch (_) {}
+      final cookies = <String, String>{};
+      for (final part in jar.split(';')) {
+        final i = part.indexOf('=');
+        if (i > 0) cookies[part.substring(0, i).trim()] = part.substring(i + 1).trim();
+      }
+      _served++;
+      return {
+        'jobId': jobId,
+        'status': 200,
+        'body': '',
+        'contentType': 'application/json',
+        'tookMs': DateTime.now().difference(started).inMilliseconds,
+        'harvest': {
+          'requests': requests,
+          'cookies': cookies,
+          'userAgent': await controller.runJavaScriptReturningResult('navigator.userAgent').then((v) => '$v').catchError((_) => ''),
+        },
+      };
+    } catch (e) {
+      _failed++;
+      return {'jobId': jobId, 'status': 0, 'error': e.toString()};
+    } finally {
+      entry.remove();
+      try {
+        await controller.loadRequest(Uri.parse('about:blank'));
+      } catch (_) {}
     }
   }
 
