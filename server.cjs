@@ -41731,6 +41731,16 @@ function isOffCategoryForStaple(title, rawQuery) {
   if (!GROCERY_STAPLE_RE.test(q5)) return false;
   return PERSONAL_CARE_TYPE_RE.test(t);
 }
+function isFlavouredFormOfProduce(title, rawQuery) {
+  const t = String(title || "").replace(/\([^)]*\)/g, " ").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const q5 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  if (!t.trim() || !q5.trim()) return false;
+  if (PROCESSED_FORM_RE.test(q5)) return false;
+  if (!PRODUCE_RE.test(q5)) return false;
+  const qTokens = q5.split(/\s+/).filter((w) => w.length > 1);
+  if (qTokens.length > 2) return false;
+  return PROCESSED_FORM_RE.test(t);
+}
 function passesQueryRelevance(offer, parsed) {
   const q5 = parsed;
   const qt = queryTokens(q5);
@@ -41742,7 +41752,7 @@ function passesQueryRelevance(offer, parsed) {
   const rawQuery = String(q5?.rawQuery || q5?.raw || q5?.query || "");
   return !isAccessoryOfQuery(String(offer.title || ""), rawQuery);
 }
-var STOP3, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE, PERSONAL_CARE_TYPE_RE, GROCERY_STAPLE_RE;
+var STOP3, CANON, ACCESSORY_RE, SUPPLEMENT_RE, CHARGING_CASE_RE, PACKAGED_GOOD_RE, PACKAGING_WORD_RE, PERSONAL_CARE_TYPE_RE, GROCERY_STAPLE_RE, PRODUCE_RE, PROCESSED_FORM_RE;
 var init_queryRelevance = __esm({
   "server/search/queryRelevance.ts"() {
     STOP3 = /* @__PURE__ */ new Set([
@@ -41793,6 +41803,8 @@ var init_queryRelevance = __esm({
     PACKAGING_WORD_RE = /\b(pouch|packet|sachet|pack|bag|bottle|jar|tin|can)\b/g;
     PERSONAL_CARE_TYPE_RE = /\b(shampoo|hair cleanser|cleanser|conditioner|face ?wash|body ?wash|shower gel|lotion|moisturi[sz]er|serum|sunscreen|sunblock|soap|perfume|deodorant|roll on|toothpaste|toothbrush|mouthwash|lip balm|lipstick|kajal|eyeliner|foundation|nail polish|nail paint|detergent|dish ?wash|floor cleaner|toilet cleaner|hand ?wash|saniti[sz]er|shaving|razor|talc|diaper|sanitary pad)\b/;
     GROCERY_STAPLE_RE = /\b(milk|doodh|atta|maida|sooji|besan|rice|chawal|dal|daal|pulse|oil|ghee|butter|paneer|curd|dahi|yogurt|sugar|salt|masala|tea|chai|coffee|bread|egg|eggs|noodles|pasta|biscuit|cookie|chips|juice|honey|oats|corn ?flakes|rajma|chana|water|sauce|ketchup|jam|cheese|cream|sweets|namkeen|spice|flour)\b/;
+    PRODUCE_RE = /\b(onion|onions|pyaz|pyaaz|kanda|potato|potatoes|aloo|tomato|tomatoes|tamatar|garlic|lehsun|ginger|adrak|chilli|chilli|mirchi|capsicum|shimla\s*mirch|cucumber|kheera|cabbage|patta\s*gobhi|carrot|gajar|cauliflower|gobhi|brinjal|baingan|okra|bhindi|spinach|palak|coriander|dhaniya|mint|pudina|beans|peas|matar|lemon|nimbu|apple|seban|banana|kela|mango|aam|orange|santra|grapes|angoor|papaya|watermelon|tarbooj|pomegranate|anar|guava|amrud|pineapple|ananas|coconut|nariyal)\b/;
+    PROCESSED_FORM_RE = /\b(chips?|wafers?|namkeen|bhujia|sev|kurkure|noodles?|maggi|pasta|sauce|ketchup|powder|masala|soup|pickle|achar|papad|biscuits?|cookies?|snacks?|instant|ready\s*to\s*eat|seasoning|dip|paste|puree|juice|squash|flavou?r(ed|ing)?|granules?|cubes?|crushed|dried|dehydrated|no\s*onion|no\s*garlic|biryani|pulao|paratha|samosa|kabab|tikka|pizza|burger)\b/;
   }
 });
 
@@ -42329,6 +42341,10 @@ function gateFeedProductRows(rows, rawQuery, priceOf4, opts = {}) {
     }
     if (isOffCategoryForStaple(title, product)) {
       dropped.push({ row, reason: "offcategory" });
+      continue;
+    }
+    if (isFlavouredFormOfProduce(title, product)) {
+      dropped.push({ row, reason: "flavourform" });
       continue;
     }
     afterAccessory.push(row);
@@ -66843,6 +66859,7 @@ var init_routes = __esm({
         const rawHit = memoRelevanceHit(relevanceQueryKey, t, () => stems.length ? stems.filter((w) => stemMatches(t, w)).length / stems.length : 1);
         let hit = rawHit;
         if (isAccessoryOfQuery(String(o.title || ""), String(input.query || ""))) hit = Math.min(hit, 0.4);
+        if (isFlavouredFormOfProduce(String(o.title || ""), String(input.query || ""))) hit = 0;
         const financeAttrValued = ["loans", "insurance", "creditcards", "banking"].includes(String(o.vertical)) && (o.attributes?.interest_rate != null || o.attributes?.starting_premium != null || o.attributes?.amc != null || o.attributes?.min_balance != null || o.attributes?.annual_fee != null || o.attributes?.sum_insured != null);
         return { o, hit, priced: Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? 0) > 0 || financeAttrValued };
       });
