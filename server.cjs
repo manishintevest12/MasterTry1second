@@ -39037,7 +39037,7 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
       return city ? `https://www.makemytrip.com/hotels/hotel-listing/?city=${e(city.toUpperCase())}${ci ? `&checkin=${d.ymd}&checkout=${co.replace(/-/g, "")}` : ""}` : "https://www.makemytrip.com/hotels/";
     }
     if (has("goibibo")) {
-      return city ? `https://www.goibibo.com/hotels/find-hotels-in-${slug2(city)}/${ci && co ? `?checkin=${d.ymd}&checkout=${co.replace(/-/g, "")}` : ""}` : "https://www.goibibo.com/hotels/";
+      return city ? `https://www.goibibo.com/hotels/hotels-in-${slug2(city)}-ct/${ci && co ? `?checkin=${d.ymd}&checkout=${co.replace(/-/g, "")}` : ""}` : "https://www.goibibo.com/hotels/";
     }
     if (has("booking")) {
       return city ? `https://www.booking.com/searchresults.html?ss=${cq}${ci ? `&checkin=${ci}&checkout=${co}` : ""}&group_adults=2&no_rooms=1&group_children=0` : "https://www.booking.com/searchresults.html";
@@ -39061,6 +39061,18 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
     }
     if (has("saffron")) {
       return city ? `https://www.saffronstays.com/search?q=${cq}` : "https://www.saffronstays.com/";
+    }
+    if (has("ixigo")) {
+      return city ? `https://www.ixigo.com/hotels/india/${slug2(city)}-hotels${ci ? `?checkIn=${ci}&checkOut=${co}` : ""}` : "https://www.ixigo.com/hotels";
+    }
+    if (has("airbnb")) {
+      return city ? `https://www.airbnb.co.in/s/${e(city)}/homes${ci ? `?checkin=${ci}&checkout=${co}&adults=2` : ""}` : "https://www.airbnb.co.in/";
+    }
+    if (has("trivago")) {
+      return city ? `https://www.trivago.in/en-IN/srl?query=${cq}` : "https://www.trivago.in/";
+    }
+    if (has("expedia")) {
+      return city ? `https://www.expedia.co.in/Hotel-Search?destination=${cq}${ci ? `&startDate=${ci}&endDate=${co}` : ""}&adults=2` : "https://www.expedia.co.in/Hotels";
     }
   }
   if (vertical === "cab" || has("cab", "ride", "taxi", "ola", "uber")) {
@@ -45513,7 +45525,7 @@ function gateTravelDateResponseUncached(input, response) {
   if (vertical === "hotels" && input.travelDates?.depart) {
     const city = String(input.city || "").trim();
     response.results = response.results.map((o) => {
-      const dest = merchantDeepLink(String(o?.seller || o?.vendor || ""), String(o?.title || ""), "hotels", {
+      const dest = merchantDeepLink(String(o?.seller || o?.vendor || o?.provider || o?.merchant || ""), String(o?.title || ""), "hotels", {
         city,
         date: String(input.travelDates?.depart || ""),
         return: String(input.travelDates?.return || "")
@@ -47151,6 +47163,15 @@ var init_readPathCache = __esm({
 
 // server/search/deepLinkHub.ts
 function fallbackFor(m, vertical, ctx) {
+  try {
+    const deep = merchantDeepLink(m.seller, ctx.title || "", vertical, {
+      city: ctx.city,
+      date: ctx.depart,
+      return: ctx.returnDate
+    });
+    if (deep && /^https?:\/\//i.test(deep)) return deep;
+  } catch {
+  }
   const path22 = m.path?.[vertical] ?? "";
   if (m.domain === "booking.com" && vertical === "hotels") {
     const q5 = new URLSearchParams({ ss: ctx.city || "India", selected_currency: "INR", lang: "en-gb" });
