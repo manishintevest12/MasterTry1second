@@ -50,7 +50,7 @@ import { canonCity } from '../workers/parsers/rapidoCabs';
 import { filterByNamedProviders } from '../verticals/verticalEngine';
 import { attachAffiliateDeepLinks } from '../affiliate/affiliateNetwork';
 import { createMaskingPointer } from '../affiliate/deeplink';
-import { merchantDeepLink } from '../affiliate/merchantLinks';
+import { merchantDeepLink, withDeliveryArea } from '../affiliate/merchantLinks';
 import { pollKey, forgetPending } from '../api/pollBudget';
 import { dropExcludedOffers } from '../registry/verticalExclusions';
 import { normalizeHotelRows } from './hotelPriceNormalize';
@@ -946,6 +946,21 @@ function gateTravelDateResponseUncached(input: SearchInput, response: SearchResp
       });
       if (!dest) return o;
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || '') }) };
+    });
+  }
+  /**
+   * OWNER 10 Dec ("food delivery/10-min grocery deliverable to the user's area"): a quick-commerce row's exit carried
+   * no location, so Instamart/Blinkit/Zepto opened on the partner's default point and the shopper could land on a
+   * store that cannot deliver to them. The shopper's own fix (or the pincode they typed) now rides on the exit.
+   */
+  if ((vertical === 'grocery' || vertical === 'food') && (input.lat || input.lng || input.pincode)) {
+    const area = { lat: input.lat, lng: input.lng, pincode: input.pincode };
+    response.results = (response.results as any[]).map((o: any) => {
+      const cur = String(o?.sellerUrl || '');
+      if (!/^https?:\/\//i.test(cur)) return o; // already masked, or nothing to carry
+      const next = withDeliveryArea(cur, area);
+      if (next === cur) return o;
+      return { ...o, sellerUrl: createMaskingPointer(next, { offerId: String(o?.id || '') }) };
     });
   }
   // HOTEL PRICE NORMALISATION (owner 2 Dec: "same hotel ka price yatra pr bahut jyda aa raha hai"): one row per

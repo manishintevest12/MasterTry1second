@@ -39115,6 +39115,41 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
   if (has("makemytrip")) return "https://www.makemytrip.com/";
   return "";
 }
+function withDeliveryArea(url, area) {
+  const raw = String(url || "");
+  if (!raw || !area) return raw;
+  let host = "";
+  try {
+    host = new URL(raw).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return raw;
+  }
+  if (!AREA_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return raw;
+  const lat = Number(area.lat);
+  const lng = Number(area.lng);
+  try {
+    const u = new URL(raw);
+    let touched = false;
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      if (!u.searchParams.has("lat")) {
+        u.searchParams.set("lat", String(lat));
+        touched = true;
+      }
+      if (!u.searchParams.has("lng")) {
+        u.searchParams.set("lng", String(lng));
+        touched = true;
+      }
+    }
+    const pin = String(area.pincode || "").trim();
+    if (/^\d{5,6}$/.test(pin) && !u.searchParams.has("pincode")) {
+      u.searchParams.set("pincode", pin);
+      touched = true;
+    }
+    return touched ? u.toString() : raw;
+  } catch {
+    return raw;
+  }
+}
 function isDeepOfferUrl(vertical, url) {
   if (!url) return false;
   let u;
@@ -39141,7 +39176,7 @@ function isDeepOfferUrl(vertical, url) {
   }
   return /\/(p|product|dp|buy|item)\/[^/]{2,}/.test(p);
 }
-var IATA2, cityCode, slug2, e, linkMemo, LINK_MEMO_MAX, LINK_MEMO_TTL_MS;
+var IATA2, cityCode, slug2, e, linkMemo, LINK_MEMO_MAX, LINK_MEMO_TTL_MS, AREA_HOSTS;
 var init_merchantLinks = __esm({
   "server/affiliate/merchantLinks.ts"() {
     init_cityAlias();
@@ -39190,6 +39225,7 @@ var init_merchantLinks = __esm({
     linkMemo = /* @__PURE__ */ new Map();
     LINK_MEMO_MAX = Math.max(100, Number(process.env.T1S_DEEPLINK_MEMO_MAX) || 4e3);
     LINK_MEMO_TTL_MS = Math.max(1e3, Number(process.env.T1S_DEEPLINK_MEMO_TTL_MS) || 6e5);
+    AREA_HOSTS = ["swiggy.com", "blinkit.com", "zepto.com", "bigbasket.com", "dunzo.com", "zeptonow.com"];
   }
 });
 
@@ -45562,6 +45598,16 @@ function gateTravelDateResponseUncached(input, response) {
       });
       if (!dest) return o;
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || "") }) };
+    });
+  }
+  if ((vertical === "grocery" || vertical === "food") && (input.lat || input.lng || input.pincode)) {
+    const area = { lat: input.lat, lng: input.lng, pincode: input.pincode };
+    response.results = response.results.map((o) => {
+      const cur = String(o?.sellerUrl || "");
+      if (!/^https?:\/\//i.test(cur)) return o;
+      const next = withDeliveryArea(cur, area);
+      if (next === cur) return o;
+      return { ...o, sellerUrl: createMaskingPointer(next, { offerId: String(o?.id || "") }) };
     });
   }
   if (vertical === "hotels" || vertical === "hotel") {

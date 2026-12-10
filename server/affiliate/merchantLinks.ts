@@ -474,6 +474,39 @@ export function movieTheatreLink(merchant: string, ctx: MovieCtx = {}): string {
 }
 
 /** Movie-level link for a city+date when no venue-level page exists. */
+/**
+ * OWNER 10 Dec ("food delivery/10-min grocery deliverable to the user's area"): a quick-commerce link that carries no
+ * location opens the partner on ITS default point, so the shelf it shows may not deliver to the shopper at all. These
+ * partners all read a lat/lng pair from the URL (it is how their own web app remembers the delivery point), so the
+ * shopper's own fix - or the pincode they typed - rides along on the exit.
+ *
+ * Only hosts that actually use these params get them; every other URL is returned byte-identical.
+ */
+const AREA_HOSTS = ['swiggy.com', 'blinkit.com', 'zepto.com', 'bigbasket.com', 'dunzo.com', 'zeptonow.com'];
+
+export function withDeliveryArea(url: string, area?: { lat?: number | string; lng?: number | string; pincode?: string }): string {
+  const raw = String(url || '');
+  if (!raw || !area) return raw;
+  let host = '';
+  try { host = new URL(raw).hostname.toLowerCase().replace(/^www\./, ''); } catch { return raw; }
+  if (!AREA_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return raw;
+  const lat = Number(area.lat);
+  const lng = Number(area.lng);
+  try {
+    const u = new URL(raw);
+    let touched = false;
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      if (!u.searchParams.has('lat')) { u.searchParams.set('lat', String(lat)); touched = true; }
+      if (!u.searchParams.has('lng')) { u.searchParams.set('lng', String(lng)); touched = true; }
+    }
+    const pin = String(area.pincode || '').trim();
+    if (/^\d{5,6}$/.test(pin) && !u.searchParams.has('pincode')) { u.searchParams.set('pincode', pin); touched = true; }
+    return touched ? u.toString() : raw;
+  } catch {
+    return raw;
+  }
+}
+
 export function movieCityLink(merchant: string, ctx: MovieCtx = {}): string {
   const v = String(merchant || '').toLowerCase();
   const city = slug(ctx.city || '');
