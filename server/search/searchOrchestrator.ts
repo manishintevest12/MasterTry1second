@@ -917,37 +917,6 @@ function gateTravelDateResponseUncached(input: SearchInput, response: SearchResp
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || '') }) };
     });
   }
-  /**
-   * OWNER 10 Dec ("deeplink ni hai bahut jagah"): flights carried the same hole hotels had - a row whose exit was a
-   * Google search or a bare partner homepage had no real destination, so the click landed on the partner's front
-   * page with no route and no date. Only those weak exits are replaced (a live fare deep-link a parser captured is
-   * left exactly as it is, because it carries the fare the row is quoting); a seller with a route-aware builder gets
-   * its own search for THIS route and THIS date.
-   */
-  if (vertical === 'flights' && input.travelDates?.depart) {
-    const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || '');
-    const weak = (u: string): boolean => {
-      const v = String(u || '').trim();
-      if (!v) return true;
-      if (/google\.[a-z.]+\/search/i.test(v)) return true;
-      try {
-        const parsed = new URL(v);
-        return parsed.pathname === '/' || parsed.pathname === '';
-      } catch {
-        return false;
-      }
-    };
-    response.results = (response.results as any[]).map((o: any) => {
-      if (!weak(String(o?.sellerUrl || o?.seller_url || ''))) return o;
-      const dest = merchantDeepLink(String(o?.seller || o?.vendor || o?.provider || o?.merchant || ''), String(o?.title || ''), 'flights', {
-        route: routeText,
-        date: String(input.travelDates?.depart || ''),
-        return: String(input.travelDates?.return || ''),
-      });
-      if (!dest) return o;
-      return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || '') }) };
-    });
-  }
   // HOTEL PRICE NORMALISATION (owner 2 Dec: "same hotel ka price yatra pr bahut jyda aa raha hai"): one row per
   // (hotel, seller) - the cheapest room - ranked on the inclusive total, so a premium room or a tax-exclusive
   // headline can no longer produce a fake "62% less than other sites".
@@ -1247,6 +1216,55 @@ function withDeliveryExits(input: SearchInput, answer: SearchResponse): SearchRe
   }
 }
 
+/**
+ * A weak exit is one that does not take the user anywhere useful: no link at all, a Google search, or the partner's
+ * bare homepage (which opens the partner's DEFAULT city - the "Indore search opens Mumbai" complaint).
+ */
+function isWeakExit(url: string): boolean {
+  const v = String(url || '').trim();
+  if (!v) return true;
+  if (/google\.[a-z.]+\/search/i.test(v)) return true;
+  try {
+    const u = new URL(v);
+    return u.pathname === '/' || u.pathname === '';
+  } catch {
+    return false; // a masked pointer or something we do not understand: leave it alone
+  }
+}
+
+/**
+ * OWNER 10 Dec ("deeplink ni hai bahut jagah" ... "movie or other vertical pr v kro"): hotels, flights, food and
+ * grocery each got their exit fixed one by one; this is the same rule applied once, for every vertical. Only weak
+ * exits are touched - a real deep link a parser captured (a BookMyShow buytickets page, a RedBus route page, a
+ * product page) is never replaced, because it already carries the city, route or item.
+ */
+function remintWeakExits(input: SearchInput, answer: SearchResponse): SearchResponse {
+  try {
+    const vertical = String(answer.query?.vertical || input.vertical || '');
+    const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || '');
+    const city = String(input.city || '');
+    const date = String(input.travelDates?.depart || '');
+    const ret = String(input.travelDates?.return || '');
+    let changed = 0;
+    const results = (answer.results || []).map((o: any) => {
+      if (!isWeakExit(String(o?.sellerUrl || o?.seller_url || ''))) return o;
+      const dest = merchantDeepLink(
+        String(o?.seller || o?.vendor || o?.provider || o?.merchant || ''),
+        String(o?.title || input.query || ''),
+        vertical,
+        { city, route: routeText, date, return: ret },
+      );
+      if (!dest) return o;
+      changed += 1;
+      return { ...o, sellerUrl: dest };
+    });
+    if (!changed) return answer;
+    return { ...answer, results: results as any, state: { ...(answer.state || {}), remintedExits: changed } } as SearchResponse;
+  } catch {
+    return answer;
+  }
+}
+
 export async function runSearch(input: SearchInput): Promise<SearchResponse> {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : '';
   if (repeatKey) {
@@ -1268,11 +1286,14 @@ export async function runSearch(input: SearchInput): Promise<SearchResponse> {
   // catalogue-floor answer (servedFrom: 'catalogue') never passes through finalizeLive - measured 10 Dec: the
   // floor's Instamart row still opened with no lat/lng after the first attempt.
   const withArea = withDeliveryExits(input, covered);
-  if (repeatKey && withArea.state?.pendingRefresh !== true) {
+  // A weak exit (no link, a Google search, or a bare partner homepage) is re-minted from the seller's own
+  // search surface for THIS query, city, route and date - for every vertical, not just travel.
+  const withExits = remintWeakExits(input, withArea);
+  if (repeatKey && withExits.state?.pendingRefresh !== true) {
     if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
-    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: withArea });
+    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: withExits });
   }
-  return withArea;
+  return withExits;
 }
 
 export async function runSearchPolled(input: SearchInput, deadlineMs = 15_000): Promise<SearchResponse> {

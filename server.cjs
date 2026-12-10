@@ -45576,30 +45576,6 @@ function gateTravelDateResponseUncached(input, response) {
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || "") }) };
     });
   }
-  if (vertical === "flights" && input.travelDates?.depart) {
-    const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || "");
-    const weak = (u) => {
-      const v = String(u || "").trim();
-      if (!v) return true;
-      if (/google\.[a-z.]+\/search/i.test(v)) return true;
-      try {
-        const parsed = new URL(v);
-        return parsed.pathname === "/" || parsed.pathname === "";
-      } catch {
-        return false;
-      }
-    };
-    response.results = response.results.map((o) => {
-      if (!weak(String(o?.sellerUrl || o?.seller_url || ""))) return o;
-      const dest = merchantDeepLink(String(o?.seller || o?.vendor || o?.provider || o?.merchant || ""), String(o?.title || ""), "flights", {
-        route: routeText,
-        date: String(input.travelDates?.depart || ""),
-        return: String(input.travelDates?.return || "")
-      });
-      if (!dest) return o;
-      return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || "") }) };
-    });
-  }
   if (vertical === "hotels" || vertical === "hotel") {
     try {
       const before = response.results.length;
@@ -45819,6 +45795,43 @@ function withDeliveryExits(input, answer) {
     return answer;
   }
 }
+function isWeakExit(url) {
+  const v = String(url || "").trim();
+  if (!v) return true;
+  if (/google\.[a-z.]+\/search/i.test(v)) return true;
+  try {
+    const u = new URL(v);
+    return u.pathname === "/" || u.pathname === "";
+  } catch {
+    return false;
+  }
+}
+function remintWeakExits(input, answer) {
+  try {
+    const vertical = String(answer.query?.vertical || input.vertical || "");
+    const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || "");
+    const city = String(input.city || "");
+    const date = String(input.travelDates?.depart || "");
+    const ret = String(input.travelDates?.return || "");
+    let changed = 0;
+    const results2 = (answer.results || []).map((o) => {
+      if (!isWeakExit(String(o?.sellerUrl || o?.seller_url || ""))) return o;
+      const dest = merchantDeepLink(
+        String(o?.seller || o?.vendor || o?.provider || o?.merchant || ""),
+        String(o?.title || input.query || ""),
+        vertical,
+        { city, route: routeText, date, return: ret }
+      );
+      if (!dest) return o;
+      changed += 1;
+      return { ...o, sellerUrl: dest };
+    });
+    if (!changed) return answer;
+    return { ...answer, results: results2, state: { ...answer.state || {}, remintedExits: changed } };
+  } catch {
+    return answer;
+  }
+}
 async function runSearch(input) {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : "";
   if (repeatKey) {
@@ -45831,11 +45844,12 @@ async function runSearch(input) {
   const answer = results2.length === (response.results || []).length ? response : { ...response, results: results2 };
   const covered = await withCatalogueCoverage(input, answer);
   const withArea = withDeliveryExits(input, covered);
-  if (repeatKey && withArea.state?.pendingRefresh !== true) {
+  const withExits = remintWeakExits(input, withArea);
+  if (repeatKey && withExits.state?.pendingRefresh !== true) {
     if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
-    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: withArea });
+    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: withExits });
   }
-  return withArea;
+  return withExits;
 }
 async function runSearchPolled(input, deadlineMs = 15e3) {
   const deadline = Date.now() + deadlineMs;

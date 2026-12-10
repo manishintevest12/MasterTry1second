@@ -40,3 +40,12 @@ test('no usable point means no change at all', () => {
   assert.equal(withDeliveryArea(url, { pincode: 'abc' }), url);
   assert.equal(withDeliveryArea(url, undefined), url);
 });
+
+test('a bus seller with a bare homepage exit is re-minted for the route', async () => {
+  const { merchantDeepLink, _resetDeepLinkMemo } = await import('../server/affiliate/merchantLinks');
+  _resetDeepLinkMemo();
+  const url = merchantDeepLink('AbhiBus', 'Indore to Bhopal', 'bus', { route: 'Indore to Bhopal', date: '2026-12-11' });
+  assert.ok(url);
+  assert.match(url, /indore/i);
+  assert.match(url, /bhopal/i);
+});
