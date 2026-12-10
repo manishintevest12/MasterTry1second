@@ -38956,6 +38956,12 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
     if (has("easemytrip", "ease my trip")) {
       return from && to && dd ? `https://www.easemytrip.com/flight-search/?from=${e(from)}&to=${e(to)}&ddate=${e(dd)}` : "https://www.easemytrip.com/flights.html";
     }
+    if (has("goibibo")) {
+      return from && to && d ? `https://www.goibibo.com/flights/air-${e(from)}-${e(to)}-${d.ymd}--1-0-0-E-D/` : "https://www.goibibo.com/flights/";
+    }
+    if (has("kiwi")) {
+      return from && to && isoD ? `https://www.kiwi.com/en/search/results/${e(from.toLowerCase())}/${e(to.toLowerCase())}/${isoD}` : "https://www.kiwi.com/en/";
+    }
     if (has("ixigo")) {
       return from && to && isoD ? `https://www.ixigo.com/search/flight/${e(from)}/${e(to)}/${e(isoD)}/1/0` : "https://www.ixigo.com/flights";
     }
@@ -45527,6 +45533,30 @@ function gateTravelDateResponseUncached(input, response) {
     response.results = response.results.map((o) => {
       const dest = merchantDeepLink(String(o?.seller || o?.vendor || o?.provider || o?.merchant || ""), String(o?.title || ""), "hotels", {
         city,
+        date: String(input.travelDates?.depart || ""),
+        return: String(input.travelDates?.return || "")
+      });
+      if (!dest) return o;
+      return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || "") }) };
+    });
+  }
+  if (vertical === "flights" && input.travelDates?.depart) {
+    const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || "");
+    const weak = (u) => {
+      const v = String(u || "").trim();
+      if (!v) return true;
+      if (/google\.[a-z.]+\/search/i.test(v)) return true;
+      try {
+        const parsed = new URL(v);
+        return parsed.pathname === "/" || parsed.pathname === "";
+      } catch {
+        return false;
+      }
+    };
+    response.results = response.results.map((o) => {
+      if (!weak(String(o?.sellerUrl || o?.seller_url || ""))) return o;
+      const dest = merchantDeepLink(String(o?.seller || o?.vendor || o?.provider || o?.merchant || ""), String(o?.title || ""), "flights", {
+        route: routeText,
         date: String(input.travelDates?.depart || ""),
         return: String(input.travelDates?.return || "")
       });

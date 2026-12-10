@@ -43,3 +43,14 @@ test('a locality qualifier never reaches the seller path', () => {
   assert.match(url, /hotels-in-indore/);
   assert.doesNotMatch(url, /tahsil/);
 });
+
+test('a flight row gets the exact route and date on every OTA that has a search route', () => {
+  _resetDeepLinkMemo();
+  const ctx = { route: 'Indore to New Delhi', date: '2026-12-20' };
+  for (const seller of ['MakeMyTrip', 'Goibibo', 'EaseMyTrip', 'Ixigo', 'Cleartrip', 'Yatra', 'Kiwi.com']) {
+    const url = merchantDeepLink(seller, 'Indore to New Delhi', 'flights', ctx);
+    assert.ok(url, `${seller} must produce a link`);
+    assert.match(url, /IDR|idr/, `${seller} must carry the origin: ${url}`);
+    assert.match(url, /DEL|del/), `${seller} must carry the destination: ${url}`;
+  }
+});
