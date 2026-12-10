@@ -1200,7 +1200,15 @@ async function ensureMandatedFlightSellers(rows: any[], input: any): Promise<any
       [],
     );
     if (!presence.length) return rows;
-    return [...rows, ...presence.map((p: any) => offerToComparisonItem(p, { date: input?.travelDates?.depart }))];
+    // The mandated-seller rows were mapped with a date and NOTHING else, so their exit was rebuilt without the city
+    // and route and fell back to a bare partner page (measured 10 Dec: Ixigo's presence row exited to /hotels with no
+    // city and no dates). The same request context the live rows get is passed here.
+    return [...rows, ...presence.map((p: any) => offerToComparisonItem(p, {
+      date: input?.travelDates?.depart,
+      return: input?.travelDates?.return,
+      city: String(input?.city || (input as any)?.location?.city || '') || undefined,
+      route: /\bto\b/i.test(String(input?.query || '')) ? String(input?.query || '') : undefined,
+    }))];
   } catch { return rows; }
 }
 
@@ -1974,7 +1982,7 @@ function assistantExitUrl(o: any, travel: { date?: string; return?: string; city
   return rawDest ? createMaskingPointer(rawDest, { offerId: String(o?.id || ''), vertical: String(o?.vertical || '') }) : '';
 }
 
-export function offerToComparisonItem(o: any, reqTravel: { date?: string; return?: string; city?: string; route?: string } = {}) {
+export function offerToComparisonItem(o: any, reqTravel: { date?: string; return?: string; city?: string; route?: string; vertical?: string } = {}) {
   // OWNER 9 Nov ("abhi no matching option found aane lga ... whole system is setup properly"):
   // on a COLD sweep the app answered "No matching options found" with 0 priced cards while
   // /api/search for the same minute answered 181 priced rows. Cause: a worker row is shaped
@@ -2007,7 +2015,10 @@ export function offerToComparisonItem(o: any, reqTravel: { date?: string; return
     return: reqTravel.return,
     city: reqTravel.city || o.travel?.city,
   };
-  const vertical = String(o.vertical || '');
+  // MEASURED 10 Dec: catalogue-coverage rows arrive without `vertical`, so `dateSensitive` was false for them and their
+  // exit was never rebuilt - Ixigo's row therefore exited to /hotels with no city and no dates. The request's vertical
+  // is the fallback.
+  const vertical = String(o.vertical || reqTravel.vertical || '');
   const dateSensitive = vertical === 'hotels' || vertical === 'flights' || vertical === 'bus';
   // OWNER 10 Dec ("movie or other vertical pr v kro"): same root cause that hid the hotel exits - the merchant lives
   // in `provider` on these rows, so `vendor || seller` was empty, the builder returned nothing, and the row kept its
@@ -2021,7 +2032,22 @@ export function offerToComparisonItem(o: any, reqTravel: { date?: string; return
   // dates. Nothing else about the exit changes: the token, tracking and affiliate wrap are identical.
   const ownUrl = String(o.sellerUrl || '');
   const ownDeep = isDeepOfferUrl(vertical, ownUrl) ? ownUrl : '';
-  const rawDest = ownDeep || rebuilt || ownUrl || merchantSearchFallback(merchantOf, String(o.title || ''), vertical, travelCtx);
+  // A rebuilt exit must be BETTER than what the row already carries. MEASURED 10 Dec on production: Agoda and OYO rows
+  // hold a real search URL (agoda.com/search?city=3177&checkIn=...), but the rebuild produced a bare partner root and
+  // won the slot, so the user exited to the homepage with no city and no dates. When the rebuild is a bare root or a
+  // hub page, the row's own URL wins.
+  const weakRebuilt = (() => {
+    const v = String(rebuilt || '').trim();
+    if (!v) return true;
+    try {
+      const u = new URL(v);
+      const path = u.pathname.replace(/\/+$/, '').toLowerCase();
+      const HUB = new Set(['', '/hotels', '/hotels.html', '/flights', '/flights.html', '/flight', '/bus', '/buses', '/bus-tickets', '/search', '/']);
+      return HUB.has(path) && !u.search;
+    } catch { return true; }
+  })();
+  const rawDest = ownDeep || (weakRebuilt ? (ownUrl || rebuilt) : rebuilt) || ownUrl
+    || merchantSearchFallback(merchantOf, String(o.title || ''), vertical, travelCtx);
   const url = rawDest ? createMaskingPointer(rawDest, { offerId: String(o.id || '') }) : '';
   const seller = hotelSellerLabel(o, String(o.seller || o.vendor || 'Verified source'));
   const attrs: Record<string, string> = o.attributes || {};
@@ -3095,7 +3121,11 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   const reqTravelDates = {
     date: input.travelDates?.depart,
     return: input.travelDates?.return,
-    city: input.city,
+    // Same gap as the re-mint path: the city rides in `location.city` on the app/API payload, and this mapper read only
+    // `input.city`. Without it the hotel/flight exit builder produced a bare partner homepage (verified on production:
+    // Agoda and OYO rows exited to their root, Ixigo to /hotels, with no city and no dates).
+    city: String(input.city || (input as any).location?.city || '') || undefined,
+    vertical: String(input.vertical || ''),
     route: (() => {
       const q = String(input.query || '');
       return /\bto\b/i.test(q) ? q : undefined;
@@ -3315,7 +3345,30 @@ apiRouter.post('/scan/url', async (req, res) => {
     sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf(String(x.o.sellerUrl || '')) || 'Verified source')),
     price: x.price,
     currency: '₹',
-    url: (() => { const fb = String(x.o.sellerUrl || '') || merchantSearchFallback(String(x.o.vendor || x.o.seller || ''), String(x.o.title || ''), vertical, { route: x.o.travel?.route, date: x.o.travel?.date }); return fb ? createMaskingPointer(fb, { offerId: String(x.o.id || '') }) : ''; })(),
+    // OWNER 10 Dec (verified live): this quote builder used the row's stored URL unconditionally, so a seller whose
+    // stored URL is a HUB (Ixigo's /hotels) exited to a page with no city and no dates even though the request named
+    // both. A hub or a bare root is now rebuilt for the searched city and dates; a real deep page is still kept.
+    url: (() => {
+      const stored = String(x.o.sellerUrl || '');
+      const weak = (() => {
+        if (!stored) return true;
+        try {
+          const u = new URL(stored);
+          const path = u.pathname.replace(/\/+$/, '').toLowerCase();
+          return ['', '/hotels', '/hotels.html', '/search', '/'].includes(path) && !u.search;
+        } catch { return true; }
+      })();
+      const rebuilt = weak
+        ? merchantSearchFallback(
+          String(x.o.vendor || x.o.seller || x.o.provider || ''),
+          String(x.o.title || ''),
+          vertical,
+          { city: String(req.body?.city || req.query?.city || req.body?.location?.city || '') || undefined, route: x.o.travel?.route, date: x.o.travel?.date || String(req.body?.date || req.body?.travelDates?.depart || '') || undefined },
+        )
+        : '';
+      const fb = (weak ? (rebuilt || stored) : stored);
+      return fb ? createMaskingPointer(fb, { offerId: String(x.o.id || '') }) : '';
+    })(),
     // OWNER 8 Dec: a fare-calendar quote is a route-level "from" price, so it never wears the lowest badge.
     isLowest: i === 0 && !/calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || '').toLowerCase()),
     badge: /calendar|lowest .*fare|cheapest upcoming/.test(String(x.o.attributes?.price_basis || x.o.attributes?.fare_detail || '').toLowerCase()) ? 'FROM' : undefined,

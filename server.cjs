@@ -45819,7 +45819,7 @@ function remintWeakExits(input, answer) {
   try {
     const vertical = String(answer.query?.vertical || input.vertical || "");
     const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || "");
-    const city = String(input.city || "");
+    const city = String(input.city || input.location?.city || "");
     const date = String(input.travelDates?.depart || "");
     const ret = String(input.travelDates?.return || "");
     let changed = 0;
@@ -64869,7 +64869,12 @@ async function ensureMandatedFlightSellers(rows, input) {
       []
     );
     if (!presence.length) return rows;
-    return [...rows, ...presence.map((p) => offerToComparisonItem(p, { date: input?.travelDates?.depart }))];
+    return [...rows, ...presence.map((p) => offerToComparisonItem(p, {
+      date: input?.travelDates?.depart,
+      return: input?.travelDates?.return,
+      city: String(input?.city || input?.location?.city || "") || void 0,
+      route: /\bto\b/i.test(String(input?.query || "")) ? String(input?.query || "") : void 0
+    }))];
   } catch {
     return rows;
   }
@@ -65045,13 +65050,25 @@ function offerToComparisonItem(o, reqTravel = {}) {
     return: reqTravel.return,
     city: reqTravel.city || o.travel?.city
   };
-  const vertical = String(o.vertical || "");
+  const vertical = String(o.vertical || reqTravel.vertical || "");
   const dateSensitive = vertical === "hotels" || vertical === "flights" || vertical === "bus";
   const merchantOf = String(o.vendor || o.seller || o.provider || o.merchant || "");
   const rebuilt = dateSensitive && (reqTravel.date || reqTravel.route) ? merchantSearchFallback(merchantOf, String(o.title || ""), vertical, travelCtx) : "";
   const ownUrl = String(o.sellerUrl || "");
   const ownDeep = isDeepOfferUrl(vertical, ownUrl) ? ownUrl : "";
-  const rawDest = ownDeep || rebuilt || ownUrl || merchantSearchFallback(merchantOf, String(o.title || ""), vertical, travelCtx);
+  const weakRebuilt = (() => {
+    const v = String(rebuilt || "").trim();
+    if (!v) return true;
+    try {
+      const u = new URL(v);
+      const path22 = u.pathname.replace(/\/+$/, "").toLowerCase();
+      const HUB = /* @__PURE__ */ new Set(["", "/hotels", "/hotels.html", "/flights", "/flights.html", "/flight", "/bus", "/buses", "/bus-tickets", "/search", "/"]);
+      return HUB.has(path22) && !u.search;
+    } catch {
+      return true;
+    }
+  })();
+  const rawDest = ownDeep || (weakRebuilt ? ownUrl || rebuilt : rebuilt) || ownUrl || merchantSearchFallback(merchantOf, String(o.title || ""), vertical, travelCtx);
   const url = rawDest ? createMaskingPointer(rawDest, { offerId: String(o.id || "") }) : "";
   const seller = hotelSellerLabel(o, String(o.seller || o.vendor || "Verified source"));
   const attrs = o.attributes || {};
@@ -67207,7 +67224,11 @@ var init_routes = __esm({
       const reqTravelDates = {
         date: input.travelDates?.depart,
         return: input.travelDates?.return,
-        city: input.city,
+        // Same gap as the re-mint path: the city rides in `location.city` on the app/API payload, and this mapper read only
+        // `input.city`. Without it the hotel/flight exit builder produced a bare partner homepage (verified on production:
+        // Agoda and OYO rows exited to their root, Ixigo to /hotels, with no city and no dates).
+        city: String(input.city || input.location?.city || "") || void 0,
+        vertical: String(input.vertical || ""),
         route: (() => {
           const q5 = String(input.query || "");
           return /\bto\b/i.test(q5) ? q5 : void 0;
@@ -67356,8 +67377,28 @@ var init_routes = __esm({
         sellerName: hotelSellerLabel(x.o, String(x.o.seller || x.o.vendor || hostOf8(String(x.o.sellerUrl || "")) || "Verified source")),
         price: x.price,
         currency: "\u20B9",
+        // OWNER 10 Dec (verified live): this quote builder used the row's stored URL unconditionally, so a seller whose
+        // stored URL is a HUB (Ixigo's /hotels) exited to a page with no city and no dates even though the request named
+        // both. A hub or a bare root is now rebuilt for the searched city and dates; a real deep page is still kept.
         url: (() => {
-          const fb = String(x.o.sellerUrl || "") || merchantSearchFallback(String(x.o.vendor || x.o.seller || ""), String(x.o.title || ""), vertical, { route: x.o.travel?.route, date: x.o.travel?.date });
+          const stored2 = String(x.o.sellerUrl || "");
+          const weak = (() => {
+            if (!stored2) return true;
+            try {
+              const u = new URL(stored2);
+              const path22 = u.pathname.replace(/\/+$/, "").toLowerCase();
+              return ["", "/hotels", "/hotels.html", "/search", "/"].includes(path22) && !u.search;
+            } catch {
+              return true;
+            }
+          })();
+          const rebuilt = weak ? merchantSearchFallback(
+            String(x.o.vendor || x.o.seller || x.o.provider || ""),
+            String(x.o.title || ""),
+            vertical,
+            { city: String(req.body?.city || req.query?.city || req.body?.location?.city || "") || void 0, route: x.o.travel?.route, date: x.o.travel?.date || String(req.body?.date || req.body?.travelDates?.depart || "") || void 0 }
+          ) : "";
+          const fb = weak ? rebuilt || stored2 : stored2;
           return fb ? createMaskingPointer(fb, { offerId: String(x.o.id || "") }) : "";
         })(),
         // OWNER 8 Dec: a fare-calendar quote is a route-level "from" price, so it never wears the lowest badge.

@@ -1247,7 +1247,11 @@ function remintWeakExits(input: SearchInput, answer: SearchResponse): SearchResp
   try {
     const vertical = String(answer.query?.vertical || input.vertical || '');
     const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || '');
-    const city = String(input.city || '');
+    // OWNER 10 Dec (verified live): the app and the API send the city in `location.city`, while this builder read only
+    // `input.city` - so the re-minted exit was built with NO city, which is a bare partner homepage again (Agoda/OYO
+    // root, Ixigo /hotels). Measured on production: an Indore hotel answer whose rows carried a real Agoda
+    // search?city=3177 URL still exited to https://www.agoda.com/. The city now comes from either shape.
+    const city = String(input.city || (input as any).location?.city || '');
     const date = String(input.travelDates?.depart || '');
     const ret = String(input.travelDates?.return || '');
     let changed = 0;
