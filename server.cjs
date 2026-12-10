@@ -12249,7 +12249,7 @@ function yatraSrpUrl(city, checkin, checkout) {
   const ci = encodeURIComponent(ddmmyyyy2(checkin));
   const co = encodeURIComponent(ddmmyyyy2(checkout));
   const c = encodeURIComponent(city);
-  return `${YATRA_SRP}?checkoutDate=${co}&checkinDate=${ci}&source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${c}&city.code=${c}&state.name=${c}&state.code=${c}&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`;
+  return `${YATRA_SRP}?checkoutDate=${co}&checkinDate=${ci}&source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${c}&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`;
 }
 function parseYatraOffers(hotels, source, city, meta) {
   const out = [];

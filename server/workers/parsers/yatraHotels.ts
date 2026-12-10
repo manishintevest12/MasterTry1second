@@ -106,14 +106,25 @@ export function yatraPageSearchUrl(city: string, checkin: string, checkout: stri
   );
 }
 
-/** Yatra SRP deeplink (price owner's results page, same city + dates). */
+/**
+ * Yatra deeplink for a card.
+ *
+ * OWNER 10 Dec (screenshot): tapping a Yatra row opened Yatra's "We are fine tuning our
+ * servers right now to serve more load" page, while opening yatra.com by hand worked fine.
+ * Cause was this builder: it sent the CITY NAME as `city.code`, `state.name` and `state.code`
+ * ("Indore" as a code). Yatra's SRP resolves a city by its code, so a name there is not a
+ * city it knows and its backend answers with that generic load page - our link, not their
+ * outage. A city name is a name: it goes in city.name only, and the codes are left for Yatra
+ * to derive. This is also the URL shape a person gets by opening the site themselves, which
+ * is the behaviour the owner confirmed works.
+ */
 export function yatraSrpUrl(city: string, checkin: string, checkout: string): string {
   const ci = encodeURIComponent(ddmmyyyy(checkin));
   const co = encodeURIComponent(ddmmyyyy(checkout));
   const c = encodeURIComponent(city);
   return (
     `${YATRA_SRP}?checkoutDate=${co}&checkinDate=${ci}&source=BOOKING_ENGINE&pg=1&tenant=B2C` +
-    `&city.name=${c}&city.code=${c}&state.name=${c}&state.code=${c}` +
+    `&city.name=${c}` +
     `&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1` +
     `&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`
   );
