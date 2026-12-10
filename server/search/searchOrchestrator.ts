@@ -49,7 +49,7 @@ import { cityFromRouteText } from '../workers/parsers/osmTravel';
 import { canonCity } from '../workers/parsers/rapidoCabs';
 import { filterByNamedProviders } from '../verticals/verticalEngine';
 import { attachAffiliateDeepLinks } from '../affiliate/affiliateNetwork';
-import { createMaskingPointer } from '../affiliate/deeplink';
+import { createMaskingPointer, resolveMaskingPointer } from '../affiliate/deeplink';
 import { merchantDeepLink, withDeliveryArea } from '../affiliate/merchantLinks';
 import { pollKey, forgetPending } from '../api/pollBudget';
 import { dropExcludedOffers } from '../registry/verticalExclusions';
@@ -1247,7 +1247,15 @@ function remintWeakExits(input: SearchInput, answer: SearchResponse): SearchResp
     const ret = String(input.travelDates?.return || '');
     let changed = 0;
     const results = (answer.results || []).map((o: any) => {
-      if (!isWeakExit(String(o?.sellerUrl || o?.seller_url || ''))) return o;
+      const current = String(o?.sellerUrl || o?.seller_url || '');
+      // A row can arrive already masked (/api/out?t=...) - measured on bus: the AbhiBus row's pointer target was the
+      // bare homepage, so the weakness has to be judged on the DESTINATION, not on the pointer string.
+      let judge = current;
+      const tok = current.match(/[?&]t=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/)?.[1];
+      if (tok) {
+        try { judge = resolveMaskingPointer(tok)?.destination || current; } catch { judge = current; }
+      }
+      if (!isWeakExit(judge)) return o;
       const dest = merchantDeepLink(
         String(o?.seller || o?.vendor || o?.provider || o?.merchant || ''),
         String(o?.title || input.query || ''),
