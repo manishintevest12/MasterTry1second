@@ -45815,7 +45815,17 @@ function remintWeakExits(input, answer) {
     const ret = String(input.travelDates?.return || "");
     let changed = 0;
     const results2 = (answer.results || []).map((o) => {
-      if (!isWeakExit(String(o?.sellerUrl || o?.seller_url || ""))) return o;
+      const current2 = String(o?.sellerUrl || o?.seller_url || "");
+      let judge = current2;
+      const tok = current2.match(/[?&]t=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/)?.[1];
+      if (tok) {
+        try {
+          judge = resolveMaskingPointer(tok)?.destination || current2;
+        } catch {
+          judge = current2;
+        }
+      }
+      if (!isWeakExit(judge)) return o;
       const dest = merchantDeepLink(
         String(o?.seller || o?.vendor || o?.provider || o?.merchant || ""),
         String(o?.title || input.query || ""),
