@@ -195,6 +195,13 @@ export function buildIntentHubs(input: {
     try {
       url = merchantDeepLink(m.seller, input.title || '', input.vertical, {
         city: input.city,
+        // OWNER 10 Dec: a bus/cab builder needs the ROUTE, not only the city - without it AbhiBus fell back to
+        // https://www.abhibus.com/. The title of a route search IS the route ("Indore to Ujjain").
+        route: /\bto\b/i.test(String(input.title || '')) ? String(input.title) : undefined,
+        // TravelCtx reads `date`/`return`; the hub used to pass only checkin/depart spellings, so every route builder
+        // ran without a date (measured: AbhiBus built /indore/ujjain//1 with an empty date segment).
+        date: input.travel?.depart,
+        return: input.travel?.return,
         // Both spellings: merchantLink implementations differ (checkin/checkout vs checkIn/checkOut).
         checkin: input.travel?.depart,
         checkout: input.travel?.return,

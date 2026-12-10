@@ -49,3 +49,14 @@ test('a bus seller with a bare homepage exit is re-minted for the route', async 
   assert.match(url, /indore/i);
   assert.match(url, /bhopal/i);
 });
+
+test('bus and cab sellers land on their own route page', async () => {
+  const { merchantDeepLink, _resetDeepLinkMemo } = await import('../server/affiliate/merchantLinks');
+  _resetDeepLinkMemo();
+  const ctx = { route: 'Indore to Ujjain', date: '2026-12-21' };
+  for (const [seller, vertical] of [['AbhiBus', 'bus'], ['MakeMyTrip', 'bus'], ['ZingBus', 'bus'], ['Bharat Taxi', 'cab'], ['Savaari', 'cab']] as const) {
+    const url = merchantDeepLink(seller, 'Indore to Ujjain', vertical, ctx);
+    assert.match(url, /indore/i, `${seller}: ${url}`);
+    assert.match(url, /ujjain/i, `${seller}: ${url}`);
+  }
+});

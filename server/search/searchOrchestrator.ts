@@ -1226,7 +1226,12 @@ function isWeakExit(url: string): boolean {
   if (/google\.[a-z.]+\/search/i.test(v)) return true;
   try {
     const u = new URL(v);
-    return u.pathname === '/' || u.pathname === '';
+    const path = u.pathname.replace(/\/+$/, '');
+    if (path === '') return true;
+    // MEASURED 10 Dec: EaseMyTrip's flight row carried /flights.html - a landing page with no route and no date,
+    // which is exactly as useless as the homepage. These are the partners' generic entry pages, nothing deeper.
+    const LANDING = new Set(['/flights', '/flights.html', '/flight', '/hotels', '/hotels.html', '/bus', '/bus-tickets', '/buses', '/flights/']);
+    return LANDING.has(path.toLowerCase());
   } catch {
     return false; // a masked pointer or something we do not understand: leave it alone
   }

@@ -379,6 +379,19 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
     if (has('ola')) return 'https://book.olacabs.com/';
     if (has('indrive', 'in drive')) return 'https://indrive.com/';
     if (has('meru')) return 'https://www.meru.in/';
+    /**
+     * LIVE-VERIFIED 10 Dec (HTTP 200, both city names on the page):
+     *   https://www.bharattaxi.com/outstation-taxi/indore-to-ujjain
+     *   https://www.savaari.com/indore-to-ujjain-taxi
+     * These two publish a page per city pair, so a cab row can land on ITS route instead of a homepage.
+     * Uber/Ola/InDrive only take coordinates or app state - their entry page is the honest limit.
+     */
+    if (has('bharat') && has('taxi') && r) {
+      return `https://www.bharattaxi.com/outstation-taxi/${slug(r.from)}-to-${slug(r.to)}`;
+    }
+    if (has('savaari') && r) {
+      return `https://www.savaari.com/${slug(r.from)}-to-${slug(r.to)}-taxi`;
+    }
     if (has('fastdeal', 'snap')) return 'https://www.fastdeals.in/';
     if (has('blusmart', 'blu smart')) return 'https://blusmart.in/';
     if (has('rapido')) {

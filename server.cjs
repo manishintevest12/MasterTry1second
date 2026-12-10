@@ -39086,6 +39086,12 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
     if (has("ola")) return "https://book.olacabs.com/";
     if (has("indrive", "in drive")) return "https://indrive.com/";
     if (has("meru")) return "https://www.meru.in/";
+    if (has("bharat") && has("taxi") && r) {
+      return `https://www.bharattaxi.com/outstation-taxi/${slug2(r.from)}-to-${slug2(r.to)}`;
+    }
+    if (has("savaari") && r) {
+      return `https://www.savaari.com/${slug2(r.from)}-to-${slug2(r.to)}-taxi`;
+    }
     if (has("fastdeal", "snap")) return "https://www.fastdeals.in/";
     if (has("blusmart", "blu smart")) return "https://blusmart.in/";
     if (has("rapido")) {
@@ -45801,7 +45807,10 @@ function isWeakExit(url) {
   if (/google\.[a-z.]+\/search/i.test(v)) return true;
   try {
     const u = new URL(v);
-    return u.pathname === "/" || u.pathname === "";
+    const path22 = u.pathname.replace(/\/+$/, "");
+    if (path22 === "") return true;
+    const LANDING = /* @__PURE__ */ new Set(["/flights", "/flights.html", "/flight", "/hotels", "/hotels.html", "/bus", "/bus-tickets", "/buses", "/flights/"]);
+    return LANDING.has(path22.toLowerCase());
   } catch {
     return false;
   }
@@ -47319,6 +47328,13 @@ function buildIntentHubs(input) {
     try {
       url = merchantDeepLink(m.seller, input.title || "", input.vertical, {
         city: input.city,
+        // OWNER 10 Dec: a bus/cab builder needs the ROUTE, not only the city - without it AbhiBus fell back to
+        // https://www.abhibus.com/. The title of a route search IS the route ("Indore to Ujjain").
+        route: /\bto\b/i.test(String(input.title || "")) ? String(input.title) : void 0,
+        // TravelCtx reads `date`/`return`; the hub used to pass only checkin/depart spellings, so every route builder
+        // ran without a date (measured: AbhiBus built /indore/ujjain//1 with an empty date segment).
+        date: input.travel?.depart,
+        return: input.travel?.return,
         // Both spellings: merchantLink implementations differ (checkin/checkout vs checkIn/checkOut).
         checkin: input.travel?.depart,
         checkout: input.travel?.return,
