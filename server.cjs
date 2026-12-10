@@ -133,6 +133,17 @@ function rememberGood(input, rows, servedFrom = "") {
   if (!Array.isArray(rows) || rows.length === 0) return;
   const key = searchKey(input);
   if (!key.trim()) return;
+  const prev = store.get(key);
+  if (prev && String(input.vertical || "") === "cab") {
+    const sellerOf = (r) => String(r?.seller || r?.vendor || "").toLowerCase().trim();
+    const fresh = new Set(rows.map(sellerOf).filter(Boolean));
+    const lost = new Set((prev.rows || []).map(sellerOf).filter(Boolean));
+    for (const s of fresh) lost.delete(s);
+    if (lost.size > 0) {
+      const keep = (prev.rows || []).filter((r) => lost.has(sellerOf(r)));
+      rows = [...rows, ...keep];
+    }
+  }
   store.set(key, { rows, at: Date.now(), servedFrom });
   if (store.size > MAX_ENTRIES) {
     const oldest = [...store.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, store.size - MAX_ENTRIES);
@@ -68928,6 +68939,8 @@ var init_routes = __esm({
       }
     });
     apiRouter.get("/cab/book", async (req, res) => {
+      const acceptHeader = String(req.headers.accept || "");
+      const wantsJson = String(req.query.json || "") === "1" || isInAppWebView(req.headers["user-agent"]) || acceptHeader !== "" && !acceptHeader.includes("text/html");
       const pq = String(req.query.provider || "").toLowerCase();
       const provider = pq === "ola" ? "ola" : pq === "rapido" ? "rapido" : "uber";
       const providerLabel = provider === "uber" ? "Uber" : provider === "ola" ? "Ola" : "Rapido";
@@ -68937,8 +68950,8 @@ var init_routes = __esm({
       if (provider === "rapido") {
         const rurl = buildRapidoBookUrl({ cfg });
         if (!rurl) return res.status(422).send("Rapido booking link is disabled by the admin.");
-        const rp = createMaskingPointer(rurl, { offerId: String(req.query.offerId || "") });
-        if (String(req.query.json || "") === "1" || isInAppWebView(req.headers["user-agent"])) {
+        const rp = createMaskingPointer(rurl, { offerId: String(req.query.offerId || ""), direct: true });
+        if (wantsJson) {
           const rawTok = rp.startsWith("/api/out?t=") ? decodeURIComponent(rp.slice("/api/out?t=".length)) : rp;
           try {
             const resolved = resolveMaskingPointer(rawTok);
@@ -68968,8 +68981,8 @@ var init_routes = __esm({
       if (!url) return honestRefuse(
         provider === "uber" && !pickup ? "We could not resolve your pickup location. Please open the app directly." : "In-app booking for this provider is currently disabled by the admin. Please try again later."
       );
-      const pointer2 = createMaskingPointer(url, { offerId: String(req.query.offerId || "") });
-      if (String(req.query.json || "") === "1" || isInAppWebView(req.headers["user-agent"])) {
+      const pointer2 = createMaskingPointer(url, { offerId: String(req.query.offerId || ""), direct: true });
+      if (wantsJson) {
         const appUrl = provider === "uber" ? buildUberAppSchemeUrl({ cfg, pickup, drop }) : provider === "ola" && pickup ? buildOlaAppSchemeUrl({ cfg, pickup, drop }) : null;
         try {
           const rawTok = pointer2.startsWith("/api/out?t=") ? decodeURIComponent(pointer2.slice("/api/out?t=".length)) : pointer2;

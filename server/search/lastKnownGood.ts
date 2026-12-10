@@ -56,6 +56,28 @@ export function rememberGood(
   if (!Array.isArray(rows) || rows.length === 0) return;
   const key = searchKey(input);
   if (!key.trim()) return;
+  /**
+   * OWNER 10 Dec ("cab mai rapido kabhi aata hai, kabhi ni aata hai isko fix kro").
+   *
+   * Measured on production, same cab question, back to back: one sweep answered 23 rows (Uber 12, Ola 7, Rapido 4) and
+   * the next answered 7 rows (Ola only) - the partners had not gone anywhere, one sweep simply lost its slow sources to
+   * the deadline. Because a thin sweep still counted as "finished", it REPLACED the good memory, and every replay after
+   * it was thin too: that is the flapping the owner sees.
+   *
+   * A cab answer may only be remembered if it does not LOSE a seller the previous one held. The sellers that answered
+   * earlier stay in memory (with their own verified-at stamp), and the fresh sweep's rows for the same seller win.
+   */
+  const prev = store.get(key);
+  if (prev && String(input.vertical || '') === 'cab') {
+    const sellerOf = (r: any) => String(r?.seller || r?.vendor || '').toLowerCase().trim();
+    const fresh = new Set(rows.map(sellerOf).filter(Boolean));
+    const lost = new Set((prev.rows || []).map(sellerOf).filter(Boolean));
+    for (const s of fresh) lost.delete(s);
+    if (lost.size > 0) {
+      const keep = (prev.rows || []).filter((r: any) => lost.has(sellerOf(r)));
+      rows = [...rows, ...keep];
+    }
+  }
   store.set(key, { rows, at: Date.now(), servedFrom });
   if (store.size > MAX_ENTRIES) {
     // Oldest first: a search nobody repeats must not keep memory forever.

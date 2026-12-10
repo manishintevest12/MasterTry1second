@@ -5604,6 +5604,21 @@ apiRouter.get('/vendor/traffic', authMiddleware, requireAuth, async (req: any, r
 // the cached Nominatim geo proxy), apply the ADMIN-configured affiliate params,
 // then route through /api/out so server-side click tracking still applies.
 apiRouter.get('/cab/book', async (req, res) => {
+  /**
+   * OWNER 10 Dec ("book button pr click krne se aage jata ni").
+   *
+   * The app's Book button opens this endpoint. Only a request that literally asks for HTML was treated as a browser;
+   * the app's HTTP client sends a wildcard Accept header, so it was answered with a 302 into /api/out -> /redirect, and the app
+   * dropped the user on our own "Connecting to the cheapest store..." page, which then never navigates inside a
+   * WebView. Anything that does not accept HTML now gets the JSON contract (appUrl + tracked webUrl) instead, so the
+   * tap always continues to the provider.
+   */
+  const acceptHeader = String(req.headers.accept || '');
+  const wantsJson = String(req.query.json || '') === '1'
+    || isInAppWebView(req.headers['user-agent'])
+    // A wildcard Accept header matches html too, so it cannot be used as the test: what matters is whether the client
+    // actually named text/html. A browser always does; an app HTTP client does not.
+    || (acceptHeader !== '' && !acceptHeader.includes('text/html'));
   const pq = String(req.query.provider || '').toLowerCase();
   const provider: 'uber' | 'ola' | 'rapido' = pq === 'ola' ? 'ola' : pq === 'rapido' ? 'rapido' : 'uber';
   const providerLabel = provider === 'uber' ? 'Uber' : provider === 'ola' ? 'Ola' : 'Rapido';
@@ -5614,11 +5629,12 @@ apiRouter.get('/cab/book', async (req, res) => {
   if (provider === 'rapido') {
     const rurl = buildRapidoBookUrl({ cfg });
     if (!rurl) return res.status(422).send('Rapido booking link is disabled by the admin.');
-    const rp = createMaskingPointer(rurl, { offerId: String(req.query.offerId || '') });
+    // Direct pointer: an app tap must land on the provider, never on our own interstitial.
+    const rp = createMaskingPointer(rurl, { offerId: String(req.query.offerId || ''), direct: true });
     // Owner 23 Oct app-first flow: Rapido has no documented app scheme, so the
     // app launches this tracked https link externally (Android App Links can
     // still resolve it to the installed Rapido app).
-    if (String(req.query.json || '') === '1' || isInAppWebView(req.headers['user-agent'])) {
+    if (wantsJson) {
       const rawTok = rp.startsWith('/api/out?t=') ? decodeURIComponent(rp.slice('/api/out?t='.length)) : rp;
       try {
         const resolved = resolveMaskingPointer(rawTok);
@@ -5655,7 +5671,7 @@ apiRouter.get('/cab/book', async (req, res) => {
       ? 'We could not resolve your pickup location. Please open the app directly.'
       : 'In-app booking for this provider is currently disabled by the admin. Please try again later.');
   // createMaskingPointer already returns the full masked path (/api/out?t=...).
-  const pointer = createMaskingPointer(url, { offerId: String(req.query.offerId || '') });
+  const pointer = createMaskingPointer(url, { offerId: String(req.query.offerId || ''), direct: true });
 
   // Owner 23 Oct ("deeplink site pr le jaa raha hai, app pr jana tha"): our
   // Flutter app must land in the NATIVE Uber/Ola app, not a browser tab that
@@ -5664,7 +5680,7 @@ apiRouter.get('/cab/book', async (req, res) => {
   // tracked pointer as the honest fallback when the app is not installed.
   // The click is still recorded server-side here (same as the 302 flow) so
   // affiliate/analytics parity holds.
-  if (String(req.query.json || '') === '1' || isInAppWebView(req.headers['user-agent'])) {
+  if (wantsJson) {
     const appUrl = provider === 'uber'
       ? buildUberAppSchemeUrl({ cfg, pickup, drop })
       : provider === 'ola' && pickup ? buildOlaAppSchemeUrl({ cfg, pickup, drop }) : null;
