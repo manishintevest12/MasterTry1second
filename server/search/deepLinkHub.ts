@@ -102,7 +102,20 @@ const MERCHANTS: MerchantDef[] = [
   { seller: 'Bharat Taxi', domain: 'bharattaxi.com', verticals: ['cab'] },
 ];
 
-function fallbackFor(m: MerchantDef, vertical: Vert, ctx: { city?: string; depart?: string; returnDate?: string }): string {
+function fallbackFor(m: MerchantDef, vertical: Vert, ctx: { city?: string; depart?: string; returnDate?: string; title?: string }): string {
+  // OWNER 10 Dec ("partner site pr redirect ho kr mumbai mai khulta hai"): a hub used to fall back to the partner's
+  // bare path (makemytrip.com/hotels/), which opens the partner's DEFAULT city. The city-aware builder runs first, so
+  // a hub lands on the searched city exactly like a real row does.
+  try {
+    const deep = merchantDeepLink(m.seller, ctx.title || '', vertical, {
+      city: ctx.city,
+      date: ctx.depart,
+      return: ctx.returnDate,
+    });
+    if (deep && /^https?:\/\//i.test(deep)) return deep;
+  } catch {
+    /* fall through to the path-based shape */
+  }
   const path = m.path?.[vertical] ?? '';
   if (m.domain === 'booking.com' && vertical === 'hotels') {
     const q = new URLSearchParams({ ss: ctx.city || 'India', selected_currency: 'INR', lang: 'en-gb' });

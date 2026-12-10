@@ -285,7 +285,11 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
       return city ? `https://www.makemytrip.com/hotels/hotel-listing/?city=${e(city.toUpperCase())}${ci ? `&checkin=${d!.ymd}&checkout=${co.replace(/-/g, '')}` : ''}` : 'https://www.makemytrip.com/hotels/';
     }
     if (has('goibibo')) {
-      return city ? `https://www.goibibo.com/hotels/find-hotels-in-${slug(city)}/${ci && co ? `?checkin=${d!.ymd}&checkout=${co.replace(/-/g, '')}` : ''}` : 'https://www.goibibo.com/hotels/';
+      // MEASURED 10 Dec: /hotels/hotels-in-<city>-ct/ is the page Goibibo actually publishes for a city (it is the
+      // one our own worker scrapes); find-hotels-in-<city>/ is the internal route and is not a public page.
+      return city
+        ? `https://www.goibibo.com/hotels/hotels-in-${slug(city)}-ct/${ci && co ? `?checkin=${d!.ymd}&checkout=${co.replace(/-/g, '')}` : ''}`
+        : 'https://www.goibibo.com/hotels/';
     }
     if (has('booking')) {
       return city ? `https://www.booking.com/searchresults.html?ss=${cq}${ci ? `&checkin=${ci}&checkout=${co}` : ''}&group_adults=2&no_rooms=1&group_children=0` : 'https://www.booking.com/searchresults.html';
@@ -328,6 +332,33 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
     }
     if (has('saffron')) {
       return city ? `https://www.saffronstays.com/search?q=${cq}` : 'https://www.saffronstays.com/';
+    }
+    /**
+     * OWNER 10 Dec 2026 ("deeplink ni hai bahut jagah"): these four are live sellers in the hotel answer but had no
+     * builder, so their rows kept the Google-search URL they were scraped with. Each one is the seller's own
+     * city-scoped page with the requested nights prefilled, verified live on 10 Dec:
+     *   ixigo  /hotels/india/indore-hotels        -> 200
+     *   airbnb /s/Indore/homes?checkin=..&checkout=..&adults=2 -> 200 with the city on the page
+     * Expedia and Trivago gate our server (429/403) but the URL is the same search a browser opens, which is what a
+     * deeplink is: it is opened by the user's browser, never fetched by us.
+     */
+    if (has('ixigo')) {
+      return city
+        ? `https://www.ixigo.com/hotels/india/${slug(city)}-hotels${ci ? `?checkIn=${ci}&checkOut=${co}` : ''}`
+        : 'https://www.ixigo.com/hotels';
+    }
+    if (has('airbnb')) {
+      return city
+        ? `https://www.airbnb.co.in/s/${e(city)}/homes${ci ? `?checkin=${ci}&checkout=${co}&adults=2` : ''}`
+        : 'https://www.airbnb.co.in/';
+    }
+    if (has('trivago')) {
+      return city ? `https://www.trivago.in/en-IN/srl?query=${cq}` : 'https://www.trivago.in/';
+    }
+    if (has('expedia')) {
+      return city
+        ? `https://www.expedia.co.in/Hotel-Search?destination=${cq}${ci ? `&startDate=${ci}&endDate=${co}` : ''}&adults=2`
+        : 'https://www.expedia.co.in/Hotels';
     }
   }
 

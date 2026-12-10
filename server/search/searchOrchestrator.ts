@@ -903,7 +903,12 @@ function gateTravelDateResponseUncached(input: SearchInput, response: SearchResp
   if (vertical === 'hotels' && input.travelDates?.depart) {
     const city = String(input.city || '').trim();
     response.results = (response.results as any[]).map((o: any) => {
-      const dest = merchantDeepLink(String(o?.seller || o?.vendor || ''), String(o?.title || ''), 'hotels', {
+      // OWNER 10 Dec 2026 ("indore location mai search krta hoon, partner site pr redirect ho kr mumbai mai khulta
+      // hai, jb ki partner site pr indore hi aana chaiye aur deeplink ni hai bahut jagah"): the exit was re-minted
+      // from `seller || vendor`, but the answer's rows carry the merchant in `provider` - so every row missed the
+      // builder and kept the Google-search URL it was scraped with (or a bare partner homepage), which lands on the
+      // partner's DEFAULT city (Mumbai) instead of the searched one. `provider` is now part of the lookup.
+      const dest = merchantDeepLink(String(o?.seller || o?.vendor || o?.provider || o?.merchant || ''), String(o?.title || ''), 'hotels', {
         city,
         date: String(input.travelDates?.depart || ''),
         return: String(input.travelDates?.return || ''),
