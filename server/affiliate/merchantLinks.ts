@@ -20,6 +20,13 @@ export interface TravelCtx {
   city?: string;
   /** Return date (ISO) for stay verticals — nights are computed from date→return. */
   return?: string;
+  /**
+   * The shopper's own point, when the request carried one (MapPinPicker / app location). Ride-hailing partners take a
+   * pickup coordinate and nothing else, so this is the only way a cab exit opens ON the user's street instead of a
+   * city guide page.
+   */
+  lat?: number | string;
+  lng?: number | string;
 }
 
 const IATA: Record<string, string> = {
@@ -102,7 +109,9 @@ const LINK_MEMO_TTL_MS = Math.max(1000, Number(process.env.T1S_DEEPLINK_MEMO_TTL
 export function _resetDeepLinkMemo(): void { linkMemo.clear(); }
 
 export function merchantDeepLink(merchant: string, title: string, vertical?: string, ctx: TravelCtx = {}): string {
-  const memoKey = `${String(merchant || '').toLowerCase()}|${String(vertical || '')}|${String(title || '')}|${String(ctx.city || '')}|${String(ctx.route || '')}|${String(ctx.date || '')}|${String(ctx.return || '')}`;
+  // The shopper's point is part of the answer for ride-hailing links, so it is part of the key: without it a memoised
+  // city-only link was served for a request that carried coordinates (measured 10 Dec).
+  const memoKey = `${String(merchant || '').toLowerCase()}|${String(vertical || '')}|${String(title || '')}|${String(ctx.city || '')}|${String(ctx.route || '')}|${String(ctx.date || '')}|${String(ctx.return || '')}|${ctx.lat ?? ''}|${ctx.lng ?? ''}`;
   const cached = linkMemo.get(memoKey);
   if (cached && Date.now() - cached.at < LINK_MEMO_TTL_MS) return cached.url;
   const built = buildMerchantDeepLink(merchant, title, vertical, ctx);
@@ -415,8 +424,30 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
 
   // ---------------- cab ----------------
   if (vertical === 'cab' || has('cab', 'ride', 'taxi', 'ola', 'uber')) {
-    if (has('uber')) return 'https://m.uber.com/looking';
-    if (has('ola')) return 'https://book.olacabs.com/';
+    // OWNER 10 Dec ("deeplink jaise buyhatke mai hota hai waisa hi chaiye hr vertical pr"): a cab exit used to be a
+    // bare entry page. Both partners accept a PICKUP coordinate in the URL - LIVE-VERIFIED 10 Dec, HTTP 200 with the
+    // city named on the page:
+    //   m.uber.com/looking?pickup[latitude]=22.7196&pickup[longitude]=75.8577&pickup[formatted_address]=Indore
+    //   book.olacabs.com/?lat=22.7196&lng=75.8577&pickup_name=Indore
+    // Without a point there is nothing honest to add, so the entry page stays.
+    const plat = Number(ctx.lat);
+    const plng = Number(ctx.lng);
+    const point = Number.isFinite(plat) && Number.isFinite(plng) && Math.abs(plat) <= 90 && Math.abs(plng) <= 180;
+    if (has('uber')) {
+      if (!point) return 'https://m.uber.com/looking';
+      const q = new URLSearchParams({
+        'pickup[latitude]': String(plat),
+        'pickup[longitude]': String(plng),
+        ...(ctx.city ? { 'pickup[formatted_address]': String(ctx.city) } : {}),
+      });
+      return `https://m.uber.com/looking?${q.toString()}`;
+    }
+    if (has('ola')) {
+      if (!point) return 'https://book.olacabs.com/';
+      const q = new URLSearchParams({ lat: String(plat), lng: String(plng) });
+      if (ctx.city) q.set('pickup_name', String(ctx.city));
+      return `https://book.olacabs.com/?${q.toString()}`;
+    }
     if (has('indrive', 'in drive')) return 'https://indrive.com/';
     if (has('meru')) return 'https://www.meru.in/';
     /**

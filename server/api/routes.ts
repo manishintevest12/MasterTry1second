@@ -1982,7 +1982,7 @@ function assistantExitUrl(o: any, travel: { date?: string; return?: string; city
   return rawDest ? createMaskingPointer(rawDest, { offerId: String(o?.id || ''), vertical: String(o?.vertical || '') }) : '';
 }
 
-export function offerToComparisonItem(o: any, reqTravel: { date?: string; return?: string; city?: string; route?: string; vertical?: string } = {}) {
+export function offerToComparisonItem(o: any, reqTravel: { date?: string; return?: string; city?: string; route?: string; vertical?: string; lat?: number; lng?: number } = {}) {
   // OWNER 9 Nov ("abhi no matching option found aane lga ... whole system is setup properly"):
   // on a COLD sweep the app answered "No matching options found" with 0 priced cards while
   // /api/search for the same minute answered 181 priced rows. Cause: a worker row is shaped
@@ -2014,6 +2014,9 @@ export function offerToComparisonItem(o: any, reqTravel: { date?: string; return
     date: reqTravel.date || o.travel?.date || String(o.specs?.date || o.specs?.Date || ''),
     return: reqTravel.return,
     city: reqTravel.city || o.travel?.city,
+    // The shopper's own point, so a cab exit opens on their pickup instead of the partner's city guide page.
+    lat: (reqTravel as any).lat ?? o.location?.lat,
+    lng: (reqTravel as any).lng ?? o.location?.lng,
   };
   // MEASURED 10 Dec: catalogue-coverage rows arrive without `vertical`, so `dateSensitive` was false for them and their
   // exit was never rebuilt - Ixigo's row therefore exited to /hotels with no city and no dates. The request's vertical
@@ -3135,6 +3138,8 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     // Agoda and OYO rows exited to their root, Ixigo to /hotels, with no city and no dates).
     city: String(input.city || (input as any).location?.city || '') || undefined,
     vertical: String(input.vertical || ''),
+    lat: typeof input.lat === 'number' ? input.lat : undefined,
+    lng: typeof input.lng === 'number' ? input.lng : undefined,
     route: (() => {
       const q = String(input.query || '');
       return /\bto\b/i.test(q) ? q : undefined;

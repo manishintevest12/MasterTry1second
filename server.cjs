@@ -38904,7 +38904,7 @@ function hotelCity(title, ctx) {
   return m ? canonicalCity(m[1]) || m[1].trim() : "";
 }
 function merchantDeepLink(merchant, title, vertical, ctx = {}) {
-  const memoKey = `${String(merchant || "").toLowerCase()}|${String(vertical || "")}|${String(title || "")}|${String(ctx.city || "")}|${String(ctx.route || "")}|${String(ctx.date || "")}|${String(ctx.return || "")}`;
+  const memoKey = `${String(merchant || "").toLowerCase()}|${String(vertical || "")}|${String(title || "")}|${String(ctx.city || "")}|${String(ctx.route || "")}|${String(ctx.date || "")}|${String(ctx.return || "")}|${ctx.lat ?? ""}|${ctx.lng ?? ""}`;
   const cached3 = linkMemo.get(memoKey);
   if (cached3 && Date.now() - cached3.at < LINK_MEMO_TTL_MS) return cached3.url;
   const built = buildMerchantDeepLink(merchant, title, vertical, ctx);
@@ -39108,8 +39108,24 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
     }
   }
   if (vertical === "cab" || has("cab", "ride", "taxi", "ola", "uber")) {
-    if (has("uber")) return "https://m.uber.com/looking";
-    if (has("ola")) return "https://book.olacabs.com/";
+    const plat = Number(ctx.lat);
+    const plng = Number(ctx.lng);
+    const point = Number.isFinite(plat) && Number.isFinite(plng) && Math.abs(plat) <= 90 && Math.abs(plng) <= 180;
+    if (has("uber")) {
+      if (!point) return "https://m.uber.com/looking";
+      const q6 = new URLSearchParams({
+        "pickup[latitude]": String(plat),
+        "pickup[longitude]": String(plng),
+        ...ctx.city ? { "pickup[formatted_address]": String(ctx.city) } : {}
+      });
+      return `https://m.uber.com/looking?${q6.toString()}`;
+    }
+    if (has("ola")) {
+      if (!point) return "https://book.olacabs.com/";
+      const q6 = new URLSearchParams({ lat: String(plat), lng: String(plng) });
+      if (ctx.city) q6.set("pickup_name", String(ctx.city));
+      return `https://book.olacabs.com/?${q6.toString()}`;
+    }
     if (has("indrive", "in drive")) return "https://indrive.com/";
     if (has("meru")) return "https://www.meru.in/";
     if (has("bharat") && has("taxi") && r) {
@@ -65074,7 +65090,10 @@ function offerToComparisonItem(o, reqTravel = {}) {
     route: o.travel?.route || reqTravel.route,
     date: reqTravel.date || o.travel?.date || String(o.specs?.date || o.specs?.Date || ""),
     return: reqTravel.return,
-    city: reqTravel.city || o.travel?.city
+    city: reqTravel.city || o.travel?.city,
+    // The shopper's own point, so a cab exit opens on their pickup instead of the partner's city guide page.
+    lat: reqTravel.lat ?? o.location?.lat,
+    lng: reqTravel.lng ?? o.location?.lng
   };
   const vertical = String(o.vertical || reqTravel.vertical || "");
   const dateSensitive = vertical === "hotels" || vertical === "flights" || vertical === "bus";
@@ -67256,6 +67275,8 @@ var init_routes = __esm({
         // Agoda and OYO rows exited to their root, Ixigo to /hotels, with no city and no dates).
         city: String(input.city || input.location?.city || "") || void 0,
         vertical: String(input.vertical || ""),
+        lat: typeof input.lat === "number" ? input.lat : void 0,
+        lng: typeof input.lng === "number" ? input.lng : void 0,
         route: (() => {
           const q5 = String(input.query || "");
           return /\bto\b/i.test(q5) ? q5 : void 0;
