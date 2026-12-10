@@ -65003,7 +65003,7 @@ function hostOfPublic(u) {
 }
 function assistantExitUrl(o, travel) {
   const vertical = String(o?.vertical || "");
-  const seller = String(o?.vendor || o?.seller || o?.provider || "");
+  const seller = String(o?.vendor || o?.seller || o?.provider || o?.merchant || "");
   const title = String(o?.title || o?.query || "");
   const ctx = {
     route: o?.travel?.route,
@@ -65031,10 +65031,11 @@ function offerToComparisonItem(o, reqTravel = {}) {
   };
   const vertical = String(o.vertical || "");
   const dateSensitive = vertical === "hotels" || vertical === "flights" || vertical === "bus";
-  const rebuilt = dateSensitive && (reqTravel.date || reqTravel.route) ? merchantSearchFallback(String(o.vendor || o.seller || ""), String(o.title || ""), vertical, travelCtx) : "";
+  const merchantOf = String(o.vendor || o.seller || o.provider || o.merchant || "");
+  const rebuilt = dateSensitive && (reqTravel.date || reqTravel.route) ? merchantSearchFallback(merchantOf, String(o.title || ""), vertical, travelCtx) : "";
   const ownUrl = String(o.sellerUrl || "");
   const ownDeep = isDeepOfferUrl(vertical, ownUrl) ? ownUrl : "";
-  const rawDest = ownDeep || rebuilt || ownUrl || merchantSearchFallback(String(o.vendor || o.seller || ""), String(o.title || ""), vertical, travelCtx);
+  const rawDest = ownDeep || rebuilt || ownUrl || merchantSearchFallback(merchantOf, String(o.title || ""), vertical, travelCtx);
   const url = rawDest ? createMaskingPointer(rawDest, { offerId: String(o.id || "") }) : "";
   const seller = hotelSellerLabel(o, String(o.seller || o.vendor || "Verified source"));
   const attrs = o.attributes || {};

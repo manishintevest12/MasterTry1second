@@ -1949,7 +1949,7 @@ function hostOfPublic(u: string): string {
  */
 function assistantExitUrl(o: any, travel: { date?: string; return?: string; city?: string; route?: string }): string {
   const vertical = String(o?.vertical || '');
-  const seller = String(o?.vendor || o?.seller || o?.provider || '');
+  const seller = String(o?.vendor || o?.seller || o?.provider || o?.merchant || '');
   const title = String(o?.title || o?.query || '');
   const ctx = {
     route: o?.travel?.route,
@@ -2009,15 +2009,19 @@ export function offerToComparisonItem(o: any, reqTravel: { date?: string; return
   };
   const vertical = String(o.vertical || '');
   const dateSensitive = vertical === 'hotels' || vertical === 'flights' || vertical === 'bus';
+  // OWNER 10 Dec ("movie or other vertical pr v kro"): same root cause that hid the hotel exits - the merchant lives
+  // in `provider` on these rows, so `vendor || seller` was empty, the builder returned nothing, and the row kept its
+  // scraped URL (AbhiBus's bare homepage). `provider` is part of the lookup here too.
+  const merchantOf = String(o.vendor || o.seller || o.provider || o.merchant || '');
   const rebuilt = dateSensitive && (reqTravel.date || reqTravel.route)
-    ? merchantSearchFallback(String(o.vendor || o.seller || ''), String(o.title || ''), vertical, travelCtx)
+    ? merchantSearchFallback(merchantOf, String(o.title || ''), vertical, travelCtx)
     : '';
   // OWNER 7 Nov (issue 3): a source that published a DEEP page for this exact row (a property page,
   // an itinerary) must keep it - only a listing-shaped or missing URL is rebuilt from the request
   // dates. Nothing else about the exit changes: the token, tracking and affiliate wrap are identical.
   const ownUrl = String(o.sellerUrl || '');
   const ownDeep = isDeepOfferUrl(vertical, ownUrl) ? ownUrl : '';
-  const rawDest = ownDeep || rebuilt || ownUrl || merchantSearchFallback(String(o.vendor || o.seller || ''), String(o.title || ''), vertical, travelCtx);
+  const rawDest = ownDeep || rebuilt || ownUrl || merchantSearchFallback(merchantOf, String(o.title || ''), vertical, travelCtx);
   const url = rawDest ? createMaskingPointer(rawDest, { offerId: String(o.id || '') }) : '';
   const seller = hotelSellerLabel(o, String(o.seller || o.vendor || 'Verified source'));
   const attrs: Record<string, string> = o.attributes || {};
