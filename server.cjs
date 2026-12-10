@@ -45600,16 +45600,6 @@ function gateTravelDateResponseUncached(input, response) {
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || "") }) };
     });
   }
-  if ((vertical === "grocery" || vertical === "food") && (input.lat || input.lng || input.pincode)) {
-    const area = { lat: input.lat, lng: input.lng, pincode: input.pincode };
-    response.results = response.results.map((o) => {
-      const cur = String(o?.sellerUrl || "");
-      if (!/^https?:\/\//i.test(cur)) return o;
-      const next = withDeliveryArea(cur, area);
-      if (next === cur) return o;
-      return { ...o, sellerUrl: createMaskingPointer(next, { offerId: String(o?.id || "") }) };
-    });
-  }
   if (vertical === "hotels" || vertical === "hotel") {
     try {
       const before = response.results.length;
@@ -45808,6 +45798,27 @@ async function withCatalogueCoverage(input, answer) {
     return answer;
   }
 }
+function withDeliveryExits(input, answer) {
+  try {
+    const vertical = String(answer.query?.vertical || input.vertical || "");
+    if (vertical !== "grocery" && vertical !== "food") return answer;
+    if (!input.lat && !input.lng && !input.pincode) return answer;
+    const area = { lat: input.lat, lng: input.lng, pincode: input.pincode };
+    let changed = 0;
+    const results2 = (answer.results || []).map((o) => {
+      const cur = String(o?.sellerUrl || "");
+      if (!/^https?:\/\//i.test(cur)) return o;
+      const next = withDeliveryArea(cur, area);
+      if (next === cur) return o;
+      changed += 1;
+      return { ...o, sellerUrl: next };
+    });
+    if (!changed) return answer;
+    return { ...answer, results: results2, state: { ...answer.state || {}, deliveryAreaRows: changed } };
+  } catch {
+    return answer;
+  }
+}
 async function runSearch(input) {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : "";
   if (repeatKey) {
@@ -45819,11 +45830,12 @@ async function runSearch(input) {
   const results2 = dropExcludedOffers(vertical, response.results || []);
   const answer = results2.length === (response.results || []).length ? response : { ...response, results: results2 };
   const covered = await withCatalogueCoverage(input, answer);
-  if (repeatKey && covered.state?.pendingRefresh !== true) {
+  const withArea = withDeliveryExits(input, covered);
+  if (repeatKey && withArea.state?.pendingRefresh !== true) {
     if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
-    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: covered });
+    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: withArea });
   }
-  return covered;
+  return withArea;
 }
 async function runSearchPolled(input, deadlineMs = 15e3) {
   const deadline = Date.now() + deadlineMs;

@@ -948,21 +948,6 @@ function gateTravelDateResponseUncached(input: SearchInput, response: SearchResp
       return { ...o, sellerUrl: createMaskingPointer(dest, { offerId: String(o?.id || '') }) };
     });
   }
-  /**
-   * OWNER 10 Dec ("food delivery/10-min grocery deliverable to the user's area"): a quick-commerce row's exit carried
-   * no location, so Instamart/Blinkit/Zepto opened on the partner's default point and the shopper could land on a
-   * store that cannot deliver to them. The shopper's own fix (or the pincode they typed) now rides on the exit.
-   */
-  if ((vertical === 'grocery' || vertical === 'food') && (input.lat || input.lng || input.pincode)) {
-    const area = { lat: input.lat, lng: input.lng, pincode: input.pincode };
-    response.results = (response.results as any[]).map((o: any) => {
-      const cur = String(o?.sellerUrl || '');
-      if (!/^https?:\/\//i.test(cur)) return o; // already masked, or nothing to carry
-      const next = withDeliveryArea(cur, area);
-      if (next === cur) return o;
-      return { ...o, sellerUrl: createMaskingPointer(next, { offerId: String(o?.id || '') }) };
-    });
-  }
   // HOTEL PRICE NORMALISATION (owner 2 Dec: "same hotel ka price yatra pr bahut jyda aa raha hai"): one row per
   // (hotel, seller) - the cheapest room - ranked on the inclusive total, so a premium room or a tax-exclusive
   // headline can no longer produce a fake "62% less than other sites".
@@ -1233,6 +1218,35 @@ async function withCatalogueCoverage(input: SearchInput, answer: SearchResponse)
   }
 }
 
+/**
+ * Quick-commerce and food exits carry the shopper's own delivery point, so the partner opens the shelf that can
+ * actually reach them instead of the partner's default city.
+ *
+ * OWNER 10 Dec: "food delivery/10-min grocery deliverable to the user's area". Only the hosts that read lat/lng from
+ * the URL are touched (see withDeliveryArea); everything else is returned byte-identical.
+ */
+function withDeliveryExits(input: SearchInput, answer: SearchResponse): SearchResponse {
+  try {
+    const vertical = String(answer.query?.vertical || input.vertical || '');
+    if (vertical !== 'grocery' && vertical !== 'food') return answer;
+    if (!input.lat && !input.lng && !input.pincode) return answer;
+    const area = { lat: input.lat, lng: input.lng, pincode: input.pincode };
+    let changed = 0;
+    const results = (answer.results || []).map((o: any) => {
+      const cur = String(o?.sellerUrl || '');
+      if (!/^https?:\/\//i.test(cur)) return o; // already masked, or nothing to carry
+      const next = withDeliveryArea(cur, area);
+      if (next === cur) return o;
+      changed += 1;
+      return { ...o, sellerUrl: next };
+    });
+    if (!changed) return answer;
+    return { ...answer, results: results as any, state: { ...(answer.state || {}), deliveryAreaRows: changed } } as SearchResponse;
+  } catch {
+    return answer;
+  }
+}
+
 export async function runSearch(input: SearchInput): Promise<SearchResponse> {
   const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : '';
   if (repeatKey) {
@@ -1250,11 +1264,15 @@ export async function runSearch(input: SearchInput): Promise<SearchResponse> {
   const answer = results.length === (response.results || []).length ? response : { ...response, results };
   // A settled answer carries every seller we already hold a real row for, not just the ones that won this race.
   const covered = await withCatalogueCoverage(input, answer);
-  if (repeatKey && covered.state?.pendingRefresh !== true) {
+  // Quick-commerce exits carry the shopper's own delivery point. Applied HERE, not inside finalizeLive, because a
+  // catalogue-floor answer (servedFrom: 'catalogue') never passes through finalizeLive - measured 10 Dec: the
+  // floor's Instamart row still opened with no lat/lng after the first attempt.
+  const withArea = withDeliveryExits(input, covered);
+  if (repeatKey && withArea.state?.pendingRefresh !== true) {
     if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
-    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: covered });
+    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: withArea });
   }
-  return covered;
+  return withArea;
 }
 
 export async function runSearchPolled(input: SearchInput, deadlineMs = 15_000): Promise<SearchResponse> {
