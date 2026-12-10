@@ -180,6 +180,17 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
     if (has('easemytrip', 'ease my trip')) {
       return from && to && dd ? `https://www.easemytrip.com/flight-search/?from=${e(from)}&to=${e(to)}&ddate=${e(dd)}` : 'https://www.easemytrip.com/flights.html';
     }
+    if (has('goibibo')) {
+      // Goibibo's own search route is /flights/air-<FROM>-<TO>-<YYYYMMDD>--1-0-0-E-D/ (the shape its results page
+      // lives on); without a route we keep its flights home rather than inventing one.
+      return from && to && d
+        ? `https://www.goibibo.com/flights/air-${e(from)}-${e(to)}-${d.ymd}--1-0-0-E-D/`
+        : 'https://www.goibibo.com/flights/';
+    }
+    if (has('kiwi')) {
+      // Same shape the Kiwi worker itself mints: /en/search/results/<from>/<to>/<ISO date>
+      return from && to && isoD ? `https://www.kiwi.com/en/search/results/${e(from.toLowerCase())}/${e(to.toLowerCase())}/${isoD}` : 'https://www.kiwi.com/en/';
+    }
     if (has('ixigo')) {
       // Owner 29 Oct ("ixigo blank page after redirection"): /flights?from=..&to=..&depart=..
       // is ixigo's MARKETING landing page — it answers 200 with no itinerary and renders
