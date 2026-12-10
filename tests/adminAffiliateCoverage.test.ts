@@ -30,7 +30,8 @@ test('linkinrCampaignList returns the effective per-domain coverage with real fi
 test('coverage view domain: a manual affiliate_configs profile overrides the automatic LinkInR hop', async () => {
   const { saveProfile, deleteProfile, listProfiles } = await import('../server/affiliate/profiles');
   const { buildSecureDeeplink } = await import('../server/affiliate/deeplink');
-  const dest = 'https://hotel.yatra.com/nxt-ui/search?checkIn=2026-10-26&city=Indore';
+  // A ROOT destination: this test is about profile precedence, not about dropping a deep path (see linkinrDeep.test.ts).
+  const dest = 'https://www.yatra.com/';
 
   // 1. Automatic: LinkInR monetizes Yatra hotel links
   const before = await buildSecureDeeplink(dest);

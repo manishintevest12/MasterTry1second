@@ -38463,6 +38463,16 @@ function plainLinkInrUrl(c) {
   const click = import_crypto22.default.randomBytes(4).toString("hex");
   return `https://linkinr.com?campaign_id=${encodeURIComponent(c.id)}&inventory_id=${encodeURIComponent(c.inventoryId)}&sub_id1=${encodeURIComponent(`${sub}-${click}`)}`;
 }
+function isRootOrHub(dest) {
+  try {
+    const u = new URL(dest);
+    const path22 = u.pathname.replace(/\/+$/, "").toLowerCase();
+    const HUB = /* @__PURE__ */ new Set(["", "/", "/search", "/hotels", "/flights", "/bus", "/buses", "/hotels.html", "/flights.html", "/bus-tickets"]);
+    return HUB.has(path22) && !u.search;
+  } catch {
+    return true;
+  }
+}
 async function linkinrDeepTrackingUrl(dest) {
   if (!linkinrEnabled()) return null;
   const c = linkinrCampaignFor(dest);
@@ -38471,9 +38481,10 @@ async function linkinrDeepTrackingUrl(dest) {
   try {
     const { linkinrDeepUrl: linkinrDeepUrl2 } = await Promise.resolve().then(() => (init_deephop(), deephop_exports));
     const deep = await linkinrDeepUrl2(plain2, c.id, dest);
-    return deep || plain2;
+    if (deep) return deep;
+    return isRootOrHub(dest) ? plain2 : null;
   } catch {
-    return plain2;
+    return isRootOrHub(dest) ? plain2 : null;
   }
 }
 function linkinrCampaignList() {
@@ -38977,6 +38988,15 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
     if (has("goindigo", "indigo")) {
       return from && to && isoD ? `https://www.goindigo.in/booking.html?from=${e(from)}&to=${e(to)}&date=${isoD}` : "https://www.goindigo.in/booking.html";
     }
+    if (has("agoda") && from && to && isoD) {
+      return `https://www.agoda.com/flights?origin=${e(from)}&destination=${e(to)}&departDate=${e(isoD)}&adults=1`;
+    }
+    if (has("flightnetwork", "flight network") && from && to && d) {
+      return `https://in.flightnetwork.com/air/${e(from)}${e(to)}${d.dd}${(d.dMonY.split("-")[1] || "").toUpperCase()}/1/-/-/c:Y`;
+    }
+    if (has("gotogate") && from && to && d) {
+      return `https://in.gotogate.com/air/${e(from)}${e(to)}${d.dd}${(d.dMonY.split("-")[1] || "").toUpperCase()}/1/-/-/c:Y`;
+    }
     if (has("emirates")) return "https://www.emirates.com/in/english/book/";
     if (has("qatar")) return "https://www.qatarairways.com/en-in/book.html";
     if (has("singapore")) return "https://www.singaporeair.com/en_UK/in/plan-travel/";
@@ -39066,7 +39086,13 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
       return city ? `https://www.oyorooms.com/hotels-in-${slug2(city)}/${ci ? `?checkin=${ci}&checkout=${co}&rooms=1&guests=2` : ""}` : "https://www.oyorooms.com/";
     }
     if (has("saffron")) {
-      return city ? `https://www.saffronstays.com/search?q=${cq}` : "https://www.saffronstays.com/";
+      return city ? `https://www.saffronstays.com/search?q=${cq}${ci ? `&checkin=${ci}&checkout=${co}` : ""}` : "https://www.saffronstays.com/";
+    }
+    if (has("treebo")) {
+      return city ? `https://www.treebo.com/hotels-in-${slug2(city)}/${ci ? `?checkin=${ci}&checkout=${co}` : ""}` : "https://www.treebo.com/";
+    }
+    if (has("trip.com", "trip com", "trip")) {
+      return city ? `https://www.trip.com/hotels/list?keyword=${cq}${ci ? `&checkIn=${ci}&checkOut=${co}` : ""}` : "https://www.trip.com/hotels/";
     }
     if (has("ixigo")) {
       return city ? `https://www.ixigo.com/hotels/india/${slug2(city)}-hotels${ci ? `?checkIn=${ci}&checkOut=${co}` : ""}` : "https://www.ixigo.com/hotels";
@@ -66898,20 +66924,21 @@ var init_routes = __esm({
     apiRouter.all(["/scrape/live", "/search/live"], async (req, res) => {
       const src2 = req.method === "GET" || req.method === "HEAD" ? req.query : req.body || {};
       const coords = src2.coordinates || (src2.lat !== void 0 || src2.lng !== void 0 ? { lat: Number(src2.lat), lng: Number(src2.lng) } : void 0);
+      const place = src2.location && typeof src2.location === "object" ? src2.location : {};
       const input = {
         query: String(src2.query || ""),
         vertical: normalizeVerticalId(src2.vertical),
-        pincode: src2.pincode,
-        city: src2.city,
-        locality: src2.locality,
+        pincode: src2.pincode ?? place.pincode,
+        city: src2.city ?? place.city,
+        locality: src2.locality ?? place.locality,
         travelDates: src2.travelDates && typeof src2.travelDates === "object" ? {
           depart: String(src2.travelDates.depart || "").slice(0, 10) || void 0,
           return: String(src2.travelDates.return || "").slice(0, 10) || void 0
         } : void 0,
         guests: Number(src2.guests) || void 0,
         // Exact map pin (MapPinPicker, 17 Oct): the engine gets the precise point, not just the city.
-        lat: typeof coords?.lat === "number" && Number.isFinite(coords.lat) ? coords.lat : void 0,
-        lng: typeof coords?.lng === "number" && Number.isFinite(coords.lng) ? coords.lng : void 0,
+        lat: typeof coords?.lat === "number" && Number.isFinite(coords.lat) ? coords.lat : Number.isFinite(Number(place.lat)) && place.lat !== void 0 ? Number(place.lat) : void 0,
+        lng: typeof coords?.lng === "number" && Number.isFinite(coords.lng) ? coords.lng : Number.isFinite(Number(place.lng)) && place.lng !== void 0 ? Number(place.lng) : void 0,
         from: String(src2.from || "").slice(0, 120) || void 0,
         to: String(src2.to || "").slice(0, 120) || void 0
       };

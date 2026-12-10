@@ -62,9 +62,15 @@ test('deeplink priority: direct partners win, LinkInR covers the rest', async ()
   const agoda = await buildSecureDeeplink('https://www.agoda.com/hotels/x');
   assert.equal(agoda.matchedProfile, 'cuelinks_applied');
   assert.equal(agoda.network, 'cuelinks');
-  // A merchant LinkInR actually holds (and Cuelinks does not) still earns through LinkInR.
-  const yatra = await buildSecureDeeplink('https://hotel.yatra.com/nxt-ui/search?checkIn=2026-11-20&city=Indore');
-  assert.equal(yatra.matchedProfile, 'linkinr');
+  // A merchant LinkInR actually holds (and Cuelinks does not) still earns through LinkInR when the destination is a
+  // ROOT page: nothing deeper is lost, so the plain hop is free attribution.
+  const yatraRoot = await buildSecureDeeplink('https://www.yatra.com/');
+  assert.equal(yatraRoot.matchedProfile, 'linkinr');
+  // OWNER 10 Dec ("indore search krta hoon, partner site pr redirect ho kr mumbai mai khulta hai"): for a DEEP
+  // destination LinkInR's plain hop drops the city/route and lands on the partner's default page, so it is no longer
+  // handed out - the exit keeps the real page instead of the click.
+  const yatraDeep = await buildSecureDeeplink('https://hotel.yatra.com/nxt-ui/search?checkIn=2026-11-20&city=Indore');
+  assert.notEqual(yatraDeep.matchedProfile, 'linkinr', 'a deep destination must not get a destination-less hop');
   // Unknown destination stays an honest direct hop.
   const other = await buildSecureDeeplink('https://unknown-merchant.example.com/p');
   assert.equal(other.matchedProfile, 'direct');

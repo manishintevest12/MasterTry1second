@@ -211,6 +211,25 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
     if (has('goindigo', 'indigo')) {
       return from && to && isoD ? `https://www.goindigo.in/booking.html?from=${e(from)}&to=${e(to)}&date=${isoD}` : 'https://www.goindigo.in/booking.html';
     }
+    /**
+     * OWNER 10 Dec ("deeplink ni hai bahut jagah"): three more flight sellers that appear in the live answer had no
+     * builder. Patterns verified with a real fetch on 10 Dec:
+     *   agoda.com/flights?origin=IDR&destination=DEL&departDate=2026-12-20           -> 200, 252 KB
+     *   in.flightnetwork.com/air/IDRDEL20DEC/1/-/-/c:Y                               -> 200 "Flight Network"
+     *   in.gotogate.com/air/IDRDEL20DEC/1/-/-/c:Y                                    -> 200 "Gotogate"
+     * Air India stays on its booking entry page: every deep-link shape tried
+     * (/in/en/booking.html, /booking/#/flight-search, /booking/search?origin=..) answers 404 "Page not found", and an
+     * invented query string is worse than the page the airline actually serves.
+     */
+    if (has('agoda') && from && to && isoD) {
+      return `https://www.agoda.com/flights?origin=${e(from)}&destination=${e(to)}&departDate=${e(isoD)}&adults=1`;
+    }
+    if (has('flightnetwork', 'flight network') && from && to && d) {
+      return `https://in.flightnetwork.com/air/${e(from)}${e(to)}${d.dd}${(d.dMonY.split('-')[1] || '').toUpperCase()}/1/-/-/c:Y`;
+    }
+    if (has('gotogate') && from && to && d) {
+      return `https://in.gotogate.com/air/${e(from)}${e(to)}${d.dd}${(d.dMonY.split('-')[1] || '').toUpperCase()}/1/-/-/c:Y`;
+    }
     // LIVE-CHECKED 27 Oct: these carriers' booking entry pages answer 200; the live
     // availability itself is behind their own (bot-gated) booking flow, so we link
     // the booking page rather than fabricating a query string they don't accept.
@@ -342,7 +361,28 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
         : 'https://www.oyorooms.com/';
     }
     if (has('saffron')) {
-      return city ? `https://www.saffronstays.com/search?q=${cq}` : 'https://www.saffronstays.com/';
+      // Verified 10 Dec: the search page answers 200 for the city; the dates ride along as parameters (the page is
+      // client-rendered, so the nights are applied by its own script once the browser opens it).
+      return city
+        ? `https://www.saffronstays.com/search?q=${cq}${ci ? `&checkin=${ci}&checkout=${co}` : ''}`
+        : 'https://www.saffronstays.com/';
+    }
+    /**
+     * OWNER 10 Dec ("deeplink ni hai bahut jagah", "indore search krta hoon to mumbai khulta hai"): two live hotel
+     * sellers had NO builder at all, so their rows exited with whatever URL they were scraped with. Verified 10 Dec:
+     *   treebo.com/hotels-in-indore/                          -> 200, title "Hotels in Indore | Book the Best..."
+     *   trip.com/hotels/list?keyword=Indore&checkIn=..&checkOut=..  -> 200 (their list route takes the city as a keyword;
+     *                                                          we do NOT invent a numeric city id)
+     */
+    if (has('treebo')) {
+      return city
+        ? `https://www.treebo.com/hotels-in-${slug(city)}/${ci ? `?checkin=${ci}&checkout=${co}` : ''}`
+        : 'https://www.treebo.com/';
+    }
+    if (has('trip.com', 'trip com', 'trip')) {
+      return city
+        ? `https://www.trip.com/hotels/list?keyword=${cq}${ci ? `&checkIn=${ci}&checkOut=${co}` : ''}`
+        : 'https://www.trip.com/hotels/';
     }
     /**
      * OWNER 10 Dec 2026 ("deeplink ni hai bahut jagah"): these four are live sellers in the hotel answer but had no

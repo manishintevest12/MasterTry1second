@@ -39,14 +39,19 @@ test('non-LinkInR merchants still resolve to null (no behaviour change)', async 
   assert.equal(await linkinrDeepTrackingUrl('https://not-a-campaign.example.org/x'), null);
 });
 
-test('when the hop cannot be resolved the PLAIN LinkInR link is used (never lose the click)', async () => {
+test('when the hop cannot be resolved a DEEP destination is NOT given a destination-less hop', async () => {
   _resetLinkInrHops();
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => { throw new Error('network down'); }) as any;
   try {
-    const u = await linkinrDeepTrackingUrl('https://www.agoda.com/en-in/city/indore-in.html');
-    assert.ok(u, 'must still return a tracking link');
-    assert.match(String(u), /^https:\/\/linkinr\.com\?campaign_id=3NCvAx&inventory_id=dkNuid/);
+    // A deep city page: the plain hop would drop /city/indore-in.html and open Agoda's own default city. Returning
+    // null lets the chain fall through to a network that preserves the destination, or to the honest direct link.
+    const deep = await linkinrDeepTrackingUrl('https://www.agoda.com/en-in/city/indore-in.html');
+    assert.equal(deep, null, 'a deep destination must not get a destination-less hop');
+    // A root page has nothing deeper to lose, so the plain hop is still free attribution.
+    const root = await linkinrDeepTrackingUrl('https://www.agoda.com/');
+    assert.ok(root, 'a root destination still earns through the plain hop');
+    assert.match(String(root), /^https:\/\/linkinr\.com\?campaign_id=3NCvAx&inventory_id=dkNuid/);
   } finally { globalThis.fetch = realFetch; _resetLinkInrHops(); }
 });
 

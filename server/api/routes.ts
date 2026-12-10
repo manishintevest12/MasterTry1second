@@ -2665,20 +2665,29 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   const coords = src.coordinates || (src.lat !== undefined || src.lng !== undefined
     ? { lat: Number(src.lat), lng: Number(src.lng) }
     : undefined);
+  // OWNER 10 Dec ("indore location mai search krta hoon, partner site pr redirect ho kr mumbai mai khulta hai"):
+  // THE root cause. The app and the web client send the shopper's place as `location: { city, pincode, lat, lng }`,
+  // and this route read ONLY the top-level `city` / `pincode`. The search itself still answered Indore because the
+  // city was derived from the query text, but every downstream exit builder was handed an EMPTY city, so a rebuilt
+  // deeplink fell back to the partner's root and the partner opened its own default city (Mumbai). The place now
+  // comes from either shape.
+  const place: any = (src.location && typeof src.location === 'object') ? src.location : {};
   const input: SearchInput = {
     query: String(src.query || ''),
     vertical: normalizeVerticalId(src.vertical) as SearchInput['vertical'],
-    pincode: src.pincode,
-    city: src.city,
-    locality: src.locality,
+    pincode: src.pincode ?? place.pincode,
+    city: src.city ?? place.city,
+    locality: src.locality ?? place.locality,
     travelDates: src.travelDates && typeof src.travelDates === 'object' ? {
       depart: String(src.travelDates.depart || '').slice(0, 10) || undefined,
       return: String(src.travelDates.return || '').slice(0, 10) || undefined,
     } : undefined,
     guests: Number(src.guests) || undefined,
     // Exact map pin (MapPinPicker, 17 Oct): the engine gets the precise point, not just the city.
-    lat: typeof coords?.lat === 'number' && Number.isFinite(coords.lat) ? coords.lat : undefined,
-    lng: typeof coords?.lng === 'number' && Number.isFinite(coords.lng) ? coords.lng : undefined,
+    lat: typeof coords?.lat === 'number' && Number.isFinite(coords.lat) ? coords.lat
+      : (Number.isFinite(Number(place.lat)) && place.lat !== undefined ? Number(place.lat) : undefined),
+    lng: typeof coords?.lng === 'number' && Number.isFinite(coords.lng) ? coords.lng
+      : (Number.isFinite(Number(place.lng)) && place.lng !== undefined ? Number(place.lng) : undefined),
     from: String(src.from || '').slice(0, 120) || undefined,
     to: String(src.to || '').slice(0, 120) || undefined,
   };

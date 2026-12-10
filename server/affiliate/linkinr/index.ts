@@ -168,6 +168,16 @@ function plainLinkInrUrl(c: LinkInRCampaign): string {
  * and the user lands on the exact hotel/movie/product page instead of the homepage.
  * Falls back to the plain hop whenever the bridge cannot resolve.
  */
+/** A root or hub page: dropping its URL costs the user nothing (there is no deeper place to land). */
+function isRootOrHub(dest: string): boolean {
+  try {
+    const u = new URL(dest);
+    const path = u.pathname.replace(/\/+$/, '').toLowerCase();
+    const HUB = new Set(['', '/', '/search', '/hotels', '/flights', '/bus', '/buses', '/hotels.html', '/flights.html', '/bus-tickets']);
+    return HUB.has(path) && !u.search;
+  } catch { return true; }
+}
+
 export async function linkinrDeepTrackingUrl(dest: string): Promise<string | null> {
   if (!linkinrEnabled()) return null;
   const c = linkinrCampaignFor(dest);
@@ -176,8 +186,19 @@ export async function linkinrDeepTrackingUrl(dest: string): Promise<string | nul
   try {
     const { linkinrDeepUrl } = await import('./deephop');
     const deep = await linkinrDeepUrl(plain, c.id, dest);
-    return deep || plain;
-  } catch { return plain; }
+    if (deep) return deep;
+    /**
+     * OWNER 10 Dec ("deeplink ni hai bahut jagah ... partner site pr redirect ho kr mumbai mai khulta hai"):
+     * MEASURED live on the Yatra flight row: the exit was a bare `linkinr.com?campaign_id=..&inventory_id=..` with NO
+     * destination, which lands on the merchant's own default page (Mumbai) instead of the route the user compared.
+     *
+     * So the plain hop is only used when the destination is a ROOT/HUB page, where dropping the URL loses nothing and
+     * the attribution is free. When the destination is a real deep page (a route, a city, a product), returning null
+     * lets the chain fall through to Cuelinks / Ekaro / direct - all of which PRESERVE the destination. A click that
+     * pays but drops the user in the wrong city is worse than an untracked click that lands where they were headed.
+     */
+    return isRootOrHub(dest) ? plain : null;
+  } catch { return isRootOrHub(dest) ? plain : null; }
 }
 
 /** Effective per-domain coverage (best campaign per domain), for the admin panel. */
