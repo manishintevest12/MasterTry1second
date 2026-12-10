@@ -2400,7 +2400,10 @@ async function runLivePipeline(input: SearchInput, parsedIn?: ParsedQuery, hooks
       try { return devicePoolHasOptedIn(); } catch { return false; }
     })();
     const verticalBudget = parsed.vertical === 'cab'
-      ? (Number(process.env.T1S_CAB_SWEEP_MS) || 12_000)
+      // OWNER 10 Dec: 12s could never cover Ola (~39s cold) and Rapido (~39s cold), so a sweep kept
+      // whichever source won the race and dropped the rest. With geocoding now cached the warm path is
+      // seconds; this window covers the FIRST cold sweep so all three partners land together.
+      ? (Number(process.env.T1S_CAB_SWEEP_MS) || 50_000)
       : parsed.vertical === 'grocery'
         ? (Number(process.env.T1S_GROCERY_SWEEP_MS) || 30_000)
         // OWNER 9 Dec ("all 13 verticals"): credit cards answered ZERO rows forever, on every fresh process, with

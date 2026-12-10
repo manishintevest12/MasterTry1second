@@ -100,14 +100,46 @@ function ctxCity(ctx: any): string | undefined {
   const c = String(ctx?.query?.location?.city || '').trim();
   return c || undefined;
 }
+/**
+ * OWNER 10 Dec ("uber, ola, rapido humesa aana chaiye jo ni aa raha hai"): measured on the live
+ * Indore route, Ola took 38.8s and Rapido 38.9s and Uber did not finish inside 40s - almost all of
+ * it Photon lookups for the same two place names, paid again on EVERY search. The cab sweep is 12s,
+ * so whichever source happened to be quickest won that sweep and the other two vanished, which is
+ * exactly the "kabhi Uber, kabhi Ola, kabhi Rapido" flapping. A place does not move: cache the
+ * geocode (24h, with in-flight dedupe so parallel sources share ONE lookup) and the same search
+ * becomes a couple of seconds instead of forty.
+ */
+const GEOCODE_TTL_MS = 24 * 60 * 60_000;
+const _geocodeCache = new Map<string, { at: number; point: GeoPoint | null }>();
+const _geocodeInflight = new Map<string, Promise<GeoPoint | null>>();
+
 async function geocodePudo(name: string, city?: string): Promise<GeoPoint | null> {
   const clean = String(name || '').trim();
   if (!clean) return null;
-  if (city && !clean.toLowerCase().includes(city.toLowerCase())) {
-    const biased = await photonGeocode(`${clean}, ${city}`);
-    if (biased) return biased;
+  const key = `${clean.toLowerCase()}|${String(city || '').toLowerCase()}`;
+  const hit = _geocodeCache.get(key);
+  if (hit && Date.now() - hit.at < GEOCODE_TTL_MS) return hit.point;
+  const running = _geocodeInflight.get(key);
+  if (running) return running;
+  const work = (async () => {
+    if (city && !clean.toLowerCase().includes(city.toLowerCase())) {
+      const biased = await photonGeocode(`${clean}, ${city}`);
+      if (biased) return biased;
+    }
+    return geocodePlace(clean);
+  })();
+  _geocodeInflight.set(key, work);
+  try {
+    const point = await work;
+    _geocodeCache.set(key, { at: Date.now(), point });
+    if (_geocodeCache.size > 600) {
+      const stale = [..._geocodeCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 150);
+      for (const [k] of stale) _geocodeCache.delete(k);
+    }
+    return point;
+  } finally {
+    _geocodeInflight.delete(key);
   }
-  return geocodePlace(clean);
 }
 /** Prefer explicit picker PUDO labels (app sends from/to with full Photon
  * labels) over regex route extraction from the raw query. */

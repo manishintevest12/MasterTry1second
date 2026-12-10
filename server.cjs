@@ -29392,11 +29392,30 @@ function ctxCity(ctx) {
 async function geocodePudo(name, city) {
   const clean5 = String(name || "").trim();
   if (!clean5) return null;
-  if (city && !clean5.toLowerCase().includes(city.toLowerCase())) {
-    const biased = await photonGeocode(`${clean5}, ${city}`);
-    if (biased) return biased;
+  const key = `${clean5.toLowerCase()}|${String(city || "").toLowerCase()}`;
+  const hit = _geocodeCache.get(key);
+  if (hit && Date.now() - hit.at < GEOCODE_TTL_MS) return hit.point;
+  const running3 = _geocodeInflight.get(key);
+  if (running3) return running3;
+  const work = (async () => {
+    if (city && !clean5.toLowerCase().includes(city.toLowerCase())) {
+      const biased = await photonGeocode(`${clean5}, ${city}`);
+      if (biased) return biased;
+    }
+    return geocodePlace(clean5);
+  })();
+  _geocodeInflight.set(key, work);
+  try {
+    const point = await work;
+    _geocodeCache.set(key, { at: Date.now(), point });
+    if (_geocodeCache.size > 600) {
+      const stale = [..._geocodeCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 150);
+      for (const [k] of stale) _geocodeCache.delete(k);
+    }
+    return point;
+  } finally {
+    _geocodeInflight.delete(key);
   }
-  return geocodePlace(clean5);
 }
 function cabRoute(ctx) {
   const p = ctx?.query?.pudo;
@@ -29899,7 +29918,7 @@ async function olaRateCardFallback(ctx, rt, reason) {
   if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `Ola rate-card DB has no live consumer card for ${city.name}`);
   return items.sort((x, y) => x.price - y.price);
 }
-var _uberTokenCache, UBER_CITY_SLUGS, uberSessionCookies, OLA_RC_BASE, OLA_RC_KEY, _olaCityCache, OLA_CITY_KEY, OLA_CATEGORY_LABELS, _olaRcCache, OLA_RC_TTL_MS, _osrmCache, OSRM_TTL_MS, cabWorker;
+var GEOCODE_TTL_MS, _geocodeCache, _geocodeInflight, _uberTokenCache, UBER_CITY_SLUGS, uberSessionCookies, OLA_RC_BASE, OLA_RC_KEY, _olaCityCache, OLA_CITY_KEY, OLA_CATEGORY_LABELS, _olaRcCache, OLA_RC_TTL_MS, _osrmCache, OSRM_TTL_MS, cabWorker;
 var init_cab = __esm({
   "server/workers/verticals/cab.ts"() {
     init_cabLinks();
@@ -29921,6 +29940,9 @@ var init_cab = __esm({
     init_rescueFetch();
     init_httpClient();
     init_bookingProbe();
+    GEOCODE_TTL_MS = 24 * 60 * 6e4;
+    _geocodeCache = /* @__PURE__ */ new Map();
+    _geocodeInflight = /* @__PURE__ */ new Map();
     _uberTokenCache = null;
     UBER_CITY_SLUGS = [
       { keys: ["delhi", "new delhi", "ndls"], slug: "new-delhi-new-delhi-in", city: "New Delhi" },
@@ -46675,7 +46697,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
         return false;
       }
     })();
-    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 12e3 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "ecommerce" ? Number(process.env.T1S_ECOM_SWEEP_MS) || 14e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 25e3) : parsed.vertical === "movies" ? Number(process.env.T1S_MOVIES_SWEEP_MS) || 2e4 : fastBudget;
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 5e4 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "ecommerce" ? Number(process.env.T1S_ECOM_SWEEP_MS) || 14e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 25e3) : parsed.vertical === "movies" ? Number(process.env.T1S_MOVIES_SWEEP_MS) || 2e4 : fastBudget;
     const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
