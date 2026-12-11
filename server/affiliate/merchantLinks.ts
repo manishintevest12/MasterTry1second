@@ -339,9 +339,18 @@ function buildMerchantDeepLink(merchant: string, title: string, vertical?: strin
         : 'https://www.agoda.com/';
     }
     if (has('yatra')) {
-      return city
-        ? `https://www.yatra.com/hotels/hotels-in-${slug(city)}${ci ? `?checkin=${d!.dmy.replace(/\//g, '-')}&checkout=${co.split('-').reverse().join('-')}&rooms=1&adults=2` : ''}`
-        : 'https://www.yatra.com/hotels';
+      // OWNER 11 Dec (screenshot, 2nd time): tapping Yatra showed "We are fine tuning our servers right now". The
+      // previous fix corrected the SRP the parser stores, but this exit re-mint then OVERWROTE it with
+      // www.yatra.com/hotels/hotels-in-<city>?checkin=..., an SEO page minted blind on 27 Oct that Yatra's edge
+      // answers with that load page. Yatra's hotel platform (TravelGuru) lives on hotel.yatra.com; the SRP the
+      // parser captured there is the page its own app opens, so the exit re-mint uses the same one.
+      if (!city) return 'https://www.yatra.com/hotels';
+      const base = 'https://hotel.yatra.com/nextui/hotel-search/dom/search';
+      if (!d || !co) return `${base}?source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${cq}&country.name=IND&country.code=IND`;
+      const ddmmyyyy = (iso: string) => iso.split('-').reverse().join('/');
+      return `${base}?checkoutDate=${e(ddmmyyyy(co))}&checkinDate=${e(ddmmyyyy(d.iso))}&source=BOOKING_ENGINE&pg=1&tenant=B2C`
+        + `&city.name=${cq}&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1`
+        + `&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`;
     }
     if (has('cleartrip')) {
       return city

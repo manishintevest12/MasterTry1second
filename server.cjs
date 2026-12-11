@@ -39105,7 +39105,11 @@ function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
       return city ? `https://www.agoda.com/search?q=${cq}${ci ? `&checkIn=${ci}&checkOut=${co}&los=${nights || 1}&adults=2&rooms=1` : ""}` : "https://www.agoda.com/";
     }
     if (has("yatra")) {
-      return city ? `https://www.yatra.com/hotels/hotels-in-${slug2(city)}${ci ? `?checkin=${d.dmy.replace(/\//g, "-")}&checkout=${co.split("-").reverse().join("-")}&rooms=1&adults=2` : ""}` : "https://www.yatra.com/hotels";
+      if (!city) return "https://www.yatra.com/hotels";
+      const base = "https://hotel.yatra.com/nextui/hotel-search/dom/search";
+      if (!d || !co) return `${base}?source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${cq}&country.name=IND&country.code=IND`;
+      const ddmmyyyy4 = (iso3) => iso3.split("-").reverse().join("/");
+      return `${base}?checkoutDate=${e(ddmmyyyy4(co))}&checkinDate=${e(ddmmyyyy4(d.iso))}&source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${cq}&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`;
     }
     if (has("cleartrip")) {
       return city ? `https://www.cleartrip.com/hotels/india/${slug2(city)}-hotels${ci ? `?checkin=${d.dmy.replace(/\//g, "-")}&checkout=${co.split("-").reverse().join("-")}&rooms=1&adults=2` : ""}` : "https://www.cleartrip.com/hotels";
@@ -64878,6 +64882,14 @@ function cityFromTypedQuery(query, fallback) {
   if (city.length >= 3 && city.length <= 40) return city;
   return String(fallback ?? "");
 }
+function typedDestinationCity(vertical, query, fallback) {
+  const v = String(vertical || "").toLowerCase();
+  const own = String(fallback ?? "");
+  if (v !== "hotels" && v !== "hotel") return own;
+  const q5 = String(query ?? "");
+  if (/\bto\b|→|->/i.test(q5)) return own;
+  return cityFromTypedQuery(q5, own);
+}
 function reconcileResponseSources(response) {
   if (!response) return response;
   const state = response.state || {};
@@ -66981,7 +66993,12 @@ var init_routes = __esm({
         query: String(src2.query || ""),
         vertical: normalizeVerticalId(src2.vertical),
         pincode: src2.pincode ?? place.pincode,
-        city: src2.city ?? place.city,
+        // OWNER 11 Dec (video: searched "New Delhi", OYO opened Indore): the app sends the DESTINATION in `query` and the
+        // user's own profile city (Indore) in `city`. /search/live already let the typed place win through
+        // cityForVertical(), but this handler passed the client's city straight through, so every hotel exit was
+        // re-minted for Indore - the city the shopper is standing in - whatever they searched. For a hotel query the typed
+        // destination is the truth; every other vertical keeps the client's own city (see typedDestinationCity).
+        city: typedDestinationCity(normalizeVerticalId(src2.vertical), src2.query, src2.city ?? place.city),
         locality: src2.locality ?? place.locality,
         travelDates: src2.travelDates && typeof src2.travelDates === "object" ? {
           depart: String(src2.travelDates.depart || "").slice(0, 10) || void 0,
