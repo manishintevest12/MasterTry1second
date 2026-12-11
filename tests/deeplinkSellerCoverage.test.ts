@@ -16,8 +16,11 @@ const F: any = { city: 'Indore', date: '2026-12-20', route: 'Indore to Delhi' };
 const cityIn = (u: string) => /indore/i.test(u);
 // Partners write the stay in their own format: ISO, DD-MM-YYYY, DD/MM/YYYY or YYYYMMDD. The rule is that BOTH nights
 // are present, whichever format the seller uses.
-const d1 = (u: string) => /(2026-12-20|20-12-2026|20\/12\/2026|20261220)/.test(u);
-const d2 = (u: string) => /(2026-12-21|21-12-2026|21\/12\/2026|20261221)/.test(u);
+// Yatra's SRP (hotel.yatra.com) carries DD/MM/YYYY percent-encoded as DD%2FMM%2FYYYY, so the URL is decoded before
+// the stay is looked for - the nights are the same, only the transport encoding differs.
+const dec = (u: string) => { try { return decodeURIComponent(u); } catch { return u; } };
+const d1 = (u: string) => /(2026-12-20|20-12-2026|20\/12\/2026|20261220)/.test(dec(u));
+const d2 = (u: string) => /(2026-12-21|21-12-2026|21\/12\/2026|20261221)/.test(dec(u));
 const datesIn = (u: string) => d1(u) && d2(u);
 
 const hotelSellers = ['Agoda', 'Yatra', 'OYO', 'EaseMyTrip', 'Ixigo', 'Airbnb', 'Cleartrip', 'MakeMyTrip', 'Goibibo', 'Booking.com', 'Hotels.com', 'Expedia', 'Treebo', 'Trip.com'];

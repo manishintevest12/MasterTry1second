@@ -1106,6 +1106,21 @@ function cityFromTypedQuery(query: unknown, fallback: unknown): string {
   return String(fallback ?? '');
 }
 
+/**
+ * The city a /api/scrape/live request is FOR. Only a hotel/stay query is a bare destination ("New Delhi", "hotels in
+ * Goa"), so only there does the typed place replace the client's profile city. A route query ("indore to mumbai",
+ * "Vijay Nagar to Rajwada") names TWO places, and cityFromTypedQuery would glue them into "indore mumbai", so
+ * flights, bus and cab keep the client's city and carry their own route in `query`/`from`/`to`.
+ */
+function typedDestinationCity(vertical: unknown, query: unknown, fallback: unknown): string {
+  const v = String(vertical || '').toLowerCase();
+  const own = String(fallback ?? '');
+  if (v !== 'hotels' && v !== 'hotel') return own;
+  const q = String(query ?? '');
+  if (/\bto\b|→|->/i.test(q)) return own;
+  return cityFromTypedQuery(q, own);
+}
+
 function reconcileResponseSources<T extends Record<string, any>>(response: any): any {
   if (!response) return response;
   const state = (response.state || {}) as any;
@@ -2679,7 +2694,12 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     query: String(src.query || ''),
     vertical: normalizeVerticalId(src.vertical) as SearchInput['vertical'],
     pincode: src.pincode ?? place.pincode,
-    city: src.city ?? place.city,
+    // OWNER 11 Dec (video: searched "New Delhi", OYO opened Indore): the app sends the DESTINATION in `query` and the
+    // user's own profile city (Indore) in `city`. /search/live already let the typed place win through
+    // cityForVertical(), but this handler passed the client's city straight through, so every hotel exit was
+    // re-minted for Indore - the city the shopper is standing in - whatever they searched. For a hotel query the typed
+    // destination is the truth; every other vertical keeps the client's own city (see typedDestinationCity).
+    city: typedDestinationCity(normalizeVerticalId(src.vertical), src.query, src.city ?? place.city),
     locality: src.locality ?? place.locality,
     travelDates: src.travelDates && typeof src.travelDates === 'object' ? {
       depart: String(src.travelDates.depart || '').slice(0, 10) || undefined,
