@@ -66590,7 +66590,7 @@ var init_routes = __esm({
         }
       }
       const sweepVertical = String(input.vertical || "");
-      const fastSweepMs = sweepVertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 6500 : Number(process.env.T1S_FAST_SWEEP_MS) || 2200;
+      const fastSweepMs = sweepVertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 2e4 : Number(process.env.T1S_FAST_SWEEP_MS) || 2200;
       const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || fastSweepMs)));
       let response = await awaitSettledAnswer(input, sweepBudget);
       try {
@@ -67211,7 +67211,7 @@ var init_routes = __esm({
       res.on("close", () => {
         if (!res.writableEnded) liveAbort.abort();
       });
-      const pressWantsFinal = req.body?.settle === true && ["flights", "flight"].includes(String(input.vertical || "").toLowerCase());
+      const pressWantsFinal = req.body?.settle === true && ["flights", "flight", "cab"].includes(String(input.vertical || "").toLowerCase());
       const hardDeadlineMs = pressWantsFinal ? Math.max(1e4, Math.min(Number(req.body?.settleMs) || 22e3, 22e3) + 1500) : Math.max(4e3, Number(process.env.T1S_HARD_REQUEST_MS || 1e4));
       const hardTimer = setTimeout(() => {
         if (res.writableEnded || res.headersSent) return;
@@ -67255,7 +67255,7 @@ var init_routes = __esm({
             latencyMs: Date.now() - searchStart
           });
         }
-        const coldCeilingMs = Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 0) || (pressWantsFinal ? Math.min(Number(req.body?.settleMs) || 22e3, 22e3) : ["movies", "movie", "hotels", "flights"].includes(String(input.vertical)) ? 8500 : String(input.vertical) === "cab" ? 8e3 : 7e3);
+        const coldCeilingMs = Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 0) || (pressWantsFinal ? Math.min(Number(req.body?.settleMs) || 22e3, 22e3) : ["movies", "movie", "hotels", "flights"].includes(String(input.vertical)) ? 8500 : String(input.vertical) === "cab" ? 12e3 : 7e3);
         const coldCeiling = Math.max(2e3, coldCeilingMs);
         const late = await Promise.race([
           searchedLive,
