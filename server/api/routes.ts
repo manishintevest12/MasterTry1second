@@ -9,6 +9,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import type { VerticalId } from '../types';
 import { normalizeVerticalId } from '../search/verticalAlias';
+import { sameCityTrip } from '../workers/verticals/cab';
 import { awaitSettledAnswer, awaitFinalAnswer, catalogueFloorAnswer, peekCachedAnswer, runSearch, runSearchPolled, runSearchFast, type SearchInput } from '../search/searchOrchestrator';
 import { runLiveSearch, liveGateStats } from '../search/liveSearchGate';
 import { clampSweepMs, RESPONSE_WALL_MS } from '../common/wallBudget';
@@ -1605,6 +1606,24 @@ apiRouter.post('/search', async (req, res) => {
   // randomly vanished. Rather than invent a fare, the answer now says which shape it is and what to add.
   try {
     if (String(input.vertical) === 'cab') {
+      // OWNER 12 Dec ("cab ka result buyhatke.com jaisa"). MEASURED on production after the fetch guard shipped:
+      // a local Indore ride still showed Bharat Taxi fares of Rs 1,900-5,240 ("Vijay Nagar -> Rajwada",
+      // "Palasia -> Vijay Nagar"), because those rows are REPLAYED from the catalogue (mined with an outstation
+      // route) - stopping the fetch is not enough, the rule has to hold on the answer too. Bharat Taxi and Savaari
+      // publish city-to-city one-way tariffs only, so a ride inside one city gets no row from them rather than a
+      // wrong price. Ola, Rapido and Uber price the trip itself, which is what buyhatke's Ride Compare shows.
+      const OUTSTATION_ONLY = /bharat\s*taxi|savaari|quickride/i;
+      const reqFrom = String((input as any).from || '').trim() || String(input.query || '').split(/\s+to\s+/i)[0] || '';
+      const reqTo = String((input as any).to || '').trim() || String(input.query || '').split(/\s+to\s+/i)[1] || '';
+      const sameCityRequest = sameCityTrip(reqFrom, reqTo);
+      if (sameCityRequest) {
+        const before = ((((response as any)?.results) || []) as any[]);
+        const kept = before.filter((r: any) => !OUTSTATION_ONLY.test(String(r?.seller || r?.vendor || r?.provider || '')));
+        if (kept.length !== before.length) {
+          response = { ...((response as any) || {}), results: kept } as any;
+          log.info('Search', 'dropped outstation-only cab rows on a same-city trip', { dropped: before.length - kept.length, kept: kept.length });
+        }
+      }
       const cabRows = ((((response as any)?.results) || []) as any[]);
       const sellers = new Set(cabRows.map((r: any) => String(r?.seller || r?.vendor || '').toLowerCase()));
       const missing = (['uber', 'ola', 'rapido'] as const).filter((p) => ![...sellers].some((sName) => sName.includes(p)));
@@ -1615,7 +1634,9 @@ apiRouter.post('/search', async (req, res) => {
         // action is to add a drop location.
         const hasTripRows = cabRows.some((r: any) => /uber|ola|rapido/i.test(String(r?.seller || r?.vendor || '')));
         const verb = missing.length > 1 ? 'return' : 'returns';
-        const notice = hasTripRows
+        const notice = sameCityRequest
+          ? `${label} price this ride and ${verb} on the next scan. Bharat Taxi and Savaari publish outstation fares only, so they are not shown for a ride inside one city.`
+          : hasTripRows
           ? `${label} could not price this exact trip just now (both pickup and drop must resolve). The city partners below are live; ${label} ${verb} on the next scan.`
           : `Add a drop location to compare ${label} for this trip - they price a full trip, not a city. City partners (Bharat Taxi, InDrive) are live below.`;
         const prevState = ((response as any)?.state) || {};
