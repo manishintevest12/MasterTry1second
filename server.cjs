@@ -135,12 +135,12 @@ function rememberGood(input, rows, servedFrom = "") {
   if (!key.trim()) return;
   const prev = store.get(key);
   if (prev && String(input.vertical || "") === "cab") {
-    const sellerOf = (r) => String(r?.seller || r?.vendor || "").toLowerCase().trim();
-    const fresh = new Set(rows.map(sellerOf).filter(Boolean));
-    const lost = new Set((prev.rows || []).map(sellerOf).filter(Boolean));
+    const sellerOf2 = (r) => String(r?.seller || r?.vendor || "").toLowerCase().trim();
+    const fresh = new Set(rows.map(sellerOf2).filter(Boolean));
+    const lost = new Set((prev.rows || []).map(sellerOf2).filter(Boolean));
     for (const s of fresh) lost.delete(s);
     if (lost.size > 0) {
-      const keep = (prev.rows || []).filter((r) => lost.has(sellerOf(r)));
+      const keep = (prev.rows || []).filter((r) => lost.has(sellerOf2(r)));
       rows = [...rows, ...keep];
     }
   }
@@ -7631,13 +7631,13 @@ var init_uberIndiaCities = __esm({
       "zamania-uttar-pradesh-in",
       "zira-punjab-in"
     ];
-    PARSED = SLUGS.map((slug5) => {
-      let rest = slug5.endsWith("-in") ? slug5.slice(0, -3).split("-") : slug5.split("-");
+    PARSED = SLUGS.map((slug6) => {
+      let rest = slug6.endsWith("-in") ? slug6.slice(0, -3).split("-") : slug6.split("-");
       const tail2 = rest.length > 2 ? `${rest[rest.length - 2]}-${rest[rest.length - 1]}` : "";
       const tail1 = rest[rest.length - 1];
       if (UBER_IN_STATE_SUFFIXES.has(tail2)) rest = rest.slice(0, -2);
       else if (UBER_IN_STATE_SUFFIXES.has(tail1)) rest = rest.slice(0, -1);
-      return { slug: slug5, city: rest.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") };
+      return { slug: slug6, city: rest.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") };
     });
     BY_CANON = /* @__PURE__ */ new Map();
     for (const e2 of PARSED) {
@@ -8977,8 +8977,8 @@ function uberDestMatchScore(routeEnd, destName) {
   for (const t of a) if (b.includes(t) || b.some((x) => x.length > 3 && t.length > 3 && (x.includes(t) || t.includes(x)))) hits++;
   return hits / a.length;
 }
-async function uberCityFares(slug5, city) {
-  const url = `https://www.uber.com/global/en/r/cities/${slug5}/`;
+async function uberCityFares(slug6, city) {
+  const url = `https://www.uber.com/global/en/r/cities/${slug6}/`;
   const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 2e4, headers: { Accept: "text/html", "Accept-Language": "en-IN,en;q=0.9" } });
   if (r.status !== 200 || !(r.body || "").includes("Average price with UberX")) throw new AcquisitionError("EMPTY_RESPONSE", `Uber city guide page unavailable (HTTP ${r.status}) for ${city}`);
   const out = [];
@@ -8990,7 +8990,7 @@ async function uberCityFares(slug5, city) {
     const priceM = txts[i + 1].match(/^\s*(?:₹|Rs\.?\s*)([\d,]+)\s*$/);
     if (priceM && !/^\s*[₹]/.test(txts[i])) {
       const price2 = Number(priceM[1].replace(/,/g, ""));
-      if (price2 > 0) out.push({ dest: txts[i], price: price2, city, slug: slug5, fetchedUrl: url });
+      if (price2 > 0) out.push({ dest: txts[i], price: price2, city, slug: slug6, fetchedUrl: url });
     }
   }
   return out;
@@ -10013,11 +10013,11 @@ var init_cityCorpus = __esm({
           const key = name.trim().toLowerCase();
           if (inState.has(key)) continue;
           inState.add(key);
-          let slug5 = slugify(name);
-          if (seen.has(slug5)) slug5 = `${slug5}-${state}`;
-          if (seen.has(slug5)) continue;
-          seen.add(slug5);
-          out.push({ slug: slug5, name, state });
+          let slug6 = slugify(name);
+          if (seen.has(slug6)) slug6 = `${slug6}-${state}`;
+          if (seen.has(slug6)) continue;
+          seen.add(slug6);
+          out.push({ slug: slug6, name, state });
         }
       }
       return out;
@@ -13241,9 +13241,9 @@ function lenovoHeaders(term) {
 function lenovoTitle(p) {
   const summary = String(p.summary || "").trim();
   if (summary && summary.length >= 3) return summary.slice(0, 200);
-  const slug5 = String(p.url || "").split("?")[0].split("/").filter(Boolean).slice(-2, -1)[0] || "";
-  if (slug5.includes("-")) {
-    return slug5.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 200);
+  const slug6 = String(p.url || "").split("?")[0].split("/").filter(Boolean).slice(-2, -1)[0] || "";
+  if (slug6.includes("-")) {
+    return slug6.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 200);
   }
   const alt = String(p?.media?.gallery?.[0]?.imageAlt || "").trim();
   if (alt && !/^(front|side|back|top|bottom|left|right|angle)/i.test(alt)) {
@@ -13623,8 +13623,8 @@ function parseJiomart(body, source, pageUrl) {
     const price2 = Number.isFinite(eff) && eff > 0 ? eff : marked;
     if (!Number.isFinite(price2) || price2 <= 0) continue;
     const brand = String(it.brand?.name || "").trim();
-    const slug5 = String(it.slug || "").trim();
-    const pdp = slug5 ? `https://www.jiomart.com/p/${slug5}` : "https://www.jiomart.com";
+    const slug6 = String(it.slug || "").trim();
+    const pdp = slug6 ? `https://www.jiomart.com/p/${slug6}` : "https://www.jiomart.com";
     const imgs = [...new Set(
       (it.medias || []).filter((m) => m?.type === "image" && typeof m.url === "string").map((m) => String(m.url).replace(/^http:/, "https:")).filter((u) => /^https:\/\//.test(u))
     )].slice(0, 6);
@@ -13708,9 +13708,9 @@ function parseRelianceDigital(html2, source, pageUrl) {
     const price2 = Number(it?.price?.effective?.min);
     if (!name || !Number.isFinite(price2) || price2 <= 0) continue;
     if (it?.sellable === false) continue;
-    const slug5 = String(it?.slug || "").trim();
-    if (!slug5 || seen.has(slug5)) continue;
-    seen.add(slug5);
+    const slug6 = String(it?.slug || "").trim();
+    if (!slug6 || seen.has(slug6)) continue;
+    seen.add(slug6);
     const marked = Number(it?.price?.marked?.min);
     const mrp = Number.isFinite(marked) && marked > price2 ? marked : void 0;
     const brand = it?.brand?.name ? String(it.brand.name) : void 0;
@@ -13718,7 +13718,7 @@ function parseRelianceDigital(html2, source, pageUrl) {
     const ean = Array.isArray(it?.attributes?.identifier?.ean) ? String(it.attributes.identifier.ean[0] || "") : "";
     const sku = Array.isArray(it?.attributes?.identifier?.sku_code) ? String(it.attributes.identifier.sku_code[0] || "") : "";
     const rating = Number(it?.rating);
-    const url = `${RELIANCE_WEB}/product/${slug5}`;
+    const url = `${RELIANCE_WEB}/product/${slug6}`;
     out.push(newRawItem(source, {
       title: name.slice(0, 200),
       brand,
@@ -14138,8 +14138,8 @@ var init_ecommerce = __esm({
           run: async (ctx) => {
             const term = q(ctx);
             if (!term) return [];
-            const slug5 = term.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
-            const url = `https://www.myntra.com/${encodeURIComponent(slug5)}`;
+            const slug6 = term.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
+            const url = `https://www.myntra.com/${encodeURIComponent(slug6)}`;
             const r = await ctx.fetch(url);
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `Myntra HTTP ${r.status}`, r.status);
             const items = parseMyntra(r.body, ctx.source, url);
@@ -15555,8 +15555,8 @@ function parseGoibiboHotelsSsr(body) {
     let image = String(pickFirst(h.obj, IMG_KEYS) || "");
     if (image && image.startsWith("//")) image = "https:" + image;
     const locality = String(pickFirst(h.obj, ["locality", "area", "address", "location"]) || "");
-    const slug5 = String(pickFirst(h.obj, ["slug", "hotelUrl", "url", "link"]) || "");
-    out.push({ name, price: price2, rating, image: image || void 0, locality: locality || void 0, url: slug5 || void 0 });
+    const slug6 = String(pickFirst(h.obj, ["slug", "hotelUrl", "url", "link"]) || "");
+    out.push({ name, price: price2, rating, image: image || void 0, locality: locality || void 0, url: slug6 || void 0 });
     if (out.length >= 60) break;
   }
   return out;
@@ -17294,8 +17294,8 @@ var init_saffronStays = __esm({
 function agodaCitySlugs(city) {
   const out = [];
   for (const v of cityVariants(city)) {
-    const slug5 = `${slugOf(v)}-in`;
-    if (!out.includes(slug5)) out.push(slug5);
+    const slug6 = `${slugOf(v)}-in`;
+    if (!out.includes(slug6)) out.push(slug6);
   }
   return out.slice(0, 6);
 }
@@ -17837,7 +17837,7 @@ var init_hotels = __esm({
                 renderErr = new AcquisitionError("ACCESS_CHALLENGE", `MakeMyTrip rendered listing unavailable: ${String(e2?.message || e2).slice(0, 90)}`);
               }
             }
-            const slug5 = city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
+            const slug6 = city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
             const mmtChromeHeaders = {
               "sec-ch-ua": '"Chromium";v="130", "Google Chrome";v="130", "Not?A_Brand";v="99"',
               "sec-ch-ua-mobile": "?0",
@@ -17853,8 +17853,8 @@ var init_hotels = __esm({
             };
             let lastErr = null;
             for (const url of [
-              `https://www.makemytrip.com/hotels-in-${slug5}/`,
-              `https://www.makemytrip.com/hotels/hotels-in-${slug5}/`
+              `https://www.makemytrip.com/hotels-in-${slug6}/`,
+              `https://www.makemytrip.com/hotels/hotels-in-${slug6}/`
             ]) {
               let bigBody = null;
               let r;
@@ -17931,8 +17931,8 @@ var init_hotels = __esm({
             const base = city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
             const { ownRenderAvailable: browserConfigured } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
             const mayRescue = browserConfigured() || String(process.env.T1S_FORCE_RESCUE || "") === "1";
-            for (const slug5 of mayRescue ? [`hotels-in-${base}-ct`, `hotels-in-${base}`] : []) {
-              const pageUrl = `https://www.goibibo.com/hotels/${slug5}/`;
+            for (const slug6 of mayRescue ? [`hotels-in-${base}-ct`, `hotels-in-${base}`] : []) {
+              const pageUrl = `https://www.goibibo.com/hotels/${slug6}/`;
               try {
                 const rr = await rescueFetch(pageUrl, {
                   timeoutMs: 9e3,
@@ -18012,9 +18012,9 @@ var init_hotels = __esm({
             let lastErr = null;
             const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
             const giDeadline = Date.now() + 6e3;
-            for (const slug5 of attempts) {
+            for (const slug6 of attempts) {
               if (Date.now() > giDeadline) break;
-              const url = `https://www.goibibo.com/hotels/${slug5}/`;
+              const url = `https://www.goibibo.com/hotels/${slug6}/`;
               let bigBody = null;
               for (let attempt = 1; attempt <= 2; attempt++) {
                 if (Date.now() > giDeadline) break;
@@ -18564,8 +18564,8 @@ var init_hotels = __esm({
             const { checkin, checkout } = stayDates(ctx.query);
             let cityId = agodaCityIdCache.get(city.toLowerCase());
             if (!cityId) {
-              for (const slug5 of agodaCitySlugs(city)) {
-                const r = await cffiFetch(`https://www.agoda.com/city/${slug5}.html`, {
+              for (const slug6 of agodaCitySlugs(city)) {
+                const r = await cffiFetch(`https://www.agoda.com/city/${slug6}.html`, {
                   impersonate: "chrome",
                   timeoutMs: 6e3,
                   headers: { Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" }
@@ -18806,13 +18806,13 @@ var init_hotels = __esm({
 // server/workers/parsers/ixigoFlights.ts
 function ixigoRouteTokens(from, to, fromCode, toCode, iata = {}) {
   const iataOf = (city, code) => code && /^[A-Z]{3}$/.test(code) ? code.toUpperCase() : iata[city.toLowerCase().trim()] || null;
-  const slug5 = (city) => city.toLowerCase().trim().replace(/\s+/g, "_");
-  const fromTok = iataOf(from, fromCode) || slug5(from);
-  const toTok = iataOf(to, toCode) || slug5(to);
+  const slug6 = (city) => city.toLowerCase().trim().replace(/\s+/g, "_");
+  const fromTok = iataOf(from, fromCode) || slug6(from);
+  const toTok = iataOf(to, toCode) || slug6(to);
   const alts = [];
   const altIata = iataOf(from, fromCode);
   if (altIata && altIata !== fromTok) alts.push(altIata);
-  if (altIata) alts.push(slug5(from));
+  if (altIata) alts.push(slug6(from));
   if (fromTok.includes("_")) alts.push(fromTok.replace(/_/g, "-"));
   return { fromTok, toTok, alts };
 }
@@ -21118,11 +21118,11 @@ function parseGoibiboSchedule(html2, source, pageUrl, fromCity, toCity) {
   return out;
 }
 function goibiboRouteUrl(fromCity, toCity) {
-  const slug5 = (c) => {
+  const slug6 = (c) => {
     const k = String(c).toLowerCase().trim().replace(/\s*\([^)]*\)/g, "").trim();
     return (SLUG_ALIASES[k] || k).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   };
-  return `https://www.goibibo.com/flights/${slug5(fromCity)}-to-${slug5(toCity)}-flights/`;
+  return `https://www.goibibo.com/flights/${slug6(fromCity)}-to-${slug6(toCity)}-flights/`;
 }
 function stripTags2(s) {
   return String(s).replace(/<[^>]*>/g, "").trim();
@@ -28833,8 +28833,8 @@ var init_flights = __esm({
             const depRaw = String(ctx.query?.travelDates?.depart || "");
             const wantedDate = /^\d{4}-\d{2}-\d{2}$/.test(depRaw) ? depRaw : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
             const depCompact = wantedDate.replace(/-/g, "");
-            const slug5 = (c) => String(c).toLowerCase().trim().replace(/\s*\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, "-");
-            const datedUrl = `https://www.goibibo.com/flights/${slug5(rt.from)}-to-${slug5(rt.to)}-flights/?depdate=${depCompact}`;
+            const slug6 = (c) => String(c).toLowerCase().trim().replace(/\s*\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, "-");
+            const datedUrl = `https://www.goibibo.com/flights/${slug6(rt.from)}-to-${slug6(rt.to)}-flights/?depdate=${depCompact}`;
             const out = [];
             const problems = [];
             try {
@@ -28920,7 +28920,7 @@ var init_flights = __esm({
                       data_note: `Goibibo's server-rendered route page only carries a far-future service date, so no fare is shown for ${wantedDate} rather than another day's price. The airline and schedule are real; the button opens Goibibo's own search for this date.`,
                       image: String(bAttr.image_url || "")
                     },
-                    identifiers: { sku: `gi-${slug5(rt.from)}-${slug5(rt.to)}-${wantedDate}` },
+                    identifiers: { sku: `gi-${slug6(rt.from)}-${slug6(rt.to)}-${wantedDate}` },
                     evidence: {
                       sourceUrl: datedUrl,
                       extractedFields: ["route page schedule (airline, flight number, times); no fare for the requested date"]
@@ -30014,12 +30014,12 @@ function citySlug(city, raw) {
 function zomatoNationalPresence(source, term, reason) {
   return zomatoPresence(source, "india", term, reason);
 }
-function zomatoPresence(source, slug5, term, reason) {
+function zomatoPresence(source, slug6, term, reason) {
   const q5 = encodeURIComponent(term || "restaurants");
-  const url = `https://www.zomato.com/${slug5}/restaurants?q=${q5}`;
+  const url = `https://www.zomato.com/${slug6}/restaurants?q=${q5}`;
   const label = term ? `\`${term}\`` : "restaurants";
   return [newRawItem(source, {
-    title: `Zomato: ${label} in ${slug5} \u2014 browse menus & order on Zomato`.slice(0, 200),
+    title: `Zomato: ${label} in ${slug6} \u2014 browse menus & order on Zomato`.slice(0, 200),
     seller: "Zomato",
     sellerUrl: url,
     currency: "INR",
@@ -30028,7 +30028,7 @@ function zomatoPresence(source, slug5, term, reason) {
       price_basis: "app_only_fares",
       data_note: `Zomato's edge blocked our listing crawl (${reason}); menus and live prices are on Zomato itself \u2014 this is a direct handoff, no prices invented.`
     },
-    identifiers: { sku: `zomato-search-${slug5}-${(term || "restaurants").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60)}` },
+    identifiers: { sku: `zomato-search-${slug6}-${(term || "restaurants").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60)}` },
     evidence: { sourceUrl: url, extractedFields: ["seller", "deeplink"], sourceReference: "Zomato search deeplink (availability handoff while the listing crawl is edge-gated)" }
   })];
 }
@@ -30211,17 +30211,17 @@ var init_food = __esm({
             const left = () => 24e3 - (Date.now() - t0);
             const raw = String(ctx.query.rawQuery || "");
             const term = String(ctx.query.entityName || raw).replace(/\b(in|near)\s+[a-z\s]+$/i, "").trim();
-            const slug5 = citySlug(ctx.query.location?.city, raw);
-            if (!slug5) return zomatoNationalPresence(ctx.source, term || raw, "no city in query");
-            const url = `https://www.zomato.com/${slug5}/restaurants?q=${encodeURIComponent(term || "restaurants")}`;
+            const slug6 = citySlug(ctx.query.location?.city, raw);
+            if (!slug6) return zomatoNationalPresence(ctx.source, term || raw, "no city in query");
+            const url = `https://www.zomato.com/${slug6}/restaurants?q=${encodeURIComponent(term || "restaurants")}`;
             let r = await ctx.fetch(url, { timeoutMs: 4500 });
             for (let attempt = 1; attempt < 3 && (r.status === 403 || r.status === 202 || r.status === 429) && left() > 6e3; attempt++) {
               await new Promise((res) => setTimeout(res, 900));
               r = await ctx.fetch(url, { timeoutMs: 4500 });
             }
-            if (r.status !== 200) return zomatoPresence(ctx.source, slug5, term, `HTTP ${r.status}`);
+            if (r.status !== 200) return zomatoPresence(ctx.source, slug6, term, `HTTP ${r.status}`);
             const items = parseZomatoRestaurants(r.body, ctx.source, url, "Zomato");
-            if (!items.length) return zomatoPresence(ctx.source, slug5, term, looksLikeChallenge(r.body) ? "challenge shell" : "no parseable listings");
+            if (!items.length) return zomatoPresence(ctx.source, slug6, term, looksLikeChallenge(r.body) ? "challenge shell" : "no parseable listings");
             const toOrder = (u) => u.replace(/\/(?:info|order)?\/?$/, "") + "/order";
             const restUrls = items.slice(0, 6).map((it) => String(it.sellerUrl || "")).filter((u) => /zomato\.com\//.test(u)).map(toOrder);
             const qTokens = term.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
@@ -30265,7 +30265,7 @@ var init_food = __esm({
             }
             if (dishItems.length) return dishItems;
             if (items.length) return items;
-            return zomatoPresence(ctx.source, slug5, term, restUrls.length && !hintAgg.priceHits ? `no embedded menu prices (hints: ${JSON.stringify(hintAgg)})` : "no usable rows");
+            return zomatoPresence(ctx.source, slug6, term, restUrls.length && !hintAgg.priceHits ? `no embedded menu prices (hints: ${JSON.stringify(hintAgg)})` : "no usable rows");
           }
         },
         {
@@ -32521,9 +32521,9 @@ function parseTicketNewMovies(movies, source, cityKey, queryTerm) {
     const title = String(mv.name || "").trim();
     if (!title) continue;
     if (queryTerm && !matchesQuery(title, queryTerm)) continue;
-    const slug5 = ticketnewSlug(title);
-    if (seen.has(slug5)) continue;
-    seen.add(slug5);
+    const slug6 = ticketnewSlug(title);
+    if (seen.has(slug6)) continue;
+    seen.add(slug6);
     const attrs = {
       image_url: mv.appImgPath ? String(mv.appImgPath) : null,
       language: mv.lang || null,
@@ -32536,7 +32536,7 @@ function parseTicketNewMovies(movies, source, cityKey, queryTerm) {
     out.push(newRawItem(source, {
       title,
       seller: "TicketNew",
-      sellerUrl: slug5 ? `${TICKETNEW_BASE}/${cityKey}/movies/${slug5}` : `${TICKETNEW_BASE}/movies/${cityKey}`,
+      sellerUrl: slug6 ? `${TICKETNEW_BASE}/${cityKey}/movies/${slug6}` : `${TICKETNEW_BASE}/movies/${cityKey}`,
       currency: "INR",
       attributes: attrs,
       evidence: {
@@ -32577,8 +32577,8 @@ var init_ticketnew = __esm({
 
 // server/workers/parsers/cinepolis.ts
 function cinepolisMovieListUrl(city) {
-  const slug5 = slugOf(String(city || ""));
-  return slug5 ? `${CINEPOLIS_BASE}/movie-list/${slug5}` : CINEPOLIS_MOVIE_LIST_URL;
+  const slug6 = slugOf(String(city || ""));
+  return slug6 ? `${CINEPOLIS_BASE}/movie-list/${slug6}` : CINEPOLIS_MOVIE_LIST_URL;
 }
 function parseCinepolisCities(json) {
   const map = /* @__PURE__ */ new Map();
@@ -32843,9 +32843,9 @@ function movieSeatLink(ctx) {
     const city = slugPath(ctx.city);
     const cid = String(ctx.cid ?? ctx.cinemaId ?? "").trim();
     if (!city || !cid) return "";
-    const slug5 = slugPath(ctx.cinemaName) || "cinema";
+    const slug6 = slugPath(ctx.cinemaName) || "cinema";
     if (contentId) q5.push(`contentid=${contentId}`);
-    return `https://ticketnew.com/movies/${city}/${slug5}-c/${cid}?${q5.join("&")}`;
+    return `https://ticketnew.com/movies/${city}/${slug6}-c/${cid}?${q5.join("&")}`;
   }
   const fid = String(ctx.fid || "").trim();
   if (!fid) {
@@ -33637,8 +33637,8 @@ function bmsTheatreRows(shows) {
   return [...byTheatre.values()].sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
 }
 function bmsExploreUrl(citySlug2) {
-  const slug5 = String(citySlug2 || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return `${BMS_BASE}/explore/movies-${slug5 || "mumbai"}`;
+  const slug6 = String(citySlug2 || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return `${BMS_BASE}/explore/movies-${slug6 || "mumbai"}`;
 }
 async function replay(recipe, ep, citySlug2) {
   const url = ep.url;
@@ -34497,8 +34497,8 @@ function parseRedBusSearch(json, source, route2) {
   const inventories = Array.isArray(d?.data?.inventories) ? d.data.inventories : [];
   if (!inventories.length) return [];
   const fingerprint = (0, import_crypto15.createHash)("sha256").update(json.slice(0, 5e4)).digest("hex");
-  const slug5 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
-  const searchUrl = `https://www.redbus.in/bus-tickets/${slug5(route2.fromName)}-to-${slug5(route2.toName)}.aspx`;
+  const slug6 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
+  const searchUrl = `https://www.redbus.in/bus-tickets/${slug6(route2.fromName)}-to-${slug6(route2.toName)}.aspx`;
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const inv of inventories) {
@@ -35013,8 +35013,8 @@ var init_bus = __esm({
             const raw = String(ctx.query.rawQuery || "");
             const rt = routeFromQuery3(raw);
             if (!rt) return [];
-            const slug5 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
-            const pageUrl = `https://www.redbus.in/bus-tickets/${slug5(rt.from)}-to-${slug5(rt.to)}.aspx`;
+            const slug6 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
+            const pageUrl = `https://www.redbus.in/bus-tickets/${slug6(rt.from)}-to-${slug6(rt.to)}.aspx`;
             const steps = [];
             const t0 = Date.now();
             let resolved = {};
@@ -35414,9 +35414,9 @@ function parseIssuerIndex(html2, bankSlug) {
   const re = new RegExp(`https://cardinsider\\.com/${bankSlug}/([a-z0-9-]+)/`, "gi");
   const out = /* @__PURE__ */ new Set();
   for (const m of html2.matchAll(re)) {
-    const slug5 = m[1];
-    if (!/credit-card$/.test(slug5)) continue;
-    if (/^(best|check|credit-card|hdfc-bank-credit-cards|how|add-on|.*-vs-.*|.*lifetime-free.*|.*forex.*|.*lounge.*|.*customer-care.*|.*bill-payment.*|.*pin-generation.*|.*eligibility.*|.*application-status.*|.*limit.*|.*login.*)/.test(slug5)) continue;
+    const slug6 = m[1];
+    if (!/credit-card$/.test(slug6)) continue;
+    if (/^(best|check|credit-card|hdfc-bank-credit-cards|how|add-on|.*-vs-.*|.*lifetime-free.*|.*forex.*|.*lounge.*|.*customer-care.*|.*bill-payment.*|.*pin-generation.*|.*eligibility.*|.*application-status.*|.*limit.*|.*login.*)/.test(slug6)) continue;
     out.add(m[0]);
   }
   return [...out];
@@ -35602,11 +35602,11 @@ async function bankCardIndex(bankSlug) {
       let h = raw;
       if (h.startsWith(hub.base)) h = h.slice(hub.base.length);
       if (!h.startsWith("/") || !hub.pathRe.test(h)) continue;
-      const slug5 = h.split("/").pop().replace(/\.page$/, "");
-      if (NOISE.test(slug5)) continue;
-      seen.set(hub.base + h, slug5);
+      const slug6 = h.split("/").pop().replace(/\.page$/, "");
+      if (NOISE.test(slug6)) continue;
+      seen.set(hub.base + h, slug6);
     }
-    const links = [...seen].map(([url, slug5]) => ({ url, slug: slug5 }));
+    const links = [...seen].map(([url, slug6]) => ({ url, slug: slug6 }));
     CACHE.set(bankSlug, { at: Date.now(), links });
     return links;
   } catch {
@@ -35661,10 +35661,10 @@ function banksFor(plan, universe, map = (s) => s) {
 }
 function pickTargets(targets, tokens3) {
   if (!tokens3.length || !targets.length) return targets;
-  const slug5 = (t) => t.u.split("/").filter(Boolean).pop().replace(/-/g, " ").toLowerCase();
-  const all = targets.filter((t) => nameMatches(slug5(t), tokens3));
+  const slug6 = (t) => t.u.split("/").filter(Boolean).pop().replace(/-/g, " ").toLowerCase();
+  const all = targets.filter((t) => nameMatches(slug6(t), tokens3));
   if (all.length) return all;
-  const any = targets.filter((t) => tokens3.some((tok) => slug5(t).includes(tok)));
+  const any = targets.filter((t) => tokens3.some((tok) => slug6(t).includes(tok)));
   return any.length ? any : targets;
 }
 async function pool(items, size, fn) {
@@ -35864,8 +35864,8 @@ function parseGrabonCoupons(html2, pageUrl) {
 function storeSlugFromQuery(query) {
   const cleaned = String(query || "").toLowerCase().replace(/\b(coupons?|promo codes?|vouchers?|offers?|discount codes?|deals?|codes?|india|for|on|the|best|today)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   if (!cleaned) return null;
-  const slug5 = cleaned.split(" ")[0];
-  return slug5.length >= 3 ? slug5 : null;
+  const slug6 = cleaned.split(" ")[0];
+  return slug6.length >= 3 ? slug6 : null;
 }
 var CODE_NOISE, CODE_SHAPE, SELF_PROMO;
 var init_grabon = __esm({
@@ -35926,14 +35926,14 @@ var init_coupons = __esm({
           run: async (ctx) => {
             const query = q3(ctx);
             if (!query) return [];
-            const slug5 = storeSlugFromQuery(query);
-            if (!slug5) {
+            const slug6 = storeSlugFromQuery(query);
+            if (!slug6) {
               throw new AcquisitionError("EMPTY_RESPONSE", `Coupons need a store name (e.g. "amazon coupons"); "${query}" names none.`);
             }
-            const url = `https://www.grabon.in/${slug5}-coupons/`;
+            const url = `https://www.grabon.in/${slug6}-coupons/`;
             const r = await ctx.fetch(url, { headers: { "Accept-Language": "en-IN,en;q=0.9" } });
             if (r.status === 404 || r.status === 410) {
-              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn has no coupon page for "${slug5}" (HTTP ${r.status}).`);
+              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn has no coupon page for "${slug6}" (HTTP ${r.status}).`);
             }
             if (r.status !== 200 || !r.body) {
               throw new AcquisitionError("ACCESS_CHALLENGE", `GrabOn HTTP ${r.status} for ${url}`, r.status);
@@ -35941,9 +35941,9 @@ var init_coupons = __esm({
             if (looksLikeChallenge(r.body)) throw new AcquisitionError("ACCESS_CHALLENGE", "GrabOn presented a challenge page");
             const offers = parseGrabonCoupons(r.body, url);
             if (!offers.length) {
-              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn page for "${slug5}" carried no readable offers.`);
+              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn page for "${slug6}" carried no readable offers.`);
             }
-            const seller = STORE_LABELS[slug5] || slug5.charAt(0).toUpperCase() + slug5.slice(1);
+            const seller = STORE_LABELS[slug6] || slug6.charAt(0).toUpperCase() + slug6.slice(1);
             return offers.slice(0, 20).map((o) => newRawItem(ctx.source, {
               title: o.title,
               seller,
@@ -35962,7 +35962,7 @@ var init_coupons = __esm({
               },
               evidence: {
                 sourceUrl: url,
-                sourceReference: `grabon:${slug5}:${o.id}`,
+                sourceReference: `grabon:${slug6}:${o.id}`,
                 extractedFields: ["title", ...o.discount ? ["discount_text"] : [], ...o.code ? ["coupon_code"] : [], ...o.validTill ? ["valid_till"] : []]
               }
             }));
@@ -39615,7 +39615,7 @@ async function buildSecureDeeplink(targetUrl, opts = {}) {
   const domain = safeDomain(targetUrl);
   const store7 = getStore();
   try {
-    const slug5 = (opts.companySlug || "").toLowerCase().slice(0, 64);
+    const slug6 = (opts.companySlug || "").toLowerCase().slice(0, 64);
     const labels = domain.split(".").filter(Boolean);
     const parent2 = labels.length >= 2 ? labels.slice(-2).join(".") : domain;
     const parent3 = labels.length >= 3 ? labels.slice(-3).join(".") : domain;
@@ -39623,7 +39623,7 @@ async function buildSecureDeeplink(targetUrl, opts = {}) {
       `SELECT network, campaign_key, template, subid_param, extra_params, monetization, affiliate_id FROM affiliate_configs
        WHERE active = 1 AND (slug = ? OR company_domain = ? OR company_domain = ? OR company_domain = ?)
        ORDER BY CHAR_LENGTH(company_domain) DESC LIMIT 1`,
-      [slug5, domain, parent2, parent3]
+      [slug6, domain, parent2, parent3]
     );
     const r = rows?.[0];
     if (r && String(r.monetization || "").toLowerCase() === "adsense" && !r.template) {
@@ -47726,9 +47726,9 @@ function refreshMovieDestination(destination, now2 = /* @__PURE__ */ new Date())
     if (/^\/booking\//.test(url.pathname)) {
       const code = url.searchParams.get("code") || url.searchParams.get("etCode") || "";
       const region = url.searchParams.get("region") || "";
-      const slug5 = url.searchParams.get("slug") || "";
-      if (code && region && slug5) {
-        url.pathname = `/movies/${region}/${slug5}/buytickets/${code}/${compact}`;
+      const slug6 = url.searchParams.get("slug") || "";
+      if (code && region && slug6) {
+        url.pathname = `/movies/${region}/${slug6}/buytickets/${code}/${compact}`;
         url.search = "";
       } else {
         return destination;
@@ -51788,6 +51788,101 @@ var init_liveReplay = __esm({
     store5 = /* @__PURE__ */ new Map();
     replays = 0;
     stored = 0;
+  }
+});
+
+// server/workers/parsers/cabCoverage.ts
+function slug5(city) {
+  return city.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-");
+}
+function cityLink(key, city, lat, lng) {
+  const plat = Number(lat);
+  const plng = Number(lng);
+  const point = Number.isFinite(plat) && Number.isFinite(plng) && Math.abs(plat) <= 90 && Math.abs(plng) <= 180;
+  if (key === "uber") {
+    const q5 = new URLSearchParams({ "pickup[formatted_address]": city });
+    if (point) {
+      q5.set("pickup[latitude]", String(plat));
+      q5.set("pickup[longitude]", String(plng));
+    }
+    return `https://m.uber.com/looking?${q5.toString()}`;
+  }
+  if (key === "ola") return `https://book.olacabs.com/?pickup_name=${encodeURIComponent(city)}`;
+  if (key === "indrive") return `https://indrive.com/en-in/cities/${slug5(city)}`;
+  if (key === "rapido") return "https://m.rapido.bike/";
+  return "";
+}
+function sellerOf(row) {
+  return String(row?.seller || row?.vendor || row?.provider || "").toLowerCase();
+}
+function hasProvider(rows, key) {
+  return rows.some((r) => sellerOf(r).includes(key));
+}
+function withCabCityCoverage(input) {
+  const rows = Array.isArray(input.rows) ? input.rows : [];
+  const city = String(input.city || "").trim();
+  if (!city) return rows;
+  const missing = PROVIDERS.filter((p) => !hasProvider(rows, p.key));
+  if (!missing.length) return rows;
+  const extra = missing.map((p) => {
+    const title = p.title(city);
+    const url = cityLink(p.key, city, input.lat, input.lng);
+    return {
+      id: `cab-coverage-${p.key}-${city.toLowerCase().replace(/\s+/g, "-")}`,
+      title,
+      price: null,
+      priceAvailable: false,
+      currency: "INR",
+      seller: p.seller,
+      vendor: p.seller,
+      provider: p.seller,
+      brand: p.seller,
+      vertical: "cab",
+      sellerUrl: url,
+      availability: "Fare on the app",
+      attributes: {
+        pickup: city,
+        vehicle_type: p.key === "rapido" ? "Bike / Auto / Cab" : "Cab",
+        trip_type: "city rides",
+        price_basis: p.note,
+        data_note: `City coverage row: ${p.seller} serves ${city}, but a fare needs a pickup and drop, so no price is claimed here. Link carries the searched city (${city}).`,
+        coverage: "true",
+        ...input.route ? { route: input.route } : {}
+      },
+      capturedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  });
+  return [...rows, ...extra];
+}
+var PROVIDERS;
+var init_cabCoverage = __esm({
+  "server/workers/parsers/cabCoverage.ts"() {
+    PROVIDERS = [
+      {
+        key: "uber",
+        seller: "Uber",
+        title: (c) => `${c} cab - Uber (city rides, fare on the Uber app)`,
+        note: "Uber quotes every ride inside its own app, so there is no public fare to show for a city search. The link opens Uber on your city."
+      },
+      {
+        key: "ola",
+        seller: "Ola",
+        title: (c) => `${c} cab - Ola (city rides, fare on the Ola app)`,
+        note: "Ola quotes the fare after it sees your pickup and drop in the app. The link opens Ola with your city as the pickup."
+      },
+      {
+        key: "rapido",
+        seller: "Rapido",
+        title: (c) => `${c} bike, auto and cab - Rapido (fare on the Rapido app)`,
+        note: "Rapido prices a bike, auto or cab only once a pickup and drop are chosen in the app. The link opens Rapido for your city."
+      },
+      {
+        key: "indrive",
+        seller: "InDrive",
+        title: (c) => `${c} cab - InDrive (you name the fare in the app)`,
+        note: "InDrive rides are passenger-name-your-price, so no fare exists to quote for a city search."
+      }
+    ];
   }
 });
 
@@ -56901,8 +56996,8 @@ function oyoSlugCandidates(city) {
   const cleaned = raw.replace(/\b(tahsil|tehsil|taluka|taluk|subdistrict|sub district|district|block|mandal|pargana|zilla|division)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   const out = [];
   const push = (v) => {
-    const slug5 = v.trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    if (slug5 && !out.includes(slug5)) out.push(slug5);
+    const slug6 = v.trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (slug6 && !out.includes(slug6)) out.push(slug6);
   };
   push(cleaned);
   for (const w of cleaned.split(" ").sort((a, b) => b.length - a.length)) if (w.length >= 4) push(w);
@@ -56970,7 +57065,7 @@ async function oyoStays(city, category) {
   const cacheKey2 = `oyo:${category}:${slugs[0]}`;
   const cached3 = partnerCacheGet(cacheKey2);
   if (cached3) return cached3;
-  const slug5 = slugs[0];
+  const slug6 = slugs[0];
   try {
     for (const candidate of slugs) {
       const res = await cffiFetch(`https://www.oyorooms.com/hotels-in-${candidate}/`, {
@@ -56988,9 +57083,9 @@ async function oyoStays(city, category) {
       }
       if (res.status !== 404 && res.status !== 410) return { rows: [], note: `OYO could not be read today (${res.status})` };
     }
-    return { rows: [], note: `OYO has no stays listed for ${slug5} today` };
+    return { rows: [], note: `OYO has no stays listed for ${slug6} today` };
   } catch (e2) {
-    log.warn("Nearby", "oyo enrich failed", { city: slug5, error: String(e2?.message || e2).slice(0, 60) });
+    log.warn("Nearby", "oyo enrich failed", { city: slug6, error: String(e2?.message || e2).slice(0, 60) });
     return { rows: [], note: `OYO unreachable: ${String(e2?.message || e2).slice(0, 70)}` };
   }
 }
@@ -64208,7 +64303,7 @@ var init_sellerCoupons = __esm({
       { key: "gyftr", name: "Gyftr", slug: "gyftr", vertical: "giftcards" }
     ];
     TTL_SEC = 10 * 60;
-    cacheKeyOf = (slug5) => `seller:grabon:${slug5}`;
+    cacheKeyOf = (slug6) => `seller:grabon:${slug6}`;
     norm13 = (s) => String(s || "").toLowerCase().replace(/\.com\b/g, " ").replace(/\(.*?\)/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
     COUPON_SELLERS = SELLERS;
   }
@@ -64822,12 +64917,12 @@ async function deletePromoOffer(id) {
 }
 async function promosForMerchant(merchant, limit = 3) {
   await ensurePromoTable();
-  const slug5 = cleanSlug(merchant);
+  const slug6 = cleanSlug(merchant);
   const domain = cleanDomain(merchant);
-  if (!slug5 && !domain) return [];
+  if (!slug6 && !domain) return [];
   const rows = await getStore().query(
     "SELECT * FROM promo_offers WHERE (merchant_slug = ? OR merchant_domain = ?) ORDER BY priority ASC, id DESC LIMIT 40",
-    [slug5, domain]
+    [slug6, domain]
   ).catch(() => []);
   return rows.map(rowToPromo).filter((r) => isPromoLive(r)).slice(0, Math.max(1, Math.min(5, limit)));
 }
@@ -65895,6 +65990,31 @@ async function nearbyHandler(req, res) {
     res.status(503).json({ ok: false, results: [], error: "Nearby discovery is unavailable right now" });
   }
 }
+function withCabCityCoverageForAnswer(payload, input) {
+  try {
+    const p = payload;
+    if (String(input?.vertical || "").toLowerCase() !== "cab") return payload;
+    if (!p || !Array.isArray(p.results)) return payload;
+    let city = String(input?.city || input?.location?.city || "").trim();
+    if (!city) {
+      const q5 = String(input?.query || "");
+      const m = /\b(?:in|at|near)\s+([A-Z][A-Za-z]{2,}(?:\s+[A-Z][A-Za-z]{2,})?)/.exec(q5) || /^\s*([A-Z][A-Za-z]{2,}(?:\s+[A-Z][A-Za-z]{2,})?)\s+cab\b/.exec(q5) || /^\s*([A-Z][A-Za-z]{2,}(?:\s+[A-Z][A-Za-z]{2,})?)\s+to\s+/i.exec(q5);
+      city = m ? m[1].trim() : "";
+    }
+    if (!city) return payload;
+    const rows = withCabCityCoverage({
+      rows: p.results,
+      city,
+      lat: input?.lat,
+      lng: input?.lng,
+      route: input?.route || String(input?.query || "")
+    });
+    if (rows.length === p.results.length) return payload;
+    return { ...payload, results: rows };
+  } catch {
+    return payload;
+  }
+}
 function dropOutstationForLocalRide(payload, input) {
   try {
     if (String(input?.vertical || "").toLowerCase() !== "cab") return payload;
@@ -66326,6 +66446,7 @@ var init_routes = __esm({
     init_jsonMemo();
     init_settings();
     init_registry();
+    init_cabCoverage();
     init_ownVision();
     init_imageIndex();
     init_productLink();
@@ -66880,6 +67001,16 @@ var init_routes = __esm({
         to: String(req.body.to || "").slice(0, 120) || void 0
       };
       if (String(input.vertical) === "cab") input.query = resolveCabQuery(input.query, input.city);
+      if (String(input.vertical) === "cab") {
+        const sendJson = res.json.bind(res);
+        res.json = (body) => {
+          try {
+            if (body && Array.isArray(body.results)) return sendJson(withCabCityCoverageForAnswer(body, input));
+          } catch {
+          }
+          return sendJson(body);
+        };
+      }
       const needsArea = ["grocery", "food", "cab", "nearby"].includes(String(input.vertical)) && !String(input.city || "").trim() && !String(input.pincode || "").trim();
       const areaNotice = needsArea ? "Delivery prices depend on your area, so nothing can be priced without one. Add a locality or pincode (or turn on location) and the same search fills with real store prices." : "";
       if (areaNotice) {
@@ -67562,6 +67693,16 @@ var init_routes = __esm({
         return originalJson(payload);
       };
       if (String(input.vertical) === "cab") input.query = resolveCabQuery(input.query, input.city);
+      if (String(input.vertical) === "cab") {
+        const sendJson = res.json.bind(res);
+        res.json = (payload) => {
+          try {
+            if (payload && Array.isArray(payload.results)) return sendJson(withCabCityCoverageForAnswer(payload, input));
+          } catch {
+          }
+          return sendJson(payload);
+        };
+      }
       if (["flights", "bus", "cab"].includes(String(input.vertical))) {
         const rt = parseRouteQuery(input.query);
         if (rt) {
@@ -67684,6 +67825,14 @@ var init_routes = __esm({
       } catch {
       }
       if (!response) {
+        if (String(input.vertical || "") === "cab") {
+          const covered = withCabCityCoverageForAnswer({ results: [] }, input);
+          const rows = Array.isArray(covered?.results) ? covered.results : [];
+          if (rows.length) {
+            res.json({ ok: true, results: rows, resultsCount: rows.length, pendingRefresh: true, degraded: true });
+            return;
+          }
+        }
         res.json({ ok: true, results: [], pendingRefresh: true, degraded: true });
         return;
       }
@@ -67702,6 +67851,7 @@ var init_routes = __esm({
         if (rowsForIndex.length) indexFromRows(rowsForIndex, String(input.vertical || ""), 6);
       } catch {
       }
+      response = withCabCityCoverageForAnswer(response, input);
       const STOP6 = /* @__PURE__ */ new Set(["in", "near", "the", "a", "an", "of", "for", "to", "from", "with", "and", "best", "cheap", "cheapest", "online", "buy", "price", "under", "below"]);
       const words4 = input.query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP6.has(w));
       const stem = (w) => w.replace(/(ies|es|s)$/, "");
@@ -70241,16 +70391,16 @@ __export(profiles_exports, {
   validateProfile: () => validateProfile
 });
 function validateProfile(i) {
-  const slug5 = String(i.slug || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 64);
+  const slug6 = String(i.slug || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 64);
   const domain = String(i.company_domain || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
   const network = String(i.network || "").trim().toLowerCase();
   const template = String(i.template || "").trim();
-  if (!slug5) return { ok: false, error: "Company slug is required (e.g. flipkart)" };
+  if (!slug6) return { ok: false, error: "Company slug is required (e.g. flipkart)" };
   if (!domain || !domain.includes(".")) return { ok: false, error: "Company domain is required (e.g. flipkart.com)" };
   if (!AFFILIATE_NETWORKS.includes(network)) return { ok: false, error: "Unknown network" };
   if (!template) {
     const clean5 = {
-      slug: slug5,
+      slug: slug6,
       company_domain: domain,
       network: AFFILIATE_NETWORKS.includes(network) ? network : "direct",
       template: null,
@@ -70276,7 +70426,7 @@ function validateProfile(i) {
   return {
     ok: true,
     clean: {
-      slug: slug5,
+      slug: slug6,
       company_domain: domain,
       network,
       template,
@@ -70315,8 +70465,8 @@ async function saveProfile(i) {
   }
   return { ok: true };
 }
-async function deleteProfile(slug5) {
-  await getStore().execute("DELETE FROM affiliate_configs WHERE slug = ?", [String(slug5 || "").trim().toLowerCase()]);
+async function deleteProfile(slug6) {
+  await getStore().execute("DELETE FROM affiliate_configs WHERE slug = ?", [String(slug6 || "").trim().toLowerCase()]);
 }
 var AFFILIATE_NETWORKS;
 var init_profiles = __esm({
@@ -75087,7 +75237,7 @@ __export(aggregator_exports2, {
   syncAllAffiliates: () => syncAllAffiliates
 });
 function registeredProviders() {
-  return PROVIDERS.map((p) => ({ id: p.id, label: p.label, configured: p.isConfigured() }));
+  return PROVIDERS2.map((p) => ({ id: p.id, label: p.label, configured: p.isConfigured() }));
 }
 function dedupOffers(offers) {
   const byKey = /* @__PURE__ */ new Map();
@@ -75113,7 +75263,7 @@ async function syncAllAffiliates(opts = {}) {
     await runMigrations();
   } catch {
   }
-  const outcomes = await Promise.all(PROVIDERS.map(async (p) => {
+  const outcomes = await Promise.all(PROVIDERS2.map(async (p) => {
     try {
       if (!p.isConfigured()) return { provider: p.id, ok: true, offers: 0, error: "not configured (skipped)" };
       const res = await p.fetchOffers({ limit: opts.limit });
@@ -75145,7 +75295,7 @@ function startAffiliateWatchdog(intervalMs = 30 * 60 * 1e3) {
       const fresh = await listOffers2({ limit: 1 });
       if (rows.length === 0 && fresh.length === 0) {
         const { registeredProviders: rp } = await Promise.resolve().then(() => (init_aggregator2(), aggregator_exports2));
-        const anyConfigured = PROVIDERS.some((p) => p.isConfigured());
+        const anyConfigured = PROVIDERS2.some((p) => p.isConfigured());
         if (anyConfigured && Date.now() - lastWatchdogSync > 60 * 60 * 1e3) {
           lastWatchdogSync = Date.now();
           log.warn("Affiliate", "Watchdog: active offers empty \u2014 self-healing with a full sync");
@@ -75158,7 +75308,7 @@ function startAffiliateWatchdog(intervalMs = 30 * 60 * 1e3) {
   t.unref?.();
   return t;
 }
-var PROVIDERS, lastWatchdogSync;
+var PROVIDERS2, lastWatchdogSync;
 var init_aggregator2 = __esm({
   "server/affiliate/aggregator.ts"() {
     init_db();
@@ -75169,7 +75319,7 @@ var init_aggregator2 = __esm({
     init_optimise();
     init_directMerchant();
     init_store();
-    PROVIDERS = [
+    PROVIDERS2 = [
       new VCommissionProvider(),
       // already live
       new AdmitadProvider(),
@@ -76684,8 +76834,8 @@ __export(seo_exports, {
   resolveNearbyPage: () => resolveNearbyPage,
   startNearbyThinAudit: () => startNearbyThinAudit
 });
-function titleCase(slug5) {
-  return slug5.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+function titleCase(slug6) {
+  return slug6.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 function resolveNearbyPage(path23) {
   const parts = String(path23 || "").split("?")[0].split("/").filter(Boolean);
@@ -76808,9 +76958,9 @@ function cap(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 function stateNameFor(cityName2) {
-  const slug5 = CITY_STATE[String(cityName2 || "").trim().toLowerCase()];
-  if (!slug5) return null;
-  return slug5.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const slug6 = CITY_STATE[String(cityName2 || "").trim().toLowerCase()];
+  if (!slug6) return null;
+  return slug6.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 function relatedLinks(page) {
   const citySlug2 = String(page.city || "").toLowerCase().replace(/\s+/g, "-");
@@ -77059,8 +77209,8 @@ var init_brandPage = __esm({
 function seoVerticals() {
   return VERTICALS3.map((v) => ({ slug: v.slug, label: v.label, title: v.title, description: v.description, h1: v.h1, intro: v.intro, faqs: v.faqs }));
 }
-function verticalBySlug(slug5) {
-  return VERTICALS3.find((v) => v.slug === slug5.replace(/\/$/, ""));
+function verticalBySlug(slug6) {
+  return VERTICALS3.find((v) => v.slug === slug6.replace(/\/$/, ""));
 }
 function routeSlug(a, b, noun) {
   return `${a}-to-${b}-${noun}`;
@@ -77107,8 +77257,8 @@ function listSeoPaths(includeThin = false) {
   }
   for (const [a, b] of FLIGHT_ROUTES) paths.push(`/flights/${routeSlug(a, b, "flights")}`);
   for (const [a, b] of BUS_ROUTES) paths.push(`/bus/${routeSlug(a, b, "bus")}`);
-  for (const slug5 of new Set(FLIGHT_ROUTES.flat())) paths.push(`/flights/${slug5}`);
-  for (const slug5 of new Set(BUS_ROUTES.flat())) paths.push(`/bus/${slug5}`);
+  for (const slug6 of new Set(FLIGHT_ROUTES.flat())) paths.push(`/flights/${slug6}`);
+  for (const slug6 of new Set(BUS_ROUTES.flat())) paths.push(`/bus/${slug6}`);
   {
     paths.push("/price");
     for (const e2 of pricePathsNow()) paths.push(e2.path);
@@ -77499,8 +77649,8 @@ function intentLinksFor(head3) {
   return list.map((l) => ({ label: l.label, href: `/guides/${l.slug}` }));
 }
 function stateForCity(name) {
-  const slug5 = CITY_STATE[name.trim().toLowerCase()];
-  const st = slug5 ? ANSWER_STATES.find((x) => x.slug === slug5) : void 0;
+  const slug6 = CITY_STATE[name.trim().toLowerCase()];
+  const st = slug6 ? ANSWER_STATES.find((x) => x.slug === slug6) : void 0;
   return st ? { name: st.name, slug: st.slug } : null;
 }
 function seoLinksFor(verticalPath) {
@@ -77536,7 +77686,7 @@ var init_data = __esm({
     SEO_HOST = "https://www.try1second.com";
     CITIES = INDIAN_CITIES.map((c) => ({ slug: c.slug, name: c.name }));
     TOP_CITIES = ["mumbai", "delhi", "bengaluru", "hyderabad", "chennai", "kolkata", "pune", "ahmedabad"];
-    topCities = () => TOP_CITIES.map((slug5) => CITIES.find((c) => c.slug === slug5)).filter(Boolean);
+    topCities = () => TOP_CITIES.map((slug6) => CITIES.find((c) => c.slug === slug6)).filter(Boolean);
     IATA3 = {
       mumbai: "BOM",
       delhi: "DEL",
@@ -77942,7 +78092,7 @@ var init_data = __esm({
       { slug: "current-account", label: "Current Account", query: "current account" }
     ];
     titleCase2 = (s) => s.replace(/(^|\s|-)\w/g, (m) => m.toUpperCase());
-    cityName = (slug5) => CITIES.find((c) => c.slug === slug5)?.name || titleCase2(slug5.replace(/-/g, " "));
+    cityName = (slug6) => CITIES.find((c) => c.slug === slug6)?.name || titleCase2(slug6.replace(/-/g, " "));
     cityList = () => topCities().map((c) => c.name).join(", ");
     INTENT_LINKS = {
       flights: [
@@ -78395,10 +78545,10 @@ async function productSitemapPaths(limit = 200) {
     for (const v of ["ecommerce", "grocery"]) {
       const rows = await findCatalogueOffers2(v, { limit: 200 }).catch(() => []);
       for (const r of rows) {
-        const slug5 = productSlug(String(r.title || ""));
-        if (slug5.length < 3 || seen.has(slug5)) continue;
-        seen.add(slug5);
-        paths.push(`/product/${slug5}`);
+        const slug6 = productSlug(String(r.title || ""));
+        if (slug6.length < 3 || seen.has(slug6)) continue;
+        seen.add(slug6);
+        paths.push(`/product/${slug6}`);
         if (paths.length >= limit) break;
       }
       if (paths.length >= limit) break;
@@ -78758,11 +78908,11 @@ function blocksHtml(page) {
   closeList();
   return out.join("\n");
 }
-function renderLegalPage(slug5, origin2) {
-  const page = LEGAL_PAGES[slug5];
+function renderLegalPage(slug6, origin2) {
+  const page = LEGAL_PAGES[slug6];
   if (!page) return void 0;
-  const canonical = `${origin2}/${slug5}`;
-  const others = LEGAL_SLUGS.filter((s) => s !== slug5).map((s) => `<a href="/${s}">${NAV_LABEL[s] || s}</a>`).join(" \xB7 ");
+  const canonical = `${origin2}/${slug6}`;
+  const others = LEGAL_SLUGS.filter((s) => s !== slug6).map((s) => `<a href="/${s}">${NAV_LABEL[s] || s}</a>`).join(" \xB7 ");
   return `<!doctype html>
 <html lang="en-IN">
 <head>
@@ -78803,7 +78953,7 @@ footer a:hover{color:var(--brand)}
 <header>
   <a class="brand" href="/">Try1<span>Second</span></a>
   <span class="spacer"></span>
-  <nav><a href="/">Compare prices</a>${LEGAL_SLUGS.filter((s) => s !== slug5).slice(0, 4).map((s) => `<a href="/${s}">${NAV_LABEL[s] || s}</a>`).join("")}</nav>
+  <nav><a href="/">Compare prices</a>${LEGAL_SLUGS.filter((s) => s !== slug6).slice(0, 4).map((s) => `<a href="/${s}">${NAV_LABEL[s] || s}</a>`).join("")}</nav>
 </header>
 <main>
 <p class="updated">Last updated: November 2026 \xB7 Try1Second is an Indian metasearch engine, not a merchant.</p>
@@ -79521,7 +79671,7 @@ function sellerSentence(sellers) {
   if (sellers.length <= 4) return sellers.join(", ");
   return `${sellers.slice(0, 5).join(", ")} and ${sellers.length - 5} more`;
 }
-function verticalFaqs(label, slug5, sellers) {
+function verticalFaqs(label, slug6, sellers) {
   const who = sellerSentence(sellers);
   return [
     {
@@ -79553,15 +79703,15 @@ function verticalFaqs(label, slug5, sellers) {
 function slugOf2(label) {
   return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
-function verticalPage(slug5) {
-  const meta = seoVerticals().find((v) => v.slug === slug5);
+function verticalPage(slug6) {
+  const meta = seoVerticals().find((v) => v.slug === slug6);
   if (!meta) return null;
   const label = meta.label;
   const low = label.toLowerCase();
-  const sellers = sellersFor(slug5, label);
+  const sellers = sellersFor(slug6, label);
   const who = sellerSentence(sellers);
   return {
-    path: `/best/${slug5}`,
+    path: `/best/${slug6}`,
     kind: "vertical",
     title: `Best ${label} Comparison in India (2026): Which Site Is Cheapest? | ${BRAND2}`,
     description: `Who is the best company for ${low} in the world or in India? No single answer exists, so ${BRAND2} compares live ${low} prices from ${who} in one search and shows the cheapest right now.`,
@@ -79573,16 +79723,16 @@ function verticalPage(slug5) {
       `Looking for the whole picture instead of one vertical? The ${BRAND2} home page covers ${seoVerticals().length} verticals, from ${seoVerticals()[0]?.label || "flights"} and hotels to bills, tickets and finance, on the same live-price rule.`
     ],
     sellers,
-    faqs: [...verticalFaqs(label, slug5, sellers), ...meta.faqs.slice(0, 2)],
+    faqs: [...verticalFaqs(label, slug6, sellers), ...meta.faqs.slice(0, 2)],
     links: [
-      { label: `Open ${label} comparison`, href: `/${slug5}` },
-      ...ANSWER_STATES.slice(0, 12).map((s) => ({ label: `${label} in ${s.name}`, href: `/best/${slug5}/${s.slug}` })),
+      { label: `Open ${label} comparison`, href: `/${slug6}` },
+      ...ANSWER_STATES.slice(0, 12).map((s) => ({ label: `${label} in ${s.name}`, href: `/best/${slug6}/${s.slug}` })),
       { label: "All answer pages", href: "/answers" }
     ],
     breadcrumbs: [
       { name: "Home", path: "/" },
       { name: "Answers", path: "/answers" },
-      { name: `Best ${label}`, path: `/best/${slug5}` }
+      { name: `Best ${label}`, path: `/best/${slug6}` }
     ]
   };
 }
@@ -79592,19 +79742,19 @@ function nationalCitiesPhrase(named, restCount, stateName) {
   const head3 = `${named.slice(0, -1).join(", ")}${named.length > 1 ? " and " : ""}${named[named.length - 1]}`;
   return restCount > 0 ? `in ${head3} and ${restCount} more cities in ${stateName}` : `in ${head3}`;
 }
-function statePage(slug5, state) {
-  const meta = seoVerticals().find((v) => v.slug === slug5);
+function statePage(slug6, state) {
+  const meta = seoVerticals().find((v) => v.slug === slug6);
   if (!meta) return null;
   const label = meta.label;
   const low = label.toLowerCase();
-  const sellers = sellersFor(slug5, label);
+  const sellers = sellersFor(slug6, label);
   const who = sellerSentence(sellers);
   const cities = state.cities;
   const named = cities.slice(0, 5);
   const restCount = Math.max(0, cities.length - named.length);
   const cityPhrase = nationalCitiesPhrase(named, restCount, state.name);
   return {
-    path: `/best/${slug5}/${state.slug}`,
+    path: `/best/${slug6}/${state.slug}`,
     kind: "state",
     title: `Best ${label} Comparison in ${state.name}: Live Prices, Cheapest Site Today | ${BRAND2}`,
     description: `${label} prices in ${state.name} differ between sellers. Compare live ${low} prices from ${who} for ${state.name} in one search and see which site is cheapest for your date.`,
@@ -79635,16 +79785,16 @@ function statePage(slug5, state) {
       }
     ],
     links: [
-      { label: `Open ${label} comparison`, href: `/${slug5}` },
-      ...cities.map((c) => ({ label: `${label} in ${c}`, href: `/${slug5}/${slugOf2(c)}` })),
-      { label: `All ${label} comparisons`, href: `/best/${slug5}` },
+      { label: `Open ${label} comparison`, href: `/${slug6}` },
+      ...cities.map((c) => ({ label: `${label} in ${c}`, href: `/${slug6}/${slugOf2(c)}` })),
+      { label: `All ${label} comparisons`, href: `/best/${slug6}` },
       { label: "All answer pages", href: "/answers" }
     ],
     breadcrumbs: [
       { name: "Home", path: "/" },
       { name: "Answers", path: "/answers" },
-      { name: `Best ${label}`, path: `/best/${slug5}` },
-      { name: state.name, path: `/best/${slug5}/${state.slug}` }
+      { name: `Best ${label}`, path: `/best/${slug6}` },
+      { name: state.name, path: `/best/${slug6}/${state.slug}` }
     ]
   };
 }
@@ -79691,10 +79841,10 @@ function resolveAnswerPage(path23) {
   if (clean5 === "/answers" || clean5 === "/best") return hubPage();
   const m = /^\/best\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(clean5);
   if (!m) return null;
-  const slug5 = m[1];
-  if (!m[2]) return verticalPage(slug5);
+  const slug6 = m[1];
+  if (!m[2]) return verticalPage(slug6);
   const state = ANSWER_STATES.find((s) => s.slug === m[2]);
-  return state ? statePage(slug5, state) : null;
+  return state ? statePage(slug6, state) : null;
 }
 function answerPaths() {
   const paths = ["/answers"];
@@ -79851,8 +80001,8 @@ var init_answerPages = __esm({
       food: ["Swiggy", "Zomato"]
     };
     esc7 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    sellersFor = (slug5, label) => {
-      const direct = SELLERS2[slug5];
+    sellersFor = (slug6, label) => {
+      const direct = SELLERS2[slug6];
       if (direct) return direct;
       const key = Object.keys(SELLERS2).find((k) => label.toLowerCase().includes(k));
       return key ? SELLERS2[key] : [];
@@ -79941,9 +80091,9 @@ function placementTokens(path23) {
   const hint = `${route2?.query || ""}`.replace(/\([^)]*\)/g, " ").toLowerCase();
   return hint.replace(/[^a-z0-9]+/g, " ").split(" ").filter((t) => t.length > 2 && !/^\d+$/.test(t));
 }
-function productMatches(slug5, title) {
-  if (slugOf3(title) === slug5) return true;
-  const want = slug5.split("-").filter((t) => t.length > 1);
+function productMatches(slug6, title) {
+  if (slugOf3(title) === slug6) return true;
+  const want = slug6.split("-").filter((t) => t.length > 1);
   if (!want.length) return false;
   const have = new Set(slugOf3(title).split("-").filter((t) => t.length > 1));
   const hit = want.filter((t) => have.has(t) || [...have].some((h) => h.startsWith(t) || t.startsWith(h))).length;
@@ -79951,8 +80101,8 @@ function productMatches(slug5, title) {
 }
 function selectSnapshotRows(candidates, path23, max = MAX_ROWS, bySlug = false) {
   if (bySlug) {
-    const slug5 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path23.replace(/\/+$/, ""))?.[1] || "";
-    const pool3 = candidates.filter((r) => productMatches(slug5, r.title));
+    const slug6 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path23.replace(/\/+$/, ""))?.[1] || "";
+    const pool3 = candidates.filter((r) => productMatches(slug6, r.title));
     const seen0 = /* @__PURE__ */ new Set();
     const out0 = [];
     for (const r of pool3.sort((a, b) => a.price - b.price)) {
@@ -80208,11 +80358,11 @@ function articleJsonLd(g, origin2) {
   })}</script>
 `;
 }
-function renderGuidePage(slug5, origin2) {
-  const g = GUIDE_BY_SLUG[slug5];
+function renderGuidePage(slug6, origin2) {
+  const g = GUIDE_BY_SLUG[slug6];
   if (!g) return void 0;
-  const canonical = `${origin2}/guides/${slug5}`;
-  const related = GUIDES.filter((x) => x.slug !== slug5).slice(0, 3);
+  const canonical = `${origin2}/guides/${slug6}`;
+  const related = GUIDES.filter((x) => x.slug !== slug6).slice(0, 3);
   const verticalLinks2 = g.verticals.map((v) => `<a class="cta" href="/${v}">Compare ${esc9(v)} prices</a>`).join(" ");
   return `${head2(g.title, g.description, canonical, articleJsonLd(g, origin2) + faqJsonLd(g))}
 <body>
@@ -80352,8 +80502,8 @@ async function fetchFilm(citySlug2, filmSlug) {
   for (const o of res?.results || []) {
     const price2 = priceOf3(o);
     if (!(price2 > 0) || !o?.seller) continue;
-    const slug5 = filmSlugOf(String(o.title || ""));
-    if (slug5 && slug5 !== filmSlug && !slug5.startsWith(filmSlug) && !filmSlug.startsWith(slug5)) continue;
+    const slug6 = filmSlugOf(String(o.title || ""));
+    if (slug6 && slug6 !== filmSlug && !slug6.startsWith(filmSlug) && !filmSlug.startsWith(slug6)) continue;
     rows.push({
       seller: String(o.seller),
       price: price2,
@@ -81488,8 +81638,8 @@ async function createApp() {
     const { renderLegalPage: renderLegalPage2, LEGAL_ALIASES: LEGAL_ALIASES2 } = await Promise.resolve().then(() => (init_legalPages(), legalPages_exports));
     const ORIGIN3 = "https://www.try1second.com";
     app.get(Object.keys(LEGAL_ALIASES2), (req, res) => {
-      const slug5 = LEGAL_ALIASES2[req.path.toLowerCase()] || LEGAL_ALIASES2[req.path.replace(/\/$/, "").toLowerCase()];
-      const html2 = slug5 ? renderLegalPage2(slug5, ORIGIN3) : void 0;
+      const slug6 = LEGAL_ALIASES2[req.path.toLowerCase()] || LEGAL_ALIASES2[req.path.replace(/\/$/, "").toLowerCase()];
+      const html2 = slug6 ? renderLegalPage2(slug6, ORIGIN3) : void 0;
       if (!html2) {
         res.status(404).type("text/plain").send("Not found");
         return;

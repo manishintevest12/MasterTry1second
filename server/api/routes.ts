@@ -73,6 +73,7 @@ import { liveReplayStats, readLiveReplay, writeLiveReplay } from './liveReplay';
 import { jsonMemoStats } from '../common/jsonMemo';
 import { assertProductionReadiness, settings } from '../common/settings';
 import { loadSourcesFromDb } from '../sources/registry';
+import { withCabCityCoverage } from '../workers/parsers/cabCoverage';
 import { fingerprintOf, readText, queryFromText, verticalFromText, isBlankPhoto } from '../images/ownVision';
 import { matchFingerprint, indexFromRows } from '../images/imageIndex';
 import { resolveProductFromLink, extractUrl, isSafePublicUrl, searchableTitle, normalizeTypedProductQuery, slugSearchQuery } from '../lens/productLink';
@@ -1444,6 +1445,20 @@ apiRouter.post('/search', async (req, res) => {
     to: String(req.body.to || '').slice(0, 120) || undefined,
   };
   if (String(input.vertical) === 'cab') input.query = resolveCabQuery(input.query, input.city);
+  /**
+   * OWNER 12 Dec ("cab hr city pr aana chaiye"): this endpoint has many exits (live, settled, last-verified, vertical
+   * fallback, empty). Decorating one of them left Patna answering zero rows. The answer is decorated ONCE here, at the
+   * single point every exit passes through, so a cab search in any city always carries the major providers.
+   */
+  if (String(input.vertical) === 'cab') {
+    const sendJson = res.json.bind(res);
+    (res as any).json = (body: any) => {
+      try {
+        if (body && Array.isArray(body.results)) return sendJson(withCabCityCoverageForAnswer(body, input));
+      } catch { /* never block an answer on decoration */ }
+      return sendJson(body);
+    };
+  }
   // OWNER 4 Dec (boot log: "biryani" answered 0 rows while "biryani + Indore/452001" answered 87): the delivery
   // verticals price per store and per zone, so a search with no area can never be filled honestly. It used to come
   // back as a bare zero; it now carries the reason, and the answer still shows whatever the catalogue has.
@@ -2733,6 +2748,37 @@ apiRouter.post('/admin/proxy-discover', authMiddleware, requireAdmin, async (req
  * a resolved cached response BEFORE runLiveSearch() runs, so the drop inside the search never saw them. It is
  * applied here, where the payload leaves the handler.
  */
+function withCabCityCoverageForAnswer<T>(payload: T, input: any): T {
+  try {
+    const p = payload as any;
+    if (String(input?.vertical || '').toLowerCase() !== 'cab') return payload;
+    if (!p || !Array.isArray(p.results)) return payload;
+    let city = String(input?.city || input?.location?.city || '').trim();
+    if (!city) {
+      // "cab in Patna" / "Patna cab" carry the city in the words even when no city field was sent (measured: Patna
+      // reached this point with an empty city and answered zero rows). Only a capitalised word after in/at, or before
+      // the word cab, is taken - never a guess from an arbitrary token.
+      const q = String(input?.query || '');
+      const m = /\b(?:in|at|near)\s+([A-Z][A-Za-z]{2,}(?:\s+[A-Z][A-Za-z]{2,})?)/.exec(q)
+        || /^\s*([A-Z][A-Za-z]{2,}(?:\s+[A-Z][A-Za-z]{2,})?)\s+cab\b/.exec(q)
+        // resolveCabQuery rewrites a city question into a route ("cab in Patna" -> "Patna to <default dest>"), so the
+        // pickup side of a route IS the city this search is about.
+        || /^\s*([A-Z][A-Za-z]{2,}(?:\s+[A-Z][A-Za-z]{2,})?)\s+to\s+/i.exec(q);
+      city = m ? m[1].trim() : '';
+    }
+    if (!city) return payload;
+    const rows = withCabCityCoverage({
+      rows: p.results,
+      city,
+      lat: input?.lat,
+      lng: input?.lng,
+      route: input?.route || String(input?.query || ''),
+    });
+    if (rows.length === p.results.length) return payload;
+    return { ...(payload as any), results: rows } as T;
+  } catch { return payload; }
+}
+
 function dropOutstationForLocalRide(payload: any, input: any): any {
   try {
     if (String(input?.vertical || '').toLowerCase() !== 'cab') return payload;
@@ -2847,6 +2893,21 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
 
   // Cab: a bare location ("vijay nagar indore") is resolved to the city's standard outstation route.
   if (String(input.vertical) === 'cab') input.query = resolveCabQuery(input.query, input.city);
+  /**
+   * OWNER 12 Dec ("cab hr city pr aana chaiye"): this endpoint has many exits (live, settled, last-verified, vertical
+   * fallback, empty). Measured on production, Patna answered ZERO cab rows and other cities showed only Bharat Taxi,
+   * because Uber/Ola/Rapido price a trip and a city gives them no pickup/drop to quote. Decorating one exit left the
+   * others bare, so the answer is decorated ONCE here - the single point every exit passes through.
+   */
+  if (String(input.vertical) === 'cab') {
+    const sendJson = res.json.bind(res);
+    res.json = (payload: any) => {
+      try {
+        if (payload && Array.isArray(payload.results)) return sendJson(withCabCityCoverageForAnswer(payload, input));
+      } catch { /* never block an answer on decoration */ }
+      return sendJson(payload);
+    };
+  }
   // Same origin and destination is not a trip: refuse instead of showing some other route's fares.
   if (['flights', 'bus', 'cab'].includes(String(input.vertical))) {
     const rt = parseRouteQuery(input.query);
@@ -3029,7 +3090,21 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // OWNER 9 Nov (503 in the 5xx analytics): a momentarily missing answer is not an outage. Answer 200
   // with an honest empty envelope (pendingRefresh true) so the client retries quietly instead of logging
   // a server error the owner sees in analytics.
-  if (!response) { res.json({ ok: true, results: [], pendingRefresh: true, degraded: true }); return; }
+  if (!response) {
+    // OWNER 12 Dec ("cab hr city pr aana chaiye"): Patna answered nothing at all because every source failed, so there
+    // was no answer object to decorate. A cab search with a city still has the major providers to show (city link, fare
+    // on the app), so it answers those instead of an empty page.
+    if (String(input.vertical || '') === 'cab') {
+      const covered = withCabCityCoverageForAnswer({ results: [] as any[] } as any, input);
+      const rows = Array.isArray((covered as any)?.results) ? (covered as any).results : [];
+      if (rows.length) {
+        res.json({ ok: true, results: rows, resultsCount: rows.length, pendingRefresh: true, degraded: true });
+        return;
+      }
+    }
+    res.json({ ok: true, results: [], pendingRefresh: true, degraded: true });
+    return;
+  }
 
   // SELF-HEAL SAFETY NET (owner 23 Oct — "loader ke 3-2-1 hone pr bhi results
   // bahut late"): a search that did NOT come from the warm cache means the
@@ -3055,6 +3130,12 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     const rowsForIndex = ((response as any)?.results || []) as any[];
     if (rowsForIndex.length) indexFromRows(rowsForIndex, String(input.vertical || ''), 6);
   } catch { /* indexing is an improvement, never a blocker */ }
+  // OWNER 12 Dec ("cab hr city pr aana chaiye"): measured on production, city-shaped cab searches answered only with
+  // Bharat Taxi/Quick Ride and Patna answered NOTHING, because Uber/Ola/Rapido price a trip and a city gives them no
+  // endpoints to quote. Any major provider missing from a cab answer appears once with its own city link and an honest
+  // "fare on the app" - never a price we did not receive, and never a duplicate of a provider that did quote. Applied
+  // HERE, after the settled answer could have replaced the fast one, so the coverage cannot be dropped on the way out.
+  response = withCabCityCoverageForAnswer(response, input);
   // Relevance: a metasearch engine returns what the user searched for. Score each offer
   // by how many query words appear in its title (+ small boosts), drop non-matches when
   // matches exist, and rank priced + relevant first. Nothing is invented or reordered
