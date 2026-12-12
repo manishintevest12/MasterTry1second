@@ -1345,7 +1345,14 @@ async function finaliseLiveAnswer(response: any, vertical: string, dates: any, q
     try {
       const requested = parseRouteQuery(String(query));
       if (requested) {
-        const routeGate = enforceRequestedRoute(gated.rows as any[], requested);
+        // OWNER 12 Dec ("cab vertical mai prices hr location same aa raha hai"): a cab ride INSIDE one city is
+        // priced by distance between the two points, so a row mined for another pickup in the same city is a
+        // different trip and must not be replayed for it (measured: "Nihalpurmundi, Rau Tahsil, Indore ->
+        // Airport Indore" showed "Rajwada Indore to Airport Indore" at Rs 39/101/110). City-level comparison is
+        // right for flights and bus, which are priced per city pair, so it stays as it is for them.
+        const strictLocal = String(vertical) === 'cab'
+          && sameCityTrip(String(requested.from.city || ''), String(requested.to.city || ''));
+        const routeGate = enforceRequestedRoute(gated.rows as any[], requested, { strictLocal });
         if (routeGate.dropped) {
           log.info('Search', 'route gate dropped rows for another city pair', {
             vertical, query, dropped: routeGate.dropped, droppedOn: routeGate.droppedOn,

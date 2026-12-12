@@ -72,6 +72,34 @@ export function samePlace(a: unknown, b: unknown): boolean {
   return false;
 }
 
+/**
+ * OWNER 12 Dec (screenshots): "cab vertical mai prices hr location same aa raha hai". A local cab ride painted
+ * the SAME rows at every pickup: searching "Nihalpurmundi, Rau Tahsil, Indore -> Airport Indore" showed
+ * "Rajwada Indore to Airport Indore" cards at Rs 39 / 101 / 110, because samePlace() accepts any two places
+ * that share their LAST token ("... indore" == "... indore") - a rule written for city-level flight/bus pairs.
+ * Inside one city that makes every pickup equal, so a distance-priced cab fare is reused for a different trip.
+ * This comparison keeps locality words (airport, nagar) and drops only administrative noise.
+ */
+function normLocal(raw: unknown): string {
+  return String(raw ?? '')
+    .toLowerCase()
+    .replace(/[^a-z ]+/g, ' ')
+    .replace(/\b(india|tahsil|tehsil|taluka|district|village|gram|cantt|state)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function samePlaceLocal(a: unknown, b: unknown): boolean {
+  const x = normLocal(a);
+  const y = normLocal(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const xt = x.split(' ').filter(Boolean);
+  const yt = y.split(' ').filter(Boolean);
+  const covers = (hay: string[], needle: string[]) => needle.length > 0 && needle.every((t) => hay.includes(t));
+  return covers(xt, yt) || covers(yt, xt);
+}
+
 /** Read the route a row claims to be about, or null when it says nothing usable. */
 /**
  * Read a named field from a row's spec bags REGARDLESS of how the producer spelled it.
@@ -98,9 +126,9 @@ export function routeOfRow(row: any): { from: string; to: string } | null {
   const specs = row?.specs || row?.attributes || {};
   const direct = (v: unknown) => String(v ?? '').trim();
   // 1) explicit fields
-  const fromField = direct(specs.from ?? specs.origin ?? specs.departureCity ?? row?.origin ?? row?.from)
+  const fromField = direct(specs.from ?? specs.origin ?? specs.pickup ?? specs.pickupPoint ?? specs.departureCity ?? row?.origin ?? row?.from)
     || bagValue(row, ['from', 'origin', 'departurecity', 'departure city', 'from city', 'source city']);
-  const toField = direct(specs.to ?? specs.destination ?? specs.arrivalCity ?? row?.destination ?? row?.to)
+  const toField = direct(specs.to ?? specs.destination ?? specs.drop ?? specs.dropPoint ?? specs.arrivalCity ?? row?.destination ?? row?.to)
     || bagValue(row, ['to', 'destination', 'arrivalcity', 'arrival city', 'to city', 'destination city']);
   if (fromField && toField) return { from: fromField, to: toField };
   // 2) a single "A → B" / "A to B" / "A-B" string
@@ -146,7 +174,7 @@ export interface RouteGateResult {
  * Keep only rows that are about the requested route. `requested` comes from parseRouteQuery, so a query
  * with no readable pair (e.g. "Hyderabad" alone) leaves every row untouched.
  */
-export function enforceRequestedRoute(rows: any[], requested: GateRoute | null): RouteGateResult {
+export function enforceRequestedRoute(rows: any[], requested: GateRoute | null, opts: { strictLocal?: boolean } = {}): RouteGateResult {
   if (!requested) return { rows, dropped: 0, droppedOn: { from: 0, to: 0 }, examples: [] };
   const keep: any[] = [];
   let from_M = 0;
@@ -156,8 +184,9 @@ export function enforceRequestedRoute(rows: any[], requested: GateRoute | null):
   for (const row of rows || []) {
     const route = routeOfRow(row);
     if (!route) { keep.push(row); continue; } // unreadable route is never guessed
-    const fromOk = samePlace(route.from, requested.from.city) || (requested.from.code ? samePlace(route.from, requested.from.code) : false);
-    const toOk = samePlace(route.to, requested.to.city) || (requested.to.code ? samePlace(route.to, requested.to.code) : false);
+    const cmp = opts.strictLocal ? samePlaceLocal : samePlace;
+    const fromOk = cmp(route.from, requested.from.city) || (requested.from.code ? samePlace(route.from, requested.from.code) : false);
+    const toOk = cmp(route.to, requested.to.city) || (requested.to.code ? samePlace(route.to, requested.to.code) : false);
     if (fromOk && toOk) { keep.push(row); continue; }
     droppedRows += 1;
     if (!fromOk) from_M += 1;

@@ -48523,6 +48523,19 @@ function samePlace(a, b) {
   if (/^[a-z]{3}$/.test(x) && /^[a-z]{3}$/.test(y)) return x === y;
   return false;
 }
+function normLocal(raw) {
+  return String(raw ?? "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\b(india|tahsil|tehsil|taluka|district|village|gram|cantt|state)\b/g, " ").replace(/\s+/g, " ").trim();
+}
+function samePlaceLocal(a, b) {
+  const x = normLocal(a);
+  const y = normLocal(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const xt = x.split(" ").filter(Boolean);
+  const yt = y.split(" ").filter(Boolean);
+  const covers = (hay, needle) => needle.length > 0 && needle.every((t) => hay.includes(t));
+  return covers(xt, yt) || covers(yt, xt);
+}
 function bagValue(row, names) {
   const want = new Set(names.map((n) => n.toLowerCase().replace(/[_\s-]+/g, "")));
   for (const bag of [row?.specs, row?.attributes, row?.specifications]) {
@@ -48538,8 +48551,8 @@ function bagValue(row, names) {
 function routeOfRow(row) {
   const specs = row?.specs || row?.attributes || {};
   const direct = (v) => String(v ?? "").trim();
-  const fromField = direct(specs.from ?? specs.origin ?? specs.departureCity ?? row?.origin ?? row?.from) || bagValue(row, ["from", "origin", "departurecity", "departure city", "from city", "source city"]);
-  const toField = direct(specs.to ?? specs.destination ?? specs.arrivalCity ?? row?.destination ?? row?.to) || bagValue(row, ["to", "destination", "arrivalcity", "arrival city", "to city", "destination city"]);
+  const fromField = direct(specs.from ?? specs.origin ?? specs.pickup ?? specs.pickupPoint ?? specs.departureCity ?? row?.origin ?? row?.from) || bagValue(row, ["from", "origin", "departurecity", "departure city", "from city", "source city"]);
+  const toField = direct(specs.to ?? specs.destination ?? specs.drop ?? specs.dropPoint ?? specs.arrivalCity ?? row?.destination ?? row?.to) || bagValue(row, ["to", "destination", "arrivalcity", "arrival city", "to city", "destination city"]);
   if (fromField && toField) return { from: fromField, to: toField };
   const raw = direct(specs.route ?? specs.sector ?? row?.route ?? "") || bagValue(row, ["route", "sector", "journey", "route name"]);
   const arrow = raw.split(/\s*(?:→|->|=>|—|–|to)\s*/i).map((s) => s.trim()).filter(Boolean);
@@ -48561,7 +48574,7 @@ function routeOfRow(row) {
   }
   return null;
 }
-function enforceRequestedRoute(rows, requested) {
+function enforceRequestedRoute(rows, requested, opts = {}) {
   if (!requested) return { rows, dropped: 0, droppedOn: { from: 0, to: 0 }, examples: [] };
   const keep = [];
   let from_M = 0;
@@ -48574,8 +48587,9 @@ function enforceRequestedRoute(rows, requested) {
       keep.push(row);
       continue;
     }
-    const fromOk = samePlace(route2.from, requested.from.city) || (requested.from.code ? samePlace(route2.from, requested.from.code) : false);
-    const toOk = samePlace(route2.to, requested.to.city) || (requested.to.code ? samePlace(route2.to, requested.to.code) : false);
+    const cmp = opts.strictLocal ? samePlaceLocal : samePlace;
+    const fromOk = cmp(route2.from, requested.from.city) || (requested.from.code ? samePlace(route2.from, requested.from.code) : false);
+    const toOk = cmp(route2.to, requested.to.city) || (requested.to.code ? samePlace(route2.to, requested.to.code) : false);
     if (fromOk && toOk) {
       keep.push(row);
       continue;
@@ -65137,7 +65151,8 @@ async function finaliseLiveAnswer(response, vertical, dates2, query) {
     try {
       const requested = parseRouteQuery(String(query));
       if (requested) {
-        const routeGate = enforceRequestedRoute(gated.rows, requested);
+        const strictLocal = String(vertical) === "cab" && sameCityTrip(String(requested.from.city || ""), String(requested.to.city || ""));
+        const routeGate = enforceRequestedRoute(gated.rows, requested, { strictLocal });
         if (routeGate.dropped) {
           log.info("Search", "route gate dropped rows for another city pair", {
             vertical,
