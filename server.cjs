@@ -65517,6 +65517,22 @@ async function nearbyHandler(req, res) {
     res.status(503).json({ ok: false, results: [], error: "Nearby discovery is unavailable right now" });
   }
 }
+function dropOutstationForLocalRide(payload, input) {
+  try {
+    if (String(input?.vertical || "").toLowerCase() !== "cab") return payload;
+    if (!payload || !Array.isArray(payload.results)) return payload;
+    const q5 = String(input?.query || "");
+    const from = String(input?.from || "").trim() || q5.split(/\s+to\s+/i)[0] || "";
+    const to = String(input?.to || "").trim() || q5.split(/\s+to\s+/i)[1] || "";
+    if (!sameCityTrip(from, to)) return payload;
+    const OUTSTATION_ONLY = /bharat\s*taxi|savaari|quickride/i;
+    const kept = payload.results.filter((r) => !OUTSTATION_ONLY.test(String(r?.seller || r?.vendor || r?.provider || "")));
+    if (kept.length === payload.results.length) return payload;
+    return { ...payload, results: kept, resultsCount: kept.length };
+  } catch {
+    return payload;
+  }
+}
 function withHardCap(p, ms, fallback) {
   return Promise.race([
     p,
@@ -67155,7 +67171,7 @@ var init_routes = __esm({
       const replayed = readLiveReplay(replayKey);
       if (replayed) {
         res.setHeader("x-t1s-replay", "1");
-        return res.json({ ...replayed.payload, latencyMs: Date.now() - searchStart });
+        return res.json(dropOutstationForLocalRide({ ...replayed.payload, latencyMs: Date.now() - searchStart }, input));
       }
       const originalJson = res.json.bind(res);
       res.json = (payload) => {
@@ -67259,6 +67275,7 @@ var init_routes = __esm({
         });
       }
       try {
+        response = dropOutstationForLocalRide(response, input);
         const beforeRows = (response?.results || []).length;
         const pending = Boolean(response?.state?.pendingRefresh);
         const wantsWait = beforeRows === 0 || req.body?.settle === true && pending;
