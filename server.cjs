@@ -65018,6 +65018,20 @@ async function ensureMandatedFlightSellers(rows, input) {
 }
 async function finaliseLiveAnswer(response, vertical, dates2, query) {
   if (!response) return response;
+  if (String(vertical) === "cab" && Array.isArray(response.results)) {
+    try {
+      const legs2 = String(query || "").split(/\s+to\s+/i);
+      if (legs2.length >= 2 && sameCityTrip(legs2[0], legs2[1])) {
+        const before = response.results;
+        const kept = before.filter((r) => !/bharat\s*taxi|savaari|quickride/i.test(String(r?.seller || r?.vendor || r?.provider || "")));
+        if (kept.length !== before.length) {
+          response = { ...response, results: kept };
+          log.info("Search", "dropped outstation-only cab rows on a same-city trip", { dropped: before.length - kept.length, kept: kept.length });
+        }
+      }
+    } catch {
+    }
+  }
   {
     const { proxiedImage: proxiedImage3 } = await Promise.resolve().then(() => (init_imageProxy(), imageProxy_exports));
     const width = vertical === "movies" || vertical === "movie" ? 480 : 520;

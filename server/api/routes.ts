@@ -1230,6 +1230,24 @@ async function ensureMandatedFlightSellers(rows: any[], input: any): Promise<any
 
 async function finaliseLiveAnswer(response: any, vertical: string, dates: any, query?: string): Promise<any> {
   if (!response) return response;
+  // OWNER 12 Dec ("cab ka result buyhatke.com jaisa"). A ride inside ONE city has no outstation tariff, but Bharat
+  // Taxi / Savaari / QuickRide rows are REPLAYED from the catalogue (mined with an intercity route), so they came back
+  // for "Vijay Nagar -> Rajwada" at Rs 1,900-5,240. This sits in the one place BOTH live handlers pass through, so the
+  // rule cannot be missed by whichever endpoint the client uses. Ola/Rapido/Uber price the trip itself, which is what
+  // buyhatke's Ride Compare shows.
+  if (String(vertical) === 'cab' && Array.isArray((response as any).results)) {
+    try {
+      const legs = String(query || '').split(/\s+to\s+/i);
+      if (legs.length >= 2 && sameCityTrip(legs[0], legs[1])) {
+        const before = (response as any).results as any[];
+        const kept = before.filter((r: any) => !/bharat\s*taxi|savaari|quickride/i.test(String(r?.seller || r?.vendor || r?.provider || '')));
+        if (kept.length !== before.length) {
+          response = { ...(response as any), results: kept };
+          log.info('Search', 'dropped outstation-only cab rows on a same-city trip', { dropped: before.length - kept.length, kept: kept.length });
+        }
+      }
+    } catch { /* the rule must never break an answer */ }
+  }
   // IMAGE FAST LANE (owner 4 Dec, "app mai images v jldi ni aa raha"): point every row photo at our own proxy so
   // the card fetches one warm origin with an immutable cache instead of a cold handshake to a dozen publisher CDNs.
   {
