@@ -42,3 +42,10 @@ test('flights and bus keep the city-level rule (their price IS per city pair)', 
   const flights = [{ title: 'IndiGo 6E147 · Indore → Delhi', specs: { route: 'Indore → Delhi' } }];
   assert.equal(enforceRequestedRoute(flights, req('Indore', 'Delhi')).rows.length, 1);
 });
+
+test('a drop written "Airport Indore" is still the SAME city as a pickup in Indore', async () => {
+  const { sameCityTrip } = await import('../server/workers/verticals/cab');
+  assert.equal(sameCityTrip('Nihalpurmundi, Rau Tahsil, Indore', 'Airport Indore'), true);
+  assert.equal(sameCityTrip('Rajwada, Indore', 'Airport Indore'), true);
+  assert.equal(sameCityTrip('Vijay Nagar, Indore', 'Freeganj, Ujjain'), false);
+});

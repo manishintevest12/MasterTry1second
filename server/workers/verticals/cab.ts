@@ -14,6 +14,7 @@ import { cacheGet, cachePut } from '../../common/cache';
 import { log } from '../../common/logger';
 import { newRawItem } from '../../sources/contract';
 import type { RawSourceItem, SourceConfig } from '../../types';
+import { canonicalCity } from '../../common/cityAlias';
 import { photonGeocode, cityFromRouteText, geocodePlace, cityForPlace, type GeoPoint } from '../parsers/osmTravel';
 import { geoSearch, geoReverse } from '../../common/geoProxy';
 import { rapidoServedCities, rapidoCityLookup, rapidoCitySlug, canonCity } from '../parsers/rapidoCabs';
@@ -761,23 +762,14 @@ export function olaPickCards(cards: OlaRateCard[]): Record<string, OlaRateCard> 
  * makes two different cities look the same.
  */
 export function sameCityTrip(from: string, to: string): boolean {
-  const STATE = /^(madhya pradesh|maharashtra|gujarat|rajasthan|uttar pradesh|karnataka|tamil nadu|kerala|delhi|haryana|punjab|bihar|west bengal|telangana|andhra pradesh|odisha|india|bharat)$/;
-  const clean = (x: string) => x.toLowerCase()
-    .replace(/\b(city|tahsil|tehsil|taluka|district|municipal|corporation|urban|rural|juni|old)\b/g, ' ')
-    .replace(/\b\d{5,6}\b/g, ' ')
-    .replace(/[^a-z\u0900-\u097f\s]/g, ' ').replace(/\s+/g, ' ').trim();
-  // Google-style labels END with the state/country ("Annapurna Rd, Indore, Madhya Pradesh 452010, India"), so the
-  // last comma segment is not the city. Walk back from the end to the first segment that is a real place name.
-  const cityOf = (label: string): string => {
-    const parts = String(label || '').split(',').map(clean).filter(Boolean);
-    for (let i = parts.length - 1; i >= 0; i--) if (!STATE.test(parts[i])) return parts[i];
-    return '';
-  };
-  const a = cityOf(from); const b = cityOf(to);
-  if (!a || !b) return false;
-  // A decorated drop ("Indore City, Indore, Juni Indore Tahsil") is the city when its own cleaned head equals it.
-  const headA = clean(String(from).split(',')[0] || ''); const headB = clean(String(to).split(',')[0] || '');
-  return a === b || (!!headB && headB === a) || (!!headA && headA === b);
+  // MEASURED 12 Dec: this walked the comma segments and took the LAST one, so a drop written "Airport Indore"
+  // resolved to "airport indore" and never matched the pickup's "indore". sameCityTrip then said "not the same
+  // city" for a ride INSIDE Indore, which disabled both the outstation drop and the locality gate - the app kept
+  // showing another route's Rs 39 for it. canonicalCity() knows Indian city names and finds the city inside any
+  // decorated label, so "Nihalpurmundi, Rau Tahsil, Indore" and "Airport Indore" are both Indore.
+  const a = canonicalCity(String(from || ''));
+  const b = canonicalCity(String(to || ''));
+  return !!a && a.toLowerCase() === b.toLowerCase();
 }
 
 /** Rate-card fallback: Ola's own published per-city fare formula + OSRM road distance. */
