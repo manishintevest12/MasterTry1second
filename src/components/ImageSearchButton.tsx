@@ -7,7 +7,8 @@ import { Camera, Loader2 } from 'lucide-react';
  *
  * One button, used in both places: the hero's product bar and the Ask Try1Second AI card. The photo is downscaled on the
  * device (long edge 1024 px, JPEG ~0.82) so a 4 MB camera shot leaves as ~150-250 KB, then POSTed to /api/scan/image,
- * which reads it into search words and runs the same live metasearch as a typed query.
+ * which matches it against the photos we already show (fingerprint) or reads its text with our own OCR, then runs the
+ * same live metasearch as a typed query.
  *
  * The callback receives the identified query AND the live rows, so the caller can show prices immediately instead of
  * making the user press search again.
@@ -67,11 +68,12 @@ async function downscale(file: File): Promise<{ dataUrl: string; mime: string }>
   }
 }
 
+// Fallbacks only: the server always sends its own honest message, and that one is shown first.
 const MESSAGES: Record<string, string> = {
-  vision_unconfigured: 'Image search needs a vision key (GEMINI_API_KEY). Until it is set, paste the product link or type the name.',
-  no_match: 'We could not find a shoppable product in that photo. Try a clearer photo of the item.',
+  no_match: 'We could not find that product in this photo. Try a clearer photo, or paste the link / type the name.',
+  no_text: 'We could not read a product name in that photo. Try a screenshot that shows the product title.',
+  ocr_unavailable: 'This photo is new to us and the text reader is not installed on the server yet. Paste the link or type the name.',
   bad_image: 'That image could not be used. Try a JPEG or PNG photo of the product.',
-  provider_error: 'The vision service did not answer. Try again in a moment.',
 };
 
 export const ImageSearchButton: React.FC<Props> = ({ onIdentified, onError, className, title, disabled }) => {

@@ -73,7 +73,8 @@ import { liveReplayStats, readLiveReplay, writeLiveReplay } from './liveReplay';
 import { jsonMemoStats } from '../common/jsonMemo';
 import { assertProductionReadiness, settings } from '../common/settings';
 import { loadSourcesFromDb } from '../sources/registry';
-import { identifyProductFromImage, visionConfigured } from '../images/identifyProduct';
+import { fingerprintOf, readText, queryFromText, verticalFromText, isBlankPhoto } from '../images/ownVision';
+import { matchFingerprint, indexFromRows } from '../images/imageIndex';
 import { resolveProductFromLink, extractUrl, isSafePublicUrl, searchableTitle, normalizeTypedProductQuery, slugSearchQuery } from '../lens/productLink';
 import { interpretAssistantQuestion } from '../lens/assistantIntent';
 import { buildAssistantSearch, shapeAssistantAnswer, toAssistantRows, altShelfQuery } from '../lens/assistantAnswer';
@@ -3047,6 +3048,13 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   if (process.env.LOG_LEVEL === 'debug') {
     console.error(JSON.stringify({ dbg: 'scrape/live runSearch', q: input.query, v: String(input.vertical), n: response.results.length, servedFrom: response.state.servedFrom }));
   }
+  // OWNER 12 Dec ("image upload kr ke v product ko dhoonde", and image search must be OURS): every product photo this
+  // answer shows gets fingerprinted in the background, so a later screenshot of the same product matches its own
+  // picture (images/imageIndex.ts). Fire-and-forget, capped, and it never touches this response.
+  try {
+    const rowsForIndex = ((response as any)?.results || []) as any[];
+    if (rowsForIndex.length) indexFromRows(rowsForIndex, String(input.vertical || ''), 6);
+  } catch { /* indexing is an improvement, never a blocker */ }
   // Relevance: a metasearch engine returns what the user searched for. Score each offer
   // by how many query words appear in its title (+ small boosts), drop non-matches when
   // matches exist, and rank priced + relevant first. Nothing is invented or reordered
@@ -3438,49 +3446,98 @@ function verticalForScanUrl(url: string, domain: string): string {
  * Honest failure is part of the contract: no vision key -> reason 'vision_unconfigured' (the client falls back to the
  * link/name inputs), an unreadable photo -> 'no_match'. No product is ever guessed.
  */
+/**
+ * IMAGE SEARCH, ON OUR OWN ENGINES (owner 12 Dec 2026: "hum kissi gemini pr depend ni hai, humera sb khud ka hai").
+ *
+ * Two self-hosted steps, no hosted model and no API key:
+ *   1. FINGERPRINT - the photo's dHash/aHash is matched against the photos of products we have already shown
+ *      (images/imageIndex.ts). A screenshot of a product we list returns that exact product, same picture, live prices.
+ *   2. OCR - the open-source tesseract engine runs on this server and reads the words printed in the photo (a
+ *      screenshot's title, a pack's brand and weight, a laptop's model line); those words become the search.
+ * Whatever the engines produce is then searched by the SAME live pipeline as a typed query, so every price is real.
+ *
+ * Honest failure is part of the contract: nothing readable -> reason 'no_text'/'no_match'; OCR not installed on the host
+ * -> 'ocr_unavailable' (the fingerprint engine still answers). No product is ever guessed.
+ */
 apiRouter.post('/scan/image', async (req, res) => {
   const started = Date.now();
-  const image = String(req.body?.image || '');
-  const mime = String(req.body?.mime || '');
-  if (!image) return res.status(400).json({ success: false, ok: false, error: 'An image is required.' });
-  const identified = await identifyProductFromImage(image, mime);
-  if (!identified.ok) {
-    return res.json({
-      success: true,
-      ok: false,
-      reason: identified.reason || 'no_match',
-      message: identified.note || 'We could not read a product in that photo.',
-      visionConfigured: visionConfigured(),
-      latencyMs: Date.now() - started,
-    });
+  const raw = String(req.body?.image || '');
+  if (!raw) return res.status(400).json({ success: false, ok: false, reason: 'bad_image', message: 'An image is required.' });
+  const b64 = raw.startsWith('data:') ? raw.slice(raw.indexOf(',') + 1) : raw;
+  let buf: Buffer;
+  try { buf = Buffer.from(b64, 'base64'); } catch { buf = Buffer.alloc(0); }
+  if (!buf.length || buf.length < 512 || buf.length > 8_000_000) {
+    return res.json({ success: true, ok: false, reason: 'bad_image', message: 'That image is empty or too large. Try a JPEG or PNG photo of the product.' });
   }
-  // The identified words go through the live metasearch, so every row below is a real seller price.
-  let items: any[] = [];
-  let vertical = identified.vertical || 'ecommerce';
-  try {
+  const fp = fingerprintOf(buf);
+  if (!fp) {
+    return res.json({ success: true, ok: false, reason: 'bad_image', message: 'That file is not a readable JPEG or PNG. Try a photo of the product.' });
+  }
+
+  const runSearchFor = async (query: string, vertical: string) => {
     const input: SearchInput = {
-      query: String(identified.query || ''),
+      query,
       vertical: normalizeVerticalId(vertical) as SearchInput['vertical'],
       city: String((req.body?.city || (req.body?.location && req.body.location.city) || '') || '') || undefined,
       pincode: req.body?.pincode ? String(req.body.pincode) : undefined,
     };
-    const answer: any = await withHardCap(runSearchPolled(input, 14_000), 16_000, null as any);
-    items = (answer?.results || []) as any[];
-    vertical = String(answer?.query?.vertical || input.vertical || vertical);
-  } catch { /* the identification still stands; the client can retry the search */ }
+    try {
+      // OWNER 12 Dec: a photo search must answer as fast as a typed one. The sweep is capped at 10 s here; the client
+      // polls the same question afterwards if the answer was still filling, exactly like the typed feed.
+      const answer: any = await withHardCap(runSearchPolled(input, 10_000), 12_000, null as any);
+      return { items: (answer?.results || []) as any[], vertical: String(answer?.query?.vertical || input.vertical || vertical) };
+    } catch {
+      return { items: [] as any[], vertical };
+    }
+  };
+
+  // 1. Same picture we have already shown? That is the strongest, cheapest answer.
+  const match = matchFingerprint(fp);
+  if (match) {
+    const { items, vertical } = await runSearchFor(match.title, match.vertical || 'ecommerce');
+    return res.json({
+      success: true, ok: true, via: 'fingerprint',
+      query: match.title, matched: { title: match.title, image: match.image, similarity: Number(match.similarity.toFixed(3)) },
+      vertical, results: items, resultsCount: items.length, latencyMs: Date.now() - started,
+    });
+  }
+
+  // 2. Read the words printed in the photo with our own OCR.
+  // 8 s ceiling: a person waiting on a photo will not wait longer than a typed search takes to answer.
+  const ocr = await readText(buf, 8_000);
+  if (!ocr) {
+    return res.json({
+      success: true, ok: false, reason: 'ocr_unavailable',
+      message: 'This photo is not one we have seen before, and the text reader is not installed on this server yet. Paste the product link or type its name.',
+      latencyMs: Date.now() - started,
+    });
+  }
+  const fromText = queryFromText(ocr.lines);
+  if (!fromText) {
+    return res.json({
+      success: true, ok: false, reason: 'no_text',
+      message: 'We could not read a product name in that photo. Try a screenshot that shows the product title, or type the name.',
+      text: ocr.lines.slice(0, 6),
+      latencyMs: Date.now() - started,
+    });
+  }
+  const vertical = verticalFromText(fromText.query) || 'ecommerce';
+  let { items } = await runSearchFor(fromText.query, vertical);
+  // OCR reads a long title line and can misread one word; a long noisy query then matches nothing. Retry once with the
+  // first three words (brand + product type), which is what a shopper would actually type. Same live pipeline, no new
+  // information invented - just fewer words.
+  if (!items.length && Date.now() - started < 12_000) {
+    const short = fromText.query.split(/\s+/).slice(0, 3).join(' ');
+    if (short && short !== fromText.query) {
+      const retry = await runSearchFor(short, vertical);
+      if (retry.items.length) items = retry.items;
+    }
+  }
   return res.json({
-    success: true,
-    ok: true,
-    query: identified.query,
-    brand: identified.brand,
-    model: identified.model,
-    vertical,
-    attributes: identified.attributes,
-    confidence: identified.confidence,
-    provider: identified.provider,
-    results: items,
-    resultsCount: items.length,
-    latencyMs: Date.now() - started,
+    success: true, ok: true, via: 'ocr',
+    query: fromText.query, brand: fromText.brand, vertical,
+    confidence: ocr.confidence, text: ocr.lines.slice(0, 6),
+    results: items, resultsCount: items.length, latencyMs: Date.now() - started,
   });
 });
 

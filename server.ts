@@ -64,6 +64,13 @@ async function startPrimary() {
     .then(({ startSelfPing }) => startSelfPing(PORT))
     .catch((e) => console.warn('[SelfPing] not started:', String((e as any)?.message || e)));
 
+  // OWNER 12 Dec (image search on our own engines): the OCR engine costs ~6-10 s of start-up on a cold process. Starting
+  // it in the background means the first shopper who uploads a photo waits ~1-2 s instead of the whole engine boot.
+  // Never blocks the listen(); a host without the OCR package simply skips it.
+  void import('./server/images/ownVision.js')
+    .then(({ warmOcr }) => warmOcr())
+    .catch(() => undefined);
+
   // Pre-build the home sections off the request path, so the first visitor after a cold
   // start is served from cache instead of waiting on the build.
   void (async () => {

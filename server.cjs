@@ -4438,24 +4438,24 @@ var init_osmTravel = __esm({
 });
 
 // server/common/geoProxy.ts
-async function throttledNominatim(path22) {
-  const hit = cache2.get(path22);
+async function throttledNominatim(path23) {
+  const hit = cache2.get(path23);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const wait = lastCallAt + MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCallAt = Date.now();
   try {
-    const r = await fetchRetry(`${NOMINATIM}${path22}`, {
+    const r = await fetchRetry(`${NOMINATIM}${path23}`, {
       headers: { "User-Agent": UA2, Accept: "application/json" },
       signal: AbortSignal.timeout(8e3)
     });
     if (!r.ok) {
-      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path22.slice(0, 60)}`);
+      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path23.slice(0, 60)}`);
       return null;
     }
     const value = await r.json();
     if (cache2.size >= CACHE_MAX) cache2.delete(cache2.keys().next().value);
-    cache2.set(path22, { at: Date.now(), value });
+    cache2.set(path23, { at: Date.now(), value });
     return value;
   } catch (e2) {
     log.warn("GeoProxy", `Nominatim unreachable: ${String(e2?.message || e2).slice(0, 80)}`);
@@ -4477,8 +4477,8 @@ async function fetchRetry(url, init = {}, attempts = 3) {
 async function geoSearch(q5, limit = 6) {
   const clean5 = q5.trim().slice(0, 120);
   if (clean5.length < 2) return [];
-  const path22 = `/search?q=${encodeURIComponent(clean5)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
-  const rows = await throttledNominatim(path22);
+  const path23 = `/search?q=${encodeURIComponent(clean5)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
+  const rows = await throttledNominatim(path23);
   if (!Array.isArray(rows)) return [];
   return rows.filter((r) => r.lat && r.lon).map((r) => ({ lat: Number(r.lat), lng: Number(r.lon), label: String(r.display_name || "").slice(0, 200) }));
 }
@@ -4497,8 +4497,8 @@ function resolveCity(candidates, hierarchy) {
 async function geoReverse(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const la = lat.toFixed(6), lo = lng.toFixed(6);
-  const path22 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
-  const row = await throttledNominatim(path22);
+  const path23 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
+  const row = await throttledNominatim(path23);
   const a = row?.address;
   if (!row || !a) return null;
   const locality = a.road || a.pedestrian || a.neighbourhood || a.suburb || a.hamlet || a.quarter || "";
@@ -4517,15 +4517,15 @@ async function geoReverse(lat, lng) {
     pincode: /^\d{6}$/.test(String(a.postcode || "")) ? String(a.postcode) : void 0
   };
 }
-function photonQuery(path22) {
+function photonQuery(path23) {
   try {
-    return new URLSearchParams(path22.replace(/^\?/, "")).get("q")?.trim().slice(0, 120) || "";
+    return new URLSearchParams(path23.replace(/^\?/, "")).get("q")?.trim().slice(0, 120) || "";
   } catch {
     return "";
   }
 }
-async function nominatimFallbackForPhoton(path22) {
-  const q5 = photonQuery(path22);
+async function nominatimFallbackForPhoton(path23) {
+  const q5 = photonQuery(path23);
   if (!q5) return null;
   const rows = await throttledNominatim(`/search?q=${encodeURIComponent(q5)}&countrycodes=in&format=jsonv2&limit=10&addressdetails=1`);
   if (!Array.isArray(rows)) return null;
@@ -4544,32 +4544,32 @@ async function nominatimFallbackForPhoton(path22) {
     }))
   };
 }
-async function throttledPhoton(path22) {
-  const hit = cache2.get(`photon:${path22}`);
+async function throttledPhoton(path23) {
+  const hit = cache2.get(`photon:${path23}`);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
-  if (Date.now() < photonDownUntil) return nominatimFallbackForPhoton(path22);
+  if (Date.now() < photonDownUntil) return nominatimFallbackForPhoton(path23);
   const wait = lastPhotonAt + PHOTON_MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastPhotonAt = Date.now();
   try {
-    const r = await fetchRetry(`${PHOTON}${path22}`, {
+    const r = await fetchRetry(`${PHOTON}${path23}`, {
       headers: { "User-Agent": UA2, Accept: "application/json" },
       signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS)
     });
     if (r.ok) {
       const value = await r.json();
       if (cache2.size >= CACHE_MAX) cache2.delete(cache2.keys().next().value);
-      cache2.set(`photon:${path22}`, { at: Date.now(), value });
+      cache2.set(`photon:${path23}`, { at: Date.now(), value });
       return value;
     }
     if (r.status >= 500 || r.status === 429) photonDownUntil = Date.now() + PHOTON_DOWN_MS;
-    log.warn("GeoProxy", `Photon HTTP ${r.status} for ${path22.slice(0, 60)}; using Nominatim fallback`);
+    log.warn("GeoProxy", `Photon HTTP ${r.status} for ${path23.slice(0, 60)}; using Nominatim fallback`);
   } catch (e2) {
     photonDownUntil = Date.now() + PHOTON_DOWN_MS;
     log.warn("GeoProxy", `Photon unreachable: ${String(e2?.message || e2).slice(0, 80)}; using Nominatim fallback for 5 min`);
   }
-  const fallback = await nominatimFallbackForPhoton(path22);
-  if (fallback && cache2.size < CACHE_MAX) cache2.set(`photon:${path22}`, { at: Date.now(), value: fallback });
+  const fallback = await nominatimFallbackForPhoton(path23);
+  if (fallback && cache2.size < CACHE_MAX) cache2.set(`photon:${path23}`, { at: Date.now(), value: fallback });
   return fallback;
 }
 function photonFeatureToPlace(f, near) {
@@ -4661,9 +4661,9 @@ async function rapidoServedCities(fetchText) {
   const xml = await fetchText(CITIES_SITEMAP);
   const cities = [];
   for (const m of xml.matchAll(/<loc>https:\/\/www\.rapido\.bike\/([^/]+)\/main-page<\/loc>/g)) {
-    const path22 = m[1];
-    if (!path22 || path22.includes(".")) continue;
-    cities.push({ name: decodeURIComponent(path22).replace(/[_%20]/g, " ").trim(), mainPagePath: path22 });
+    const path23 = m[1];
+    if (!path23 || path23.includes(".")) continue;
+    cities.push({ name: decodeURIComponent(path23).replace(/[_%20]/g, " ").trim(), mainPagePath: path23 });
   }
   if (!cities.length) throw new Error(`Rapido cities sitemap carried no city pages (len=${xml.length})`);
   citiesCache = { at: Date.now(), cities };
@@ -7901,10 +7901,10 @@ async function recipeFor(id, target, opts = {}) {
     });
     return { recipe: hit, blocked: false };
   }
-  const load10 = refresh();
+  const load11 = refresh();
   if (waitMs <= 0) return { recipe: null, blocked: false, error: "no recipe yet" };
   return await Promise.race([
-    load10,
+    load11,
     new Promise((r) => setTimeout(() => r({ recipe: null, blocked: false, error: "harvest still running" }), waitMs))
   ]);
 }
@@ -8561,7 +8561,7 @@ async function viaOwn(url, timeoutMs) {
 function pageKey(kind, url) {
   return `${kind}|${url}`;
 }
-async function throughDeviceCache(kind, url, load10) {
+async function throughDeviceCache(kind, url, load11) {
   const key = pageKey(kind, url);
   const hit = pageCache.get(key);
   if (hit) {
@@ -8570,7 +8570,7 @@ async function throughDeviceCache(kind, url, load10) {
   }
   const running3 = inflightPages.get(key);
   if (running3) return running3;
-  const task = load10().then((res) => {
+  const task = load11().then((res) => {
     if (res && res.body && res.body.length <= PAGE_MAX_BYTES) {
       if (pageCache.size >= PAGE_MAX_ENTRIES) pageCache.clear();
       pageCache.set(key, { at: Date.now(), status: res.status, body: res.body });
@@ -8589,8 +8589,8 @@ function __clearDeviceCache() {
   pageCache.clear();
   inflightPages.clear();
 }
-function __throughDeviceCacheForTest(kind, url, load10) {
-  return throughDeviceCache(kind, url, load10);
+function __throughDeviceCacheForTest(kind, url, load11) {
+  return throughDeviceCache(kind, url, load11);
 }
 async function viaDeviceRender(url, timeoutMs) {
   const { deviceRenderFetch: deviceRenderFetch2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
@@ -10631,6 +10631,14 @@ var init_indicLexicon = __esm({
 });
 
 // server/lens/verticalLexicon.ts
+var verticalLexicon_exports = {};
+__export(verticalLexicon_exports, {
+  cleanCategoryQuery: () => cleanCategoryQuery,
+  detectCategoryVertical: () => detectCategoryVertical,
+  dualCategoryFor: () => dualCategoryFor,
+  isCategoryQuestion: () => isCategoryQuestion,
+  isProductWord: () => isProductWord
+});
 function isProductWord(token) {
   const w = String(token || "").toLowerCase().replace(/[^a-z]/g, "");
   return w.length > 0 && PRODUCT_WORDS.has(w);
@@ -10679,6 +10687,9 @@ function cleanCategoryQuery(raw) {
   const cleaned = String(raw || "").replace(QUESTION_NOISE, " ").replace(PLATFORM, " ").replace(/[?!.,;:"']+/g, " ").replace(/\s+/g, " ").trim();
   const words4 = cleaned.split(" ").filter(Boolean).map((w) => SPELLING[w.toLowerCase()] || w);
   return words4.join(" ").trim();
+}
+function isCategoryQuestion(text2) {
+  return detectCategoryVertical(text2) !== null;
 }
 var GROCERY_TERMS, FOOD_TERMS, PRODUCT_WORDS, DUAL_TERMS, RAW_INTENT, RICE_VARIETY, BATTER_INTENT, COOKED_INTENT, QUESTION_NOISE, PLATFORM, SPELLING, GROCERY_RE, FOOD_RE, QUANTITY_RE;
 var init_verticalLexicon = __esm({
@@ -16091,15 +16102,15 @@ function hostAllowed2(url) {
   const host = hostOf5(url);
   if (!host || !/^https?:\/\//i.test(url)) return false;
   if (BAD_HOSTS.some((b) => host.includes(b))) return false;
-  const path22 = (() => {
+  const path23 = (() => {
     try {
       return new URL(url).pathname.toLowerCase();
     } catch {
       return "";
     }
   })();
-  if (BAD_WORDS.test(path22)) return false;
-  return IMAGE_EXT.test(path22) || IMAGE_CDN_HINT.test(host);
+  if (BAD_WORDS.test(path23)) return false;
+  return IMAGE_EXT.test(path23) || IMAGE_CDN_HINT.test(host);
 }
 function decodeEntities(s) {
   return s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\\u002f/gi, "/").replace(/\\\//g, "/");
@@ -18684,8 +18695,8 @@ var init_hotels = __esm({
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
             let lastBody = "";
-            for (const path22 of oyoCityPaths(city)) {
-              const r = await cffiFetch(`${OYO_WEB_URL}/${path22}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
+            for (const path23 of oyoCityPaths(city)) {
+              const r = await cffiFetch(`${OYO_WEB_URL}/${path23}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }
@@ -18695,7 +18706,7 @@ var init_hotels = __esm({
               if (r.status !== 200) continue;
               const state = parseOyoPreloadedState(r.body);
               const hotels = parseOyoHotels(state || {});
-              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path22 });
+              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path23 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `OYO has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `OYO city page HTTP ${lastStatus}: ${lastBody}`, lastStatus);
@@ -18715,8 +18726,8 @@ var init_hotels = __esm({
             if (!city || city.length < 3) return [];
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
-            for (const path22 of emtCityPaths(city)) {
-              const r = await cffiFetch(`https://www.easemytrip.com/${path22}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
+            for (const path23 of emtCityPaths(city)) {
+              const r = await cffiFetch(`https://www.easemytrip.com/${path23}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" }
@@ -18727,7 +18738,7 @@ var init_hotels = __esm({
               if (!items.length) continue;
               const links = parseEmtHotelLinks(r.body);
               const hotels = parseEmtHotels(items, links);
-              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path22 });
+              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path23 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `EaseMyTrip has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `EaseMyTrip city page HTTP ${lastStatus}`, lastStatus);
@@ -32948,9 +32959,9 @@ function gwHeaders(host) {
     "x-guest-token": gwGuestToken()
   };
 }
-async function gwJson(host, path22, timeoutMs = 12e3) {
+async function gwJson(host, path23, timeoutMs = 12e3) {
   try {
-    const res = await cffiFetch(`${GW_HOSTS[host]}${path22}`, { headers: gwHeaders(host), timeoutMs });
+    const res = await cffiFetch(`${GW_HOSTS[host]}${path23}`, { headers: gwHeaders(host), timeoutMs });
     if (res.status !== 200) return null;
     return JSON.parse(res.body);
   } catch {
@@ -32994,8 +33005,8 @@ async function gwCityMovies(host, citySlug2, timeoutMs = 12e3) {
 }
 async function gwMovieSessions(host, citySlug2, movieCode, timeoutMs = 12e3) {
   if (!citySlug2 || !movieCode) return null;
-  const path22 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
-  const d = await gwJson(host, path22, timeoutMs);
+  const path23 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
+  const d = await gwJson(host, path23, timeoutMs);
   if (!d) return null;
   const cinemas = /* @__PURE__ */ new Map();
   for (const c of d?.meta?.cinemas || []) {
@@ -33768,16 +33779,16 @@ async function cachedGwAggregates(city, waitMs = GW_COLD_WAIT_MS, query) {
   const hit = gwAggCache.get(`gw|${city}|${normQuery(query)}`);
   const fresh = hit && Date.now() - hit.at < GW_TTL_MS;
   if (fresh) return { host: hit.host, aggs: hit.aggs };
-  const load10 = walkGwCity(city, 40, query);
+  const load11 = walkGwCity(city, 40, query);
   if (!hit) {
-    void load10.then((b) => {
+    void load11.then((b) => {
       if (b) void walkGwCityDeep(city, query);
     }).catch(() => {
     });
   }
   if (hit) return { host: hit.host, aggs: hit.aggs };
   if (waitMs <= 0) return null;
-  return await Promise.race([load10, new Promise((r) => setTimeout(() => r(null), waitMs))]);
+  return await Promise.race([load11, new Promise((r) => setTimeout(() => r(null), waitMs))]);
 }
 function applySeatCta(o) {
   const attrs = o.attributes || {};
@@ -38515,9 +38526,9 @@ function plainLinkInrUrl(c) {
 function isRootOrHub(dest) {
   try {
     const u = new URL(dest);
-    const path22 = u.pathname.replace(/\/+$/, "").toLowerCase();
+    const path23 = u.pathname.replace(/\/+$/, "").toLowerCase();
     const HUB = /* @__PURE__ */ new Set(["", "/", "/search", "/hotels", "/flights", "/bus", "/buses", "/hotels.html", "/flights.html", "/bus-tickets"]);
-    return HUB.has(path22) && !u.search;
+    return HUB.has(path23) && !u.search;
   } catch {
     return true;
   }
@@ -43998,8 +44009,8 @@ function movieCityNamed(o) {
     const bms = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/(?:buytickets|movie)/i) || u.match(/\/movies\/([a-z][a-z-]{2,})\/[a-z0-9-]+\/ET\d+/i);
     if (bms) return bms[1].replace(/-/g, " ").trim();
     try {
-      const path22 = new URL(u).pathname.replace(/[-/]+/g, " ");
-      const hit = knownCityInText(path22);
+      const path23 = new URL(u).pathname.replace(/[-/]+/g, " ");
+      const hit = knownCityInText(path23);
       if (hit) return hit.toLowerCase();
     } catch {
     }
@@ -45934,10 +45945,10 @@ function isWeakExit(url) {
   if (/google\.[a-z.]+\/search/i.test(v)) return true;
   try {
     const u = new URL(v);
-    const path22 = u.pathname.replace(/\/+$/, "");
-    if (path22 === "") return true;
+    const path23 = u.pathname.replace(/\/+$/, "");
+    if (path23 === "") return true;
     const LANDING = /* @__PURE__ */ new Set(["/flights", "/flights.html", "/flight", "/hotels", "/hotels.html", "/bus", "/bus-tickets", "/buses", "/flights/"]);
-    return LANDING.has(path22.toLowerCase());
+    return LANDING.has(path23.toLowerCase());
   } catch {
     return false;
   }
@@ -47439,7 +47450,7 @@ function fallbackFor(m, vertical, ctx) {
     if (deep && /^https?:\/\//i.test(deep)) return deep;
   } catch {
   }
-  const path22 = m.path?.[vertical] ?? "";
+  const path23 = m.path?.[vertical] ?? "";
   if (m.domain === "booking.com" && vertical === "hotels") {
     const q5 = new URLSearchParams({ ss: ctx.city || "India", selected_currency: "INR", lang: "en-gb" });
     if (ctx.depart) q5.set("checkin", ctx.depart);
@@ -47447,9 +47458,9 @@ function fallbackFor(m, vertical, ctx) {
     return `https://www.booking.com/searchresults.html?${q5.toString()}`;
   }
   if (m.domain === "agoda.com") return `https://www.agoda.com/search?q=${encodeURIComponent(ctx.city || "India")}`;
-  const base = `https://www.${m.domain}/${path22}`;
-  if (!path22) return `https://www.${m.domain}/`;
-  return /\.html?$/.test(path22) || path22.includes("searchresults") ? base : `${base.replace(/\/+$/, "")}/`;
+  const base = `https://www.${m.domain}/${path23}`;
+  if (!path23) return `https://www.${m.domain}/`;
+  return /\.html?$/.test(path23) || path23.includes("searchresults") ? base : `${base.replace(/\/+$/, "")}/`;
 }
 function sellersPresent(rows) {
   const out = /* @__PURE__ */ new Set();
@@ -48446,13 +48457,13 @@ var init_basket = __esm({
 function movieCityFromUrl(rawUrl) {
   const url = String(rawUrl || "");
   if (!url) return "";
-  let path22 = "";
+  let path23 = "";
   try {
-    path22 = new URL(url).pathname;
+    path23 = new URL(url).pathname;
   } catch {
     return "";
   }
-  const segs = path22.split("/").filter(Boolean).map((s) => s.toLowerCase());
+  const segs = path23.split("/").filter(Boolean).map((s) => s.toLowerCase());
   if (!segs.length) return "";
   const mi = segs.indexOf("movies");
   if (mi >= 0) {
@@ -51490,11 +51501,11 @@ function get(url, timeoutMs = 1e4) {
     req.end();
   });
 }
-function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process.env.T1S_SELF_PING_MS) || DEFAULT_INTERVAL_MS) {
+function startSelfPing(port, path23 = "/api/health", intervalMs = Number(process.env.T1S_SELF_PING_MS) || DEFAULT_INTERVAL_MS) {
   if (String(process.env.T1S_SELF_PING || "1") === "0") return null;
   const every = Math.max(MIN_INTERVAL_MS2, Math.floor(intervalMs));
   const publicBase = (process.env.T1S_SELF_URL || DEFAULT_PUBLIC_URL).trim().replace(/\/+$/, "");
-  const loopback = Number.isFinite(port) && port > 0 ? `http://127.0.0.1:${port}${path22}` : "";
+  const loopback = Number.isFinite(port) && port > 0 ? `http://127.0.0.1:${port}${path23}` : "";
   let pings = 0;
   let failures = 0;
   let lastMs = null;
@@ -51511,7 +51522,7 @@ function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process
   };
   const ping = async () => {
     if (stopped) return;
-    const stamp = `${path22}${path22.includes("?") ? "&" : "?"}ping=${Date.now()}`;
+    const stamp = `${path23}${path23.includes("?") ? "&" : "?"}ping=${Date.now()}`;
     let publicOk = false;
     if (publicBase) {
       const r = await get(`${publicBase}${stamp}`);
@@ -51539,7 +51550,7 @@ function startSelfPing(port, path22 = "/api/health", intervalMs = Number(process
     const now2 = Date.now();
     if (now2 - lastInfoAt > 10 * 6e4) {
       lastInfoAt = now2;
-      console.log(`[SelfPing] ${via} ok=${pings} fail=${failures} last=${lastMs ?? "-"}ms target=${publicBase}${path22}`);
+      console.log(`[SelfPing] ${via} ok=${pings} fail=${failures} last=${lastMs ?? "-"}ms target=${publicBase}${path23}`);
     }
   };
   const first = setTimeout(() => {
@@ -51780,186 +51791,363 @@ var init_liveReplay = __esm({
   }
 });
 
-// server/images/identifyProduct.ts
-function sanitizeQuery(q5) {
-  return String(q5 || "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").replace(/[<>]/g, "").trim().slice(0, 120);
+// server/images/ownVision.ts
+function magicOf(buf) {
+  if (buf.length > 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) return "jpeg";
+  if (buf.length > 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71) return "png";
+  return null;
 }
-function parseJsonLoose(text2) {
-  const raw = String(text2 || "").trim();
-  if (!raw) return null;
+function decodeRgba(buf) {
+  const kind = magicOf(buf);
   try {
-    return JSON.parse(raw);
-  } catch {
-  }
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
-  if (fenced) {
-    try {
-      return JSON.parse(fenced[1]);
-    } catch {
+    if (kind === "jpeg") {
+      const out = import_jpeg_js.default.decode(buf, { useTArray: true, maxMemoryUsageInMB: 512, maxResolutionInMP: 40 });
+      return { width: out.width, height: out.height, data: out.data };
     }
-  }
-  const brace = raw.indexOf("{");
-  const last = raw.lastIndexOf("}");
-  if (brace >= 0 && last > brace) {
-    try {
-      return JSON.parse(raw.slice(brace, last + 1));
-    } catch {
+    if (kind === "png") {
+      const out = import_pngjs.PNG.sync.read(buf);
+      return { width: out.width, height: out.height, data: out.data };
     }
+  } catch (e2) {
+    log.warn("OwnVision", "decode failed", { kind, error: String(e2?.message || e2).slice(0, 120) });
   }
   return null;
 }
-function shape2(j, provider) {
-  const query = sanitizeQuery(j?.query);
-  if (!query) {
-    return { ok: false, reason: "no_match", provider, note: "The photo did not show a product we can price." };
+function resizeGray(img, w, h) {
+  const data = new Uint8Array(w * h);
+  const sw = img.width / w;
+  const sh = img.height / h;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor(y * sh);
+    const y1 = Math.min(img.height, Math.max(y0 + 1, Math.floor((y + 1) * sh)));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor(x * sw);
+      const x1 = Math.min(img.width, Math.max(x0 + 1, Math.floor((x + 1) * sw)));
+      let sum = 0;
+      let n = 0;
+      for (let yy = y0; yy < y1; yy++) {
+        for (let xx = x0; xx < x1; xx++) {
+          const i = (yy * img.width + xx) * 4;
+          sum += img.data[i] * 77 + img.data[i + 1] * 150 + img.data[i + 2] * 29 >> 8;
+          n++;
+        }
+      }
+      data[y * w + x] = n ? Math.round(sum / n) : 0;
+    }
   }
-  const vertical = String(j?.vertical || "").toLowerCase();
-  const attrs = {};
-  for (const [k, v] of Object.entries(j?.attributes || {})) {
-    const val = String(v ?? "").trim().slice(0, 40);
-    if (val) attrs[String(k).slice(0, 24)] = val;
+  return { width: w, height: h, data };
+}
+function hex64(bits) {
+  let out = "";
+  for (let i = 0; i < 64; i += 4) {
+    const nibble = (bits[i] ? 8 : 0) | (bits[i + 1] ? 4 : 0) | (bits[i + 2] ? 2 : 0) | (bits[i + 3] ? 1 : 0);
+    out += nibble.toString(16);
   }
-  const confidence = Number(j?.confidence);
+  return out;
+}
+function fingerprintOf(buf) {
+  const img = decodeRgba(buf);
+  if (!img || !img.width || !img.height) return null;
+  const d = resizeGray(img, 9, 8);
+  const dBits = [];
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      dBits.push(d.data[y * 9 + x] > d.data[y * 9 + x + 1]);
+    }
+  }
+  const a = resizeGray(img, 8, 8);
+  let mean = 0;
+  for (let i = 0; i < a.data.length; i++) mean += a.data[i];
+  mean /= a.data.length;
+  let variance = 0;
+  for (let i = 0; i < a.data.length; i++) variance += (a.data[i] - mean) ** 2;
+  variance /= a.data.length;
+  const aBits = [];
+  for (let i = 0; i < a.data.length; i++) aBits.push(a.data[i] > mean);
+  const c = resizeGray(img, 4, 4);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (let i = 0; i < img.data.length; i += 4 * 97) {
+    r += img.data[i];
+    g += img.data[i + 1];
+    b += img.data[i + 2];
+    n++;
+  }
   return {
-    ok: true,
-    query,
-    brand: String(j?.brand || "").trim().slice(0, 60) || void 0,
-    model: String(j?.model || "").trim().slice(0, 80) || void 0,
-    vertical: VERTICALS.has(vertical) ? vertical : "ecommerce",
-    attributes: Object.keys(attrs).length ? attrs : void 0,
-    confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : void 0,
-    provider
+    dhash: hex64(dBits),
+    ahash: hex64(aBits),
+    rgb: [n ? Math.round(r / n) : 0, n ? Math.round(g / n) : 0, n ? Math.round(b / n) : 0],
+    spread: Math.sqrt(variance),
+    width: img.width,
+    height: img.height
   };
 }
-async function callGemini(key, mime, base64) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: mime, data: base64 } }] }],
-      generationConfig: { temperature: 0.1, responseMimeType: "application/json", maxOutputTokens: 400 }
-    }),
-    signal: AbortSignal.timeout(2e4)
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    log.warn("ImageSearch", "gemini vision call failed", { status: res.status, body: body.slice(0, 160) });
-    return { ok: false, reason: "provider_error", provider: "gemini" };
+function hamming(a, b) {
+  if (!a || !b || a.length !== b.length) return 64;
+  let dist = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
+    if (!x) continue;
+    dist += (x & 1) + (x >> 1 & 1) + (x >> 2 & 1) + (x >> 3 & 1);
   }
-  const j = await res.json().catch(() => null);
-  const text2 = (j?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || "").join("");
-  const parsed = parseJsonLoose(text2);
-  if (!parsed) return { ok: false, reason: "provider_error", provider: "gemini" };
-  return shape2(parsed, "gemini");
+  return dist;
 }
-async function callOpenAI(key, mime, base64) {
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model: "gpt-4o-mini",
-      temperature: 0.1,
-      response_format: { type: "json_object" },
-      messages: [{
-        role: "user",
-        content: [
-          { type: "text", text: PROMPT },
-          { type: "image_url", image_url: { url: `data:${mime};base64,${base64}` } }
-        ]
-      }]
-    }),
-    signal: AbortSignal.timeout(2e4)
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    log.warn("ImageSearch", "openai vision call failed", { status: res.status, body: body.slice(0, 160) });
-    return { ok: false, reason: "provider_error", provider: "openai" };
-  }
-  const j = await res.json().catch(() => null);
-  const parsed = parseJsonLoose(j?.choices?.[0]?.message?.content || "");
-  if (!parsed) return { ok: false, reason: "provider_error", provider: "openai" };
-  return shape2(parsed, "openai");
+function isBlankPhoto(fp) {
+  return !Number.isFinite(fp.spread) || fp.spread < 6;
 }
-function visionConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY);
-}
-async function identifyProductFromImage(dataUrl, mime) {
-  const raw = String(dataUrl || "");
-  let declaredMime = String(mime || "").toLowerCase();
-  let base64 = raw;
-  const dataMatch = /^data:([a-z0-9.+/-]+);base64,(.*)$/i.exec(raw);
-  if (dataMatch) {
-    declaredMime = dataMatch[1].toLowerCase();
-    base64 = dataMatch[2];
-  }
-  base64 = base64.replace(/\s+/g, "");
-  const allowed = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
-  if (!allowed.has(declaredMime)) {
-    return { ok: false, reason: "bad_image", note: "Upload a JPEG, PNG or WebP photo." };
-  }
-  if (!base64 || base64.length < 256 || base64.length > 8e6) {
-    return { ok: false, reason: "bad_image", note: "That image is empty or too large. Try a smaller photo." };
-  }
-  const gemini = process.env.GEMINI_API_KEY || "";
-  const openai = process.env.OPENAI_API_KEY || "";
-  if (!gemini && !openai) {
-    return {
-      ok: false,
-      reason: "vision_unconfigured",
-      note: "Image search needs a vision key (GEMINI_API_KEY). Until it is set, paste the product link or type the name."
-    };
-  }
+async function readText(buf, timeoutMs = 15e3) {
   try {
-    if (gemini) {
-      const out = await callGemini(gemini, declaredMime, base64);
-      if (out.ok || out.reason === "no_match") return out;
-      if (!openai) return out;
+    if (!ocrWorker) {
+      if (ocrInit) {
+        ocrWorker = await ocrInit;
+      } else {
+        if (ocrTried) return null;
+        ocrTried = true;
+        const mod = await import("tesseract.js").catch(() => null);
+        if (!mod?.createWorker) {
+          log.info("OwnVision", "OCR engine not installed on this host; fingerprint engine only");
+          return null;
+        }
+        ocrWorker = await mod.createWorker("eng", 1, {
+          ...process.env.TESSDATA_PATH ? { langPath: process.env.TESSDATA_PATH } : {},
+          ...process.env.TESS_CACHE_PATH ? { cachePath: process.env.TESS_CACHE_PATH } : {},
+          logger: () => {
+          }
+        });
+      }
     }
-    return await callOpenAI(openai, declaredMime, base64);
+    const job = ocrWorker.recognize(buf);
+    const res = await Promise.race([
+      job,
+      new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs))
+    ]);
+    if (!res) return null;
+    const text2 = String(res?.data?.text || "");
+    const lines = text2.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 3).slice(0, 40);
+    const confidence = Number(res?.data?.confidence);
+    return { lines, confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence / 100)) : 0.5 };
   } catch (e2) {
-    log.warn("ImageSearch", "vision provider threw", { error: String(e2?.message || e2).slice(0, 160) });
-    return { ok: false, reason: "provider_error", note: "The vision service did not answer. Try again in a moment." };
+    log.warn("OwnVision", "OCR failed", { error: String(e2?.message || e2).slice(0, 140) });
+    return null;
   }
 }
-var VERTICALS, PROMPT;
-var init_identifyProduct = __esm({
-  "server/images/identifyProduct.ts"() {
+function repairOcrLine(line) {
+  let out = line.replace(/^[~^`'"|_=+*•·]+\s*/g, "").replace(/[`'"]/g, "").replace(/\s{2,}/g, " ").trim();
+  out = out.replace(/\b([A-Za-z]{4,})\b/g, (word) => {
+    const lower = word.toLowerCase();
+    for (const b of KNOWN_BRANDS) {
+      if (lower.startsWith(b) && word.length > b.length + 1) {
+        return `${word.slice(0, b.length)} ${word.slice(b.length)}`;
+      }
+      if (lower.endsWith(b) && word.length > b.length + 1) {
+        return `${word.slice(0, word.length - b.length)} ${word.slice(word.length - b.length)}`;
+      }
+    }
+    if (/[a-z]/.test(word)) return word.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+    return word;
+  });
+  return out.replace(/\s{2,}/g, " ").trim();
+}
+function queryFromText(lines) {
+  const clean5 = lines.map((l) => repairOcrLine(l)).map((l) => l.replace(/[|•·]+/g, " ").replace(/\s{2,}/g, " ").trim()).filter((l) => l.length >= 4 && l.replace(/[^a-z]/gi, "").length >= 4 && !NOISE3.test(l) && !CHROME.test(l));
+  if (!clean5.length) return null;
+  const scored = clean5.map((l) => {
+    const words4 = l.split(" ").filter(Boolean);
+    const letters = l.replace(/[^a-z]/gi, "").length;
+    const brandish = /(^|\s)[A-Z][a-z]{2,}/.test(l) ? 6 : 0;
+    const caps = l === l.toUpperCase() ? -4 : 0;
+    return { l, score: letters + brandish + caps + Math.min(words4.length, 12) };
+  }).sort((a, b) => b.score - a.score);
+  const best = scored[0].l.replace(/[^\p{L}\p{N}\s.,'"&+/()-]/gu, " ").replace(/\s{2,}/g, " ").trim().slice(0, 110);
+  if (best.replace(/[^a-z0-9]/gi, "").length < 4) return null;
+  const knownBrand = KNOWN_BRANDS.find((b) => new RegExp(`\\b${b}\\b`, "i").test(best));
+  const brand = knownBrand ? best.match(new RegExp(`\\b${knownBrand}\\b`, "i"))?.[0] : /(^|\s)([A-Z][A-Za-z0-9&]{2,})/.exec(best)?.[2];
+  return { query: best, brand: brand || void 0 };
+}
+function verticalFromText(text2) {
+  try {
+    const { detectCategoryVertical: detectCategoryVertical2 } = (init_verticalLexicon(), __toCommonJS(verticalLexicon_exports));
+    const v = detectCategoryVertical2?.(text2);
+    return v ? String(v) : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var import_jpeg_js, import_pngjs, ocrWorker, ocrTried, ocrInit, NOISE3, CHROME, KNOWN_BRANDS;
+var init_ownVision = __esm({
+  "server/images/ownVision.ts"() {
+    import_jpeg_js = __toESM(require("jpeg-js"), 1);
+    import_pngjs = require("pngjs");
     init_logger();
-    VERTICALS = /* @__PURE__ */ new Set([
-      "ecommerce",
-      "grocery",
-      "food",
-      "movie",
-      "hotels",
-      "flights",
-      "bus",
-      "cab",
-      "creditcards",
-      "loans",
-      "insurance",
-      "banking",
-      "nearby",
-      "giftcards",
-      "coupons"
-    ]);
-    PROMPT = `You identify a product from a shopper's photo for an Indian price-comparison site.
+    ocrWorker = null;
+    ocrTried = false;
+    ocrInit = null;
+    NOISE3 = /^(?:₹|rs\.?|mrp|price|offer|%|off|\d+%|\d+[.,]?\d*|free|delivery|add to cart|buy now|buy at|buy with|size|select|colour|color|rating|reviews?|in stock|out of stock|size chart|wishlist|share|visit store)$/i;
+    CHROME = /^(?:add to cart|buy\b|select\b|size chart|wishlist|share|visit store|delivery|emi\b|save\b|off\b|inclusive|taxes)/i;
+    KNOWN_BRANDS = [
+      "asus",
+      "acer",
+      "apple",
+      "samsung",
+      "sony",
+      "lenovo",
+      "dell",
+      "hp",
+      "msi",
+      "xiaomi",
+      "redmi",
+      "realme",
+      "oneplus",
+      "oppo",
+      "vivo",
+      "motorola",
+      "nokia",
+      "google",
+      "nothing",
+      "boat",
+      "noise",
+      "boult",
+      "jbl",
+      "nike",
+      "adidas",
+      "puma",
+      "reebok",
+      "levis",
+      "zara",
+      "hm",
+      "myntra",
+      "ajio",
+      "fabindia",
+      "biba",
+      "w",
+      "amul",
+      "tata",
+      "nestle",
+      "maggi",
+      "britannia",
+      "parle",
+      "mdh",
+      "everest",
+      "dabur",
+      "himalaya",
+      "nivea",
+      "philips",
+      "bosch",
+      "lg",
+      "whirlpool",
+      "haier",
+      "godrej",
+      "voltas",
+      "crompton",
+      "havells",
+      "prestige",
+      "pigeon",
+      "butterfly",
+      "bajaj",
+      "mahindra",
+      "titan",
+      "fastrack",
+      "casio",
+      "fossil"
+    ];
+  }
+});
 
-Return STRICT JSON only, no prose, in this shape:
-{"query":"<the words a shopper would type to find THIS exact product>","brand":"<brand or empty>","model":"<model/name or empty>","vertical":"ecommerce|grocery|food|movie|hotels|flights|bus|cab|creditcards|loans|insurance|banking|giftcards|coupons","attributes":{"color":"","size":"","capacity":"","type":""},"confidence":0.0}
-
-Rules:
-- "query" must be what an Indian shopping search needs: brand + product type + the distinguishing details visible in the
-  photo (model number, capacity, colour, size, material). Keep it under 90 characters. No prices, no seller names, no
-  marketing words.
-- Only state what the photo shows. If a detail is unreadable (a size label, a model number), leave it out rather than
-  guessing.
-- A clothing or footwear photo: include the type and the visible colour/pattern ("green embroidered button-down midi
-  dress"), never the model's identity.
-- A laptop/phone/electronics photo: include the brand and model only when they are actually readable or unmistakable.
-- If the photo does not contain a shoppable product (a person's face only, a landscape, a screenshot of text), set
-  "query" to "" and "confidence" to 0.
-- "vertical" is the closest of the listed ids; use "ecommerce" for general products.`;
+// server/images/imageIndex.ts
+function load9() {
+  if (cache13) return cache13;
+  try {
+    const raw = import_fs8.default.readFileSync(FILE2, "utf8");
+    const parsed = JSON.parse(raw);
+    cache13 = parsed && parsed.v === 1 && parsed.items ? parsed : { v: 1, items: {} };
+  } catch {
+    cache13 = { v: 1, items: {} };
+  }
+  return cache13;
+}
+function flushSoon() {
+  dirty = true;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    if (!dirty || !cache13) return;
+    dirty = false;
+    try {
+      import_fs8.default.mkdirSync(import_path8.default.dirname(FILE2), { recursive: true });
+      const items = cache13.items;
+      const keys = Object.keys(items);
+      if (keys.length > MAX_ITEMS) {
+        keys.sort((a, b) => items[a].at - items[b].at).slice(0, keys.length - MAX_ITEMS).forEach((k) => delete items[k]);
+      }
+      import_fs8.default.writeFileSync(FILE2, JSON.stringify(cache13), "utf8");
+    } catch (e2) {
+      log.warn("ImageIndex", "could not persist the index", { error: String(e2?.message || e2).slice(0, 120) });
+    }
+  }, 4e3);
+  if (typeof flushTimer.unref === "function") flushTimer.unref();
+}
+async function indexImage(imageUrl, title, vertical) {
+  if (!imageUrl || !/^https?:\/\//i.test(imageUrl) || !title) return false;
+  const idx = load9();
+  const key = `${imageUrl}`;
+  if (idx.items[key]) return true;
+  try {
+    const res = await fetch(imageUrl, {
+      headers: { accept: "image/*", "user-agent": "Mozilla/5.0 (compatible; Try1SecondBot/1.0)" },
+      signal: AbortSignal.timeout(8e3)
+    });
+    if (!res.ok) return false;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 512 || buf.length > 4e6) return false;
+    const fp = fingerprintOf(buf);
+    if (!fp || isBlankPhoto(fp)) return false;
+    idx.items[key] = { title: title.slice(0, 200), image: imageUrl, vertical, at: Date.now(), dhash: fp.dhash, ahash: fp.ahash };
+    flushSoon();
+    return true;
+  } catch {
+    return false;
+  }
+}
+function indexFromRows(rows, vertical, budget2 = 6) {
+  const candidates = (rows || []).map((r) => ({ title: String(r?.title || r?.name || ""), image: String(r?.imageUrl || r?.image || ""), v: String(r?.vertical || vertical || "") })).filter((c) => c.title && /^https?:\/\//i.test(c.image));
+  if (!candidates.length) return;
+  const idx = load9();
+  const fresh = candidates.filter((c) => !idx.items[c.image]).slice(0, budget2);
+  if (!fresh.length) return;
+  void (async () => {
+    for (const c of fresh) {
+      await indexImage(c.image, c.title, c.v || void 0);
+    }
+  })();
+}
+function matchFingerprint(fp, maxDistance = 10) {
+  if (!fp || isBlankPhoto(fp)) return null;
+  const idx = load9();
+  let best = null;
+  let bestD = maxDistance + 1;
+  for (const item of Object.values(idx.items)) {
+    const d = hamming(fp.dhash, item.dhash);
+    if (d > maxDistance || d > bestD) continue;
+    if (hamming(fp.ahash, item.ahash) > 12) continue;
+    bestD = d;
+    best = { title: item.title, image: item.image, vertical: item.vertical, similarity: 1 - d / 64 };
+  }
+  return best;
+}
+var import_fs8, import_path8, MAX_ITEMS, FILE2, cache13, dirty, flushTimer;
+var init_imageIndex = __esm({
+  "server/images/imageIndex.ts"() {
+    import_fs8 = __toESM(require("fs"), 1);
+    import_path8 = __toESM(require("path"), 1);
+    init_logger();
+    init_ownVision();
+    MAX_ITEMS = 2e4;
+    FILE2 = import_path8.default.join(process.cwd(), ".data", "image-index.json");
+    cache13 = null;
+    dirty = false;
+    flushTimer = null;
   }
 });
 
@@ -52334,7 +52522,7 @@ __export(assistantAnswer_exports, {
   verticalLabel: () => verticalLabel
 });
 function cleanAssistantQuery(raw) {
-  return String(raw || "").replace(NOISE3, " ").replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
+  return String(raw || "").replace(NOISE4, " ").replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
 }
 function altShelfQuery(query, from, to) {
   const q5 = String(query || "").trim();
@@ -52558,7 +52746,7 @@ function shapeAssistantAnswer(vertical, query, rows, opts = {}) {
     count: rows.length
   };
 }
-var NOISE3, ACCOUNT_HINT, LABEL2;
+var NOISE4, ACCOUNT_HINT, LABEL2;
 var init_assistantAnswer = __esm({
   "server/lens/assistantAnswer.ts"() {
     init_assistantIntent();
@@ -52566,7 +52754,7 @@ var init_assistantAnswer = __esm({
     init_questionNormalizer();
     init_quantityIntent();
     init_masterPrompt();
-    NOISE3 = /\b(kitna|kitne|kya|hai|hain|ka|ki|ke|ko|me|mein|mai|se|tak|rate|rates|price|prices|batao|bata|do|dikhao|dikha|chahiye|chahie|please|pls|show|tell|me|find|search|compare|check|what|is|are|the|of|for|a|an|i|want|need|looking|best|sabse|sasta|cheapest|cheap|deal|deals|offer|offers|buy|kharidna|kitne\s*ka)\b/gi;
+    NOISE4 = /\b(kitna|kitne|kya|hai|hain|ka|ki|ke|ko|me|mein|mai|se|tak|rate|rates|price|prices|batao|bata|do|dikhao|dikha|chahiye|chahie|please|pls|show|tell|me|find|search|compare|check|what|is|are|the|of|for|a|an|i|want|need|looking|best|sabse|sasta|cheapest|cheap|deal|deals|offer|offers|buy|kharidna|kitne\s*ka)\b/gi;
     ACCOUNT_HINT = /\b(bank account|savings account|saving account|current account|salary account|zero balance|fixed deposit|recurring deposit|\bfd\b|\brd\b|nre account|nro account)\b/i;
     LABEL2 = {
       flights: "flights",
@@ -53031,7 +53219,7 @@ function normaliseEvent(raw, opts = {}) {
   const sessionId = sessionToken(raw.sessionId ?? raw.session_id);
   if (!sessionId) return null;
   const verticalRaw = String(raw.vertical || "").trim().toLowerCase();
-  const vertical = VERTICALS2.has(verticalRaw) ? verticalRaw : verticalRaw ? "other" : "";
+  const vertical = VERTICALS.has(verticalRaw) ? verticalRaw : verticalRaw ? "other" : "";
   const userId = Number(raw.userId ?? raw.user_id ?? opts.userId ?? 0);
   const value = Number(raw.value);
   let meta = "";
@@ -53168,7 +53356,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
     repeatSessions: { sessions: sessions.size, returning, rate: pct(returning, sessions.size) }
   };
 }
-var import_node_crypto8, FUNNEL_EVENTS, VERTICALS2, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
+var import_node_crypto8, FUNNEL_EVENTS, VERTICALS, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
 var init_funnel = __esm({
   "server/growth/funnel.ts"() {
     import_node_crypto8 = require("node:crypto");
@@ -53193,7 +53381,7 @@ var init_funnel = __esm({
       "push_open"
       // a push notification was opened
     ];
-    VERTICALS2 = /* @__PURE__ */ new Set([
+    VERTICALS = /* @__PURE__ */ new Set([
       "grocery",
       "ecommerce",
       "flights",
@@ -53881,17 +54069,17 @@ async function resolveUnknown(raw) {
   }
 }
 async function learnedAnswers(force = false) {
-  if (!force && Date.now() - cache13.at < CACHE_MS3) return cache13.rows;
+  if (!force && Date.now() - cache14.at < CACHE_MS3) return cache14.rows;
   try {
     await ensureBrainTables();
     const rows = await getStore().query(
       `SELECT question, answer FROM ${LEARNED_TABLE} ORDER BY times_used DESC LIMIT 400`
     );
     const mapped = (rows || []).map((r) => ({ question: String(r.question), answer: String(r.answer) }));
-    cache13 = { at: Date.now(), rows: mapped };
+    cache14 = { at: Date.now(), rows: mapped };
     return mapped;
   } catch {
-    return cache13.rows;
+    return cache14.rows;
   }
 }
 async function teach(question, answer, source = "admin") {
@@ -53905,7 +54093,7 @@ async function teach(question, answer, source = "admin") {
      ON DUPLICATE KEY UPDATE answer = VALUES(answer), source = VALUES(source)`,
     [qKey, String(question).slice(0, 250), a.slice(0, 4e3), source]
   );
-  cache13 = { at: 0, rows: [] };
+  cache14 = { at: 0, rows: [] };
   await getStore().execute(`UPDATE ${UNKNOWN_TABLE} SET resolved = 1 WHERE q_key = ?`, [qKey]).catch(() => void 0);
   return true;
 }
@@ -53950,7 +54138,7 @@ async function brainDigest(limit = 40) {
     }
   };
 }
-var UNKNOWN_TABLE, LEARNED_TABLE, norm10, tablesReady, cache13, CACHE_MS3;
+var UNKNOWN_TABLE, LEARNED_TABLE, norm10, tablesReady, cache14, CACHE_MS3;
 var init_brainLearning = __esm({
   "server/lens/brainLearning.ts"() {
     init_db();
@@ -53959,7 +54147,7 @@ var init_brainLearning = __esm({
     LEARNED_TABLE = "assistant_brain_learned";
     norm10 = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 190);
     tablesReady = false;
-    cache13 = { at: 0, rows: [] };
+    cache14 = { at: 0, rows: [] };
     CACHE_MS3 = 5 * 60 * 1e3;
   }
 });
@@ -55213,15 +55401,15 @@ var init_priceAlerts = __esm({
 // src/server/catalogueStore.ts
 function saveCatalogueStore(state) {
   try {
-    if (!import_fs8.default.existsSync(DATA_DIR)) {
-      import_fs8.default.mkdirSync(DATA_DIR, { recursive: true });
+    if (!import_fs9.default.existsSync(DATA_DIR)) {
+      import_fs9.default.mkdirSync(DATA_DIR, { recursive: true });
     }
     memoryState = {
       ...memoryState,
       ...state,
       lastSavedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    import_fs8.default.writeFileSync(CATALOGUE_FILE, JSON.stringify(memoryState, null, 2), "utf-8");
+    import_fs9.default.writeFileSync(CATALOGUE_FILE, JSON.stringify(memoryState, null, 2), "utf-8");
   } catch (err) {
     console.error("[CatalogueStore] Error saving persistent catalogue to disk:", err.message);
   }
@@ -55241,14 +55429,14 @@ function saveItemToCatalogue(item) {
   }
   saveCatalogueStore({ items: memoryState.items });
 }
-var import_fs8, import_path8, import_promise2, DATA_DIR, CATALOGUE_FILE, memoryState;
+var import_fs9, import_path9, import_promise2, DATA_DIR, CATALOGUE_FILE, memoryState;
 var init_catalogueStore = __esm({
   "src/server/catalogueStore.ts"() {
-    import_fs8 = __toESM(require("fs"), 1);
-    import_path8 = __toESM(require("path"), 1);
+    import_fs9 = __toESM(require("fs"), 1);
+    import_path9 = __toESM(require("path"), 1);
     import_promise2 = __toESM(require("mysql2/promise"), 1);
-    DATA_DIR = import_path8.default.resolve(process.cwd(), ".data");
-    CATALOGUE_FILE = import_path8.default.join(DATA_DIR, "catalogue.json");
+    DATA_DIR = import_path9.default.resolve(process.cwd(), ".data");
+    CATALOGUE_FILE = import_path9.default.join(DATA_DIR, "catalogue.json");
     memoryState = {
       items: [],
       leads: [],
@@ -56062,15 +56250,15 @@ function proxiedImage2(url, width = 480) {
   return `${PUBLIC_BASE()}/api/img?u=${encodeURIComponent(raw)}&w=${Math.max(64, Math.min(1600, Math.round(width)))}`;
 }
 function remember2(key, entry) {
-  const prev = cache14.get(key);
+  const prev = cache15.get(key);
   if (prev) cacheBytes -= prev.body.length;
-  cache14.set(key, entry);
+  cache15.set(key, entry);
   cacheBytes += entry.body.length;
-  while (cache14.size > CACHE_MAX_ENTRIES || cacheBytes > CACHE_MAX_BYTES) {
-    const oldest = cache14.keys().next().value;
+  while (cache15.size > CACHE_MAX_ENTRIES || cacheBytes > CACHE_MAX_BYTES) {
+    const oldest = cache15.keys().next().value;
     if (!oldest) break;
-    const gone = cache14.get(oldest);
-    cache14.delete(oldest);
+    const gone = cache15.get(oldest);
+    cache15.delete(oldest);
     if (gone) cacheBytes -= gone.body.length;
   }
 }
@@ -56080,7 +56268,7 @@ async function handleImageProxy(req, res) {
     res.status(400).end();
     return;
   }
-  const hit = cache14.get(target);
+  const hit = cache15.get(target);
   if (hit) {
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Content-Type", hit.type);
@@ -56128,16 +56316,16 @@ async function handleImageProxy(req, res) {
   }
 }
 function imageProxyStats() {
-  return { entries: cache14.size, bytes: cacheBytes };
+  return { entries: cache15.size, bytes: cacheBytes };
 }
-var MAX_BYTES, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES, FETCH_TIMEOUT_MS4, cache14, cacheBytes, PUBLIC_BASE;
+var MAX_BYTES, CACHE_MAX_ENTRIES, CACHE_MAX_BYTES, FETCH_TIMEOUT_MS4, cache15, cacheBytes, PUBLIC_BASE;
 var init_imageProxy = __esm({
   "server/common/imageProxy.ts"() {
     MAX_BYTES = 6 * 1024 * 1024;
     CACHE_MAX_ENTRIES = 600;
     CACHE_MAX_BYTES = 60 * 1024 * 1024;
     FETCH_TIMEOUT_MS4 = 6e3;
-    cache14 = /* @__PURE__ */ new Map();
+    cache15 = /* @__PURE__ */ new Map();
     cacheBytes = 0;
     PUBLIC_BASE = () => String(process.env.T1S_PUBLIC_BASE || "https://www.try1second.com").replace(/\/$/, "");
   }
@@ -62541,9 +62729,9 @@ var init_tripPlanner = __esm({
 // server/trip/tripPdf.ts
 function findRoot() {
   const here = typeof __dirname === "string" ? __dirname : process.cwd();
-  const cands = [process.cwd(), here, import_path9.default.resolve(here, ".."), import_path9.default.resolve(here, "..", "..")];
+  const cands = [process.cwd(), here, import_path10.default.resolve(here, ".."), import_path10.default.resolve(here, "..", "..")];
   for (const c of cands) {
-    if (import_fs9.default.existsSync(import_path9.default.join(c, "server", "assets", "fonts", "NotoSans-Regular.ttf"))) return c;
+    if (import_fs10.default.existsSync(import_path10.default.join(c, "server", "assets", "fonts", "NotoSans-Regular.ttf"))) return c;
   }
   return process.cwd();
 }
@@ -62576,7 +62764,7 @@ function renderTripPdf(plan, photos = []) {
     doc.on("error", reject);
     doc.registerFont("R", FONT_REG);
     doc.registerFont("B", FONT_BOLD);
-    const hasLogo = import_fs9.default.existsSync(LOGO);
+    const hasLogo = import_fs10.default.existsSync(LOGO);
     const paintPage = () => {
       doc.save();
       doc.rect(0, 0, PAGE_W, PAGE_H).fill(CANVAS);
@@ -63023,16 +63211,16 @@ function renderTripPdf(plan, photos = []) {
     doc.end();
   });
 }
-var import_path9, import_fs9, import_pdfkit, ROOT, FONT_REG, FONT_BOLD, LOGO, BLUE, BRAND, BRAND_DEEP, INK, GREY, SOFT, LINE, CANVAS, CANVAS_TOP, CARD, HAIRLINE, PAGE_W, PAGE_H, M, W2, inr3;
+var import_path10, import_fs10, import_pdfkit, ROOT, FONT_REG, FONT_BOLD, LOGO, BLUE, BRAND, BRAND_DEEP, INK, GREY, SOFT, LINE, CANVAS, CANVAS_TOP, CARD, HAIRLINE, PAGE_W, PAGE_H, M, W2, inr3;
 var init_tripPdf = __esm({
   "server/trip/tripPdf.ts"() {
-    import_path9 = __toESM(require("path"), 1);
-    import_fs9 = __toESM(require("fs"), 1);
+    import_path10 = __toESM(require("path"), 1);
+    import_fs10 = __toESM(require("fs"), 1);
     import_pdfkit = __toESM(require("pdfkit"), 1);
     ROOT = findRoot();
-    FONT_REG = import_path9.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Regular.ttf");
-    FONT_BOLD = import_path9.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Bold.ttf");
-    LOGO = import_path9.default.join(ROOT, "public", "logo-full.png");
+    FONT_REG = import_path10.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Regular.ttf");
+    FONT_BOLD = import_path10.default.join(ROOT, "server", "assets", "fonts", "NotoSans-Bold.ttf");
+    LOGO = import_path10.default.join(ROOT, "public", "logo-full.png");
     BLUE = "#cc2341";
     BRAND = "#cc2341";
     BRAND_DEEP = "#8f1730";
@@ -63327,7 +63515,7 @@ function words3(s) {
 function queryIdentity(query) {
   const out = [];
   for (const w of words3(query)) {
-    if (w.length < 2 || NOISE4.has(w)) continue;
+    if (w.length < 2 || NOISE5.has(w)) continue;
     if (/^\d+\s*(gb|tb)$/.test(w) || /^(gb|tb)$/.test(w)) continue;
     out.push(w);
     if (out.length >= 4) break;
@@ -63343,7 +63531,7 @@ function modelName(title) {
   const head3 = String(title || "").split(/[,(|–-]/)[0].replace(/\b\d{2,4}\s?(gb|tb)\b/gi, " ");
   const keep = [];
   for (const w of words3(head3)) {
-    if (NOISE4.has(w) || /^\d{2,4}(gb|tb)$/.test(w)) continue;
+    if (NOISE5.has(w) || /^\d{2,4}(gb|tb)$/.test(w)) continue;
     if (COLOUR.test(w)) continue;
     keep.push(w);
   }
@@ -63420,12 +63608,12 @@ async function buildSeries(query, opts = {}) {
     return null;
   }
 }
-var NOISE4, COLOUR;
+var NOISE5, COLOUR;
 var init_productSeries = __esm({
   "server/api/productSeries.ts"() {
     init_db();
     init_logger();
-    NOISE4 = /* @__PURE__ */ new Set([
+    NOISE5 = /* @__PURE__ */ new Set([
       "the",
       "and",
       "with",
@@ -64314,7 +64502,7 @@ function validateLead(i) {
     const email = str4(i.email, 160);
     if (!email) return { ok: false, error: "Email is required" };
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Enter a valid email address" };
-    if (i.vertical && !VERTICALS3.includes(i.vertical)) return { ok: false, error: "Unsupported vertical" };
+    if (i.vertical && !VERTICALS2.includes(i.vertical)) return { ok: false, error: "Unsupported vertical" };
     if (i.accountType && !["savings", "current", "demat"].includes(String(i.accountType))) return { ok: false, error: "Account type must be savings, current or demat" };
   }
   return { ok: true, clean: { ...i, firstName: firstName || void 0, lastName: lastName || void 0 } };
@@ -64379,12 +64567,12 @@ async function updateLeadStatus(id, status) {
   const s = ["new", "contacted", "converted", "closed"].includes(status) ? status : "new";
   await getStore().execute("UPDATE leads SET status = ? WHERE id = ?", [s, Number(id) || 0]);
 }
-var ensured4, VERTICALS3, str4;
+var ensured4, VERTICALS2, str4;
 var init_leads = __esm({
   "server/marketing/leads.ts"() {
     init_db();
     ensured4 = false;
-    VERTICALS3 = ["loans", "insurance", "creditcards", "account"];
+    VERTICALS2 = ["loans", "insurance", "creditcards", "account"];
     str4 = (v, max) => {
       const s = String(v ?? "").trim();
       return s ? s.slice(0, max) : null;
@@ -64817,19 +65005,19 @@ async function importRows(store7, table, cols, rows) {
 async function importFileStoreIntoMysql() {
   const store7 = getStore();
   if (store7.kind !== "mysql") return;
-  const src2 = import_path10.default.join(dataDir, "devstore.json");
-  const lock = import_path10.default.join(dataDir, LOCK);
-  if (!import_fs10.default.existsSync(src2) && !import_fs10.default.existsSync(lock)) return;
+  const src2 = import_path11.default.join(dataDir, "devstore.json");
+  const lock = import_path11.default.join(dataDir, LOCK);
+  if (!import_fs11.default.existsSync(src2) && !import_fs11.default.existsSync(lock)) return;
   let claimed = false;
   try {
-    if (import_fs10.default.existsSync(src2)) import_fs10.default.renameSync(src2, lock);
+    if (import_fs11.default.existsSync(src2)) import_fs11.default.renameSync(src2, lock);
     claimed = true;
-    const data = JSON.parse(import_fs10.default.readFileSync(lock, "utf8"));
+    const data = JSON.parse(import_fs11.default.readFileSync(lock, "utf8"));
     const tables = Object.keys(data).filter((t) => Array.isArray(data[t]) && data[t].length > 0).sort((a, b) => {
       const ai = TABLE_ORDER.indexOf(a), bi = TABLE_ORDER.indexOf(b);
       return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
     });
-    log.info("FileImport", `Importing file-store history into MySQL (${tables.length} tables, resume=${import_fs10.default.existsSync(lock) && claimed})`);
+    log.info("FileImport", `Importing file-store history into MySQL (${tables.length} tables, resume=${import_fs11.default.existsSync(lock) && claimed})`);
     for (const table of tables) {
       const cols = await tableColumns(store7, table);
       if (!cols) {
@@ -64839,18 +65027,18 @@ async function importFileStoreIntoMysql() {
       const { ok: ok3, skipped } = await importRows(store7, table, cols, data[table]);
       log.info("FileImport", `'${table}': imported ${ok3}, skipped ${skipped} of ${data[table].length}`);
     }
-    const done = import_path10.default.join(dataDir, `devstore.imported-${Date.now()}.json`);
-    import_fs10.default.renameSync(lock, done);
-    log.info("FileImport", `File-store history import complete \u2014 snapshot kept at ${import_path10.default.basename(done)}`);
+    const done = import_path11.default.join(dataDir, `devstore.imported-${Date.now()}.json`);
+    import_fs11.default.renameSync(lock, done);
+    log.info("FileImport", `File-store history import complete \u2014 snapshot kept at ${import_path11.default.basename(done)}`);
   } catch (err) {
     log.error("FileImport", `Import failed (will resume next boot): ${err && err.message}`);
   }
 }
-var import_fs10, import_path10, LOCK, TABLE_ORDER;
+var import_fs11, import_path11, LOCK, TABLE_ORDER;
 var init_fileImport = __esm({
   "server/common/fileImport.ts"() {
-    import_fs10 = __toESM(require("fs"), 1);
-    import_path10 = __toESM(require("path"), 1);
+    import_fs11 = __toESM(require("fs"), 1);
+    import_path11 = __toESM(require("path"), 1);
     init_db();
     init_settings();
     init_logger();
@@ -65430,9 +65618,9 @@ function offerToComparisonItem(o, reqTravel = {}) {
     if (!v) return true;
     try {
       const u = new URL(v);
-      const path22 = u.pathname.replace(/\/+$/, "").toLowerCase();
+      const path23 = u.pathname.replace(/\/+$/, "").toLowerCase();
       const HUB = /* @__PURE__ */ new Set(["", "/hotels", "/hotels.html", "/flights", "/flights.html", "/flight", "/bus", "/buses", "/bus-tickets", "/search", "/"]);
-      return HUB.has(path22) && !u.search;
+      return HUB.has(path23) && !u.search;
     } catch {
       return true;
     }
@@ -65878,7 +66066,7 @@ async function buildTopPicksList() {
   try {
     const { listTopPicks: listTopPicks2 } = await Promise.resolve().then(() => (init_placements(), placements_exports));
     const { itemFromOffer: itemFromOffer2, imageFromAttributes: imageFromAttributes2, fetchVerticalOffers: fetchVerticalOffers2, pickTopOfferRow: pickTopOfferRow2, ageDays: ageDays2, logoAnswers: logoAnswers2, realMerchantDomain: realMerchantDomain2, nameDomainOf: nameDomainOf2 } = await Promise.resolve().then(() => (init_showcase(), showcase_exports));
-    const VERTICALS5 = [
+    const VERTICALS4 = [
       "ecommerce",
       "grocery",
       "food",
@@ -65915,7 +66103,7 @@ async function buildTopPicksList() {
         // admin-curated pick
       });
     }
-    for (const v of VERTICALS5) {
+    for (const v of VERTICALS4) {
       if (covered.has(v)) continue;
       const rows = await fetchVerticalOffers2(v, 300);
       const row = pickTopOfferRow2(rows);
@@ -66138,7 +66326,8 @@ var init_routes = __esm({
     init_jsonMemo();
     init_settings();
     init_registry();
-    init_identifyProduct();
+    init_ownVision();
+    init_imageIndex();
     init_productLink();
     init_assistantIntent();
     init_assistantAnswer();
@@ -67508,6 +67697,11 @@ var init_routes = __esm({
       if (process.env.LOG_LEVEL === "debug") {
         console.error(JSON.stringify({ dbg: "scrape/live runSearch", q: input.query, v: String(input.vertical), n: response.results.length, servedFrom: response.state.servedFrom }));
       }
+      try {
+        const rowsForIndex = response?.results || [];
+        if (rowsForIndex.length) indexFromRows(rowsForIndex, String(input.vertical || ""), 6);
+      } catch {
+      }
       const STOP6 = /* @__PURE__ */ new Set(["in", "near", "the", "a", "an", "of", "for", "to", "from", "with", "and", "best", "cheap", "cheapest", "online", "buy", "price", "under", "below"]);
       const words4 = input.query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP6.has(w));
       const stem = (w) => w.replace(/(ies|es|s)$/, "");
@@ -67753,44 +67947,90 @@ var init_routes = __esm({
     });
     apiRouter.post("/scan/image", async (req, res) => {
       const started4 = Date.now();
-      const image = String(req.body?.image || "");
-      const mime = String(req.body?.mime || "");
-      if (!image) return res.status(400).json({ success: false, ok: false, error: "An image is required." });
-      const identified = await identifyProductFromImage(image, mime);
-      if (!identified.ok) {
-        return res.json({
-          success: true,
-          ok: false,
-          reason: identified.reason || "no_match",
-          message: identified.note || "We could not read a product in that photo.",
-          visionConfigured: visionConfigured(),
-          latencyMs: Date.now() - started4
-        });
-      }
-      let items = [];
-      let vertical = identified.vertical || "ecommerce";
+      const raw = String(req.body?.image || "");
+      if (!raw) return res.status(400).json({ success: false, ok: false, reason: "bad_image", message: "An image is required." });
+      const b64 = raw.startsWith("data:") ? raw.slice(raw.indexOf(",") + 1) : raw;
+      let buf;
       try {
+        buf = Buffer.from(b64, "base64");
+      } catch {
+        buf = Buffer.alloc(0);
+      }
+      if (!buf.length || buf.length < 512 || buf.length > 8e6) {
+        return res.json({ success: true, ok: false, reason: "bad_image", message: "That image is empty or too large. Try a JPEG or PNG photo of the product." });
+      }
+      const fp = fingerprintOf(buf);
+      if (!fp) {
+        return res.json({ success: true, ok: false, reason: "bad_image", message: "That file is not a readable JPEG or PNG. Try a photo of the product." });
+      }
+      const runSearchFor = async (query, vertical2) => {
         const input = {
-          query: String(identified.query || ""),
-          vertical: normalizeVerticalId(vertical),
+          query,
+          vertical: normalizeVerticalId(vertical2),
           city: String(req.body?.city || req.body?.location && req.body.location.city || "" || "") || void 0,
           pincode: req.body?.pincode ? String(req.body.pincode) : void 0
         };
-        const answer = await withHardCap(runSearchPolled(input, 14e3), 16e3, null);
-        items = answer?.results || [];
-        vertical = String(answer?.query?.vertical || input.vertical || vertical);
-      } catch {
+        try {
+          const answer = await withHardCap(runSearchPolled(input, 1e4), 12e3, null);
+          return { items: answer?.results || [], vertical: String(answer?.query?.vertical || input.vertical || vertical2) };
+        } catch {
+          return { items: [], vertical: vertical2 };
+        }
+      };
+      const match = matchFingerprint(fp);
+      if (match) {
+        const { items: items2, vertical: vertical2 } = await runSearchFor(match.title, match.vertical || "ecommerce");
+        return res.json({
+          success: true,
+          ok: true,
+          via: "fingerprint",
+          query: match.title,
+          matched: { title: match.title, image: match.image, similarity: Number(match.similarity.toFixed(3)) },
+          vertical: vertical2,
+          results: items2,
+          resultsCount: items2.length,
+          latencyMs: Date.now() - started4
+        });
+      }
+      const ocr = await readText(buf, 8e3);
+      if (!ocr) {
+        return res.json({
+          success: true,
+          ok: false,
+          reason: "ocr_unavailable",
+          message: "This photo is not one we have seen before, and the text reader is not installed on this server yet. Paste the product link or type its name.",
+          latencyMs: Date.now() - started4
+        });
+      }
+      const fromText = queryFromText(ocr.lines);
+      if (!fromText) {
+        return res.json({
+          success: true,
+          ok: false,
+          reason: "no_text",
+          message: "We could not read a product name in that photo. Try a screenshot that shows the product title, or type the name.",
+          text: ocr.lines.slice(0, 6),
+          latencyMs: Date.now() - started4
+        });
+      }
+      const vertical = verticalFromText(fromText.query) || "ecommerce";
+      let { items } = await runSearchFor(fromText.query, vertical);
+      if (!items.length && Date.now() - started4 < 12e3) {
+        const short = fromText.query.split(/\s+/).slice(0, 3).join(" ");
+        if (short && short !== fromText.query) {
+          const retry = await runSearchFor(short, vertical);
+          if (retry.items.length) items = retry.items;
+        }
       }
       return res.json({
         success: true,
         ok: true,
-        query: identified.query,
-        brand: identified.brand,
-        model: identified.model,
+        via: "ocr",
+        query: fromText.query,
+        brand: fromText.brand,
         vertical,
-        attributes: identified.attributes,
-        confidence: identified.confidence,
-        provider: identified.provider,
+        confidence: ocr.confidence,
+        text: ocr.lines.slice(0, 6),
         results: items,
         resultsCount: items.length,
         latencyMs: Date.now() - started4
@@ -67841,8 +68081,8 @@ var init_routes = __esm({
             if (!stored2) return true;
             try {
               const u = new URL(stored2);
-              const path22 = u.pathname.replace(/\/+$/, "").toLowerCase();
-              return ["", "/hotels", "/hotels.html", "/search", "/"].includes(path22) && !u.search;
+              const path23 = u.pathname.replace(/\/+$/, "").toLowerCase();
+              return ["", "/hotels", "/hotels.html", "/search", "/"].includes(path23) && !u.search;
             } catch {
               return true;
             }
@@ -69880,7 +70120,7 @@ ${adHtml ? `<div class="ad">${adHtml}</div>` : ""}
 
 // server/admin/referralReport.ts
 async function timeColumn(store7, table) {
-  const hit = cache15.get(table);
+  const hit = cache16.get(table);
   if (hit) return hit;
   let col = "created_at";
   try {
@@ -69895,7 +70135,7 @@ async function timeColumn(store7, table) {
     else if (names.has("created_date")) col = "created_date";
   } catch {
   }
-  cache15.set(table, col);
+  cache16.set(table, col);
   return col;
 }
 async function referralsReport(store7, daysInput) {
@@ -69984,10 +70224,10 @@ async function referralsReport(store7, daysInput) {
     recent
   };
 }
-var cache15;
+var cache16;
 var init_referralReport = __esm({
   "server/admin/referralReport.ts"() {
-    cache15 = /* @__PURE__ */ new Map();
+    cache16 = /* @__PURE__ */ new Map();
   }
 });
 
@@ -71004,7 +71244,7 @@ function splitCsv(line) {
   return out.map((s) => s.trim());
 }
 async function loadOpenFlights(fetchFn) {
-  if (cache16 && Date.now() - cache16.at < 24 * 36e5) return cache16;
+  if (cache17 && Date.now() - cache17.at < 24 * 36e5) return cache17;
   const [apRaw, alRaw, rtRaw] = await Promise.all([
     fetchFn(`${BASE}/airports.dat`),
     fetchFn(`${BASE}/airlines.dat`),
@@ -71022,7 +71262,7 @@ async function loadOpenFlights(fetchFn) {
     const f = l.split(",");
     return { airlineIata: f[0], srcIata: f[2], dstIata: f[4], stops: Number(f[7]) };
   }).filter((r) => r.srcIata && r.dstIata && r.srcIata !== "\\N" && r.dstIata !== "\\N");
-  cache16 = { at: Date.now(), airports, airlines, routes };
+  cache17 = { at: Date.now(), airports, airlines, routes };
   return { airports, airlines, routes };
 }
 function matchAirports(airports, input) {
@@ -71095,12 +71335,12 @@ function parseRoute(airports, airlines, routes, source, fromCity, toCity, date, 
   }
   return out.slice(0, 20);
 }
-var BASE, cache16, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
+var BASE, cache17, CITY_ALIASES2, AIRLINE_SITES, CANONICAL_AIRLINES;
 var init_openflights = __esm({
   "server/workers/parsers/openflights.ts"() {
     init_contract();
     BASE = "https://raw.githubusercontent.com/jpatokal/openflights/master/data";
-    cache16 = null;
+    cache17 = null;
     CITY_ALIASES2 = {
       "new delhi": "delhi",
       "bengaluru": "bangalore",
@@ -74436,18 +74676,18 @@ var init_admitad = __esm({
         this.token = { access_token: j.access_token, expires_in: Number(j.expires_in || 300), fetchedAt: Date.now() };
         log.info("Affiliate", "Admitad OAuth2 token acquired", { expires_in: this.token.expires_in });
       }
-      async apiGet(path22, params = {}) {
+      async apiGet(path23, params = {}) {
         await this.authenticate();
         const qs = new URLSearchParams(params).toString();
-        const res = await fetch(`${settings.admitad.baseUrl}${path22}${qs ? `?${qs}` : ""}`, {
+        const res = await fetch(`${settings.admitad.baseUrl}${path23}${qs ? `?${qs}` : ""}`, {
           headers: { Authorization: `Bearer ${this.token.access_token}` }
         });
         if (res.status === 401) {
           this.token = null;
           await this.authenticate();
-          return this.apiGet(path22, params);
+          return this.apiGet(path23, params);
         }
-        if (!res.ok) throw new Error(`admitad: GET ${path22} failed (HTTP ${res.status})`);
+        if (!res.ok) throw new Error(`admitad: GET ${path23} failed (HTTP ${res.status})`);
         return res.json();
       }
       async fetchOffers(opts = {}) {
@@ -74501,9 +74741,9 @@ var init_admitad = __esm({
         }
         for (const wid of websiteIds) {
           if (offers.length >= maxOffers) break;
-          const path22 = `/coupons/website/${encodeURIComponent(wid)}/`;
+          const path23 = `/coupons/website/${encodeURIComponent(wid)}/`;
           for (let page = 0; page < maxPages && offers.length < maxOffers; page++) {
-            const j = await this.apiGet(path22, { limit: Math.min(100, maxOffers - offers.length), offset: page * 100 });
+            const j = await this.apiGet(path23, { limit: Math.min(100, maxOffers - offers.length), offset: page * 100 });
             const results2 = j?.results || [];
             if (results2.length === 0) break;
             for (const c of results2) {
@@ -74678,12 +74918,12 @@ var init_cuelinks = __esm({
       }
       async authenticate() {
       }
-      async api(path22, init) {
-        const res = await fetch(`${settings.cuelinks.apiBase}${path22}`, {
+      async api(path23, init) {
+        const res = await fetch(`${settings.cuelinks.apiBase}${path23}`, {
           ...init,
           headers: { Authorization: `Token ${settings.cuelinks.apiKey}`, "Content-Type": "application/json", ...init?.headers || {} }
         });
-        if (!res.ok) throw new Error(`cuelinks: ${path22} HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`cuelinks: ${path23} HTTP ${res.status}`);
         return res.json();
       }
       /** Live coupons/deals across joined campaigns. Paginates a few pages; every
@@ -76049,14 +76289,14 @@ async function fetchOffers() {
 }
 async function loadPriceIndex() {
   const now2 = Date.now();
-  if (cache17.entries.length && now2 - cache17.at < CACHE_TTL_MS7) return cache17.entries;
-  if (cache17.building) return cache17.entries;
-  cache17.building = true;
+  if (cache18.entries.length && now2 - cache18.at < CACHE_TTL_MS7) return cache18.entries;
+  if (cache18.building) return cache18.entries;
+  cache18.building = true;
   try {
     const offers = await fetchOffers();
     const entries3 = groupOffers(offers, now2).slice(0, MAX_PAGES);
-    const grew = entries3.length !== cache17.entries.length;
-    cache17 = { at: now2, entries: entries3, building: false };
+    const grew = entries3.length !== cache18.entries.length;
+    cache18 = { at: now2, entries: entries3, building: false };
     log.info("Seo", `price pages built: ${entries3.length} product x city comparisons from ${offers.length} offers`);
     if (grew) {
       void (async () => {
@@ -76070,17 +76310,17 @@ async function loadPriceIndex() {
     }
     return entries3;
   } catch (e2) {
-    cache17.building = false;
+    cache18.building = false;
     log.warn("Seo", "price page index failed (kept the previous one)", { error: String(e2?.message || e2).slice(0, 120) });
-    return cache17.entries;
+    return cache18.entries;
   }
 }
 function pricePathsNow() {
   const now2 = Date.now();
-  return cache17.entries.filter((e2) => isPriceFresh(e2, now2));
+  return cache18.entries.filter((e2) => isPriceFresh(e2, now2));
 }
-function findPriceEntry(path22) {
-  const p = path22.replace(/\/+$/, "").toLowerCase();
+function findPriceEntry(path23) {
+  const p = path23.replace(/\/+$/, "").toLowerCase();
   return pricePathsNow().find((e2) => e2.path === p) || null;
 }
 function esc5(s) {
@@ -76234,7 +76474,7 @@ ${sections || '<p class="lede">Our catalogue is still filling. Comparisons appea
 <p class="muted">Prices are checked through the day and stamped per page. No markup, no invented discounts.</p>
 </main></body></html>`;
 }
-var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS7, cache17;
+var PRICE_FRESH_MS, MIN_VENDORS, MAX_PAGES, CACHE_TTL_MS7, cache18;
 var init_pricePages = __esm({
   "server/seo/pricePages.ts"() {
     init_logger();
@@ -76244,7 +76484,7 @@ var init_pricePages = __esm({
     MIN_VENDORS = 2;
     MAX_PAGES = 4e3;
     CACHE_TTL_MS7 = 6 * 60 * 60 * 1e3;
-    cache17 = { at: 0, entries: [], building: false };
+    cache18 = { at: 0, entries: [], building: false };
   }
 });
 
@@ -76390,13 +76630,13 @@ __export(indexPolicy_exports, {
   isIndexableCityPage: () => isIndexableCityPage,
   isTemplatedCityPath: () => isTemplatedCityPath
 });
-function isTemplatedCityPath(path22) {
-  const segs = String(path22 || "").split("?")[0].split("/").filter(Boolean);
+function isTemplatedCityPath(path23) {
+  const segs = String(path23 || "").split("?")[0].split("/").filter(Boolean);
   return segs.length === 2 && TEMPLATED_CITY_VERTICALS.has(segs[0]);
 }
-function isIndexableCityPage(path22) {
-  if (!isTemplatedCityPath(path22)) return true;
-  const [vertical, city] = String(path22).split("?")[0].split("/").filter(Boolean);
+function isIndexableCityPage(path23) {
+  if (!isTemplatedCityPath(path23)) return true;
+  const [vertical, city] = String(path23).split("?")[0].split("/").filter(Boolean);
   if (INDEXABLE_METROS.has(city)) return true;
   if (vertical === "movies" && MOVIE_CITY_CONTENT[city]) return true;
   return false;
@@ -76447,20 +76687,20 @@ __export(seo_exports, {
 function titleCase(slug5) {
   return slug5.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
-function resolveNearbyPage(path22) {
-  const parts = String(path22 || "").split("?")[0].split("/").filter(Boolean);
+function resolveNearbyPage(path23) {
+  const parts = String(path23 || "").split("?")[0].split("/").filter(Boolean);
   if (parts[0] !== "nearby") return null;
-  if (parts.length === 1) return { path: path22, category: "all", city: "", areaLabel: null };
+  if (parts.length === 1) return { path: path23, category: "all", city: "", areaLabel: null };
   const category = normalizeNearbyCategory(parts[1]);
   if (category === "all" && parts[1] !== "all") return null;
-  if (parts.length === 2) return { path: path22, category, city: "", areaLabel: null };
+  if (parts.length === 2) return { path: path23, category, city: "", areaLabel: null };
   const citySlug2 = String(parts[2] || "").toLowerCase();
   const city = CITY_SLUGS.get(citySlug2);
   if (!city) return null;
-  if (parts.length === 3) return { path: path22, category, city, areaLabel: null };
+  if (parts.length === 3) return { path: path23, category, city, areaLabel: null };
   const areaLabel = AREA_SLUGS.get(`${citySlug2}/${String(parts[3] || "").toLowerCase()}`);
   if (!areaLabel) return null;
-  return { path: path22, category, city, areaLabel };
+  return { path: path23, category, city, areaLabel };
 }
 function listNearbyPaths() {
   const paths = ["/nearby"];
@@ -76493,20 +76733,20 @@ function card(row) {
 function escapeHtml2(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function isKnownThinNearbyPath(path22) {
-  return thinPaths.has(path22);
+function isKnownThinNearbyPath(path23) {
+  return thinPaths.has(path23);
 }
-function isRichNearbyPath(path22) {
-  return richPaths.has(path22);
+function isRichNearbyPath(path23) {
+  return richPaths.has(path23);
 }
-function recordNearbyVerdict(path22, rowCount, floor = MIN_INDEXABLE_ROWS) {
+function recordNearbyVerdict(path23, rowCount, floor = MIN_INDEXABLE_ROWS) {
   const rich = rowCount >= floor;
   if (rich) {
-    richPaths.add(path22);
-    thinPaths.delete(path22);
+    richPaths.add(path23);
+    thinPaths.delete(path23);
   } else {
-    thinPaths.add(path22);
-    richPaths.delete(path22);
+    thinPaths.add(path23);
+    richPaths.delete(path23);
   }
   return rich;
 }
@@ -76521,13 +76761,13 @@ function startNearbyThinAudit(onDone) {
   let done = 0;
   const worker = async () => {
     while (i < paths.length) {
-      const path22 = paths[i];
+      const path23 = paths[i];
       i += 1;
-      const page = resolveNearbyPage(path22);
+      const page = resolveNearbyPage(path23);
       if (!page) continue;
       try {
         const ans = await nearbyAnswer({ city: page.areaLabel || page.city, category: page.category, limit: 24, preferFull: true, noPhotos: true });
-        recordNearbyVerdict(path22, ans?.results?.length || 0);
+        recordNearbyVerdict(path23, ans?.results?.length || 0);
         done += 1;
         if (done % 20 === 0) {
           try {
@@ -76817,10 +77057,10 @@ var init_brandPage = __esm({
 
 // server/seo/data.ts
 function seoVerticals() {
-  return VERTICALS4.map((v) => ({ slug: v.slug, label: v.label, title: v.title, description: v.description, h1: v.h1, intro: v.intro, faqs: v.faqs }));
+  return VERTICALS3.map((v) => ({ slug: v.slug, label: v.label, title: v.title, description: v.description, h1: v.h1, intro: v.intro, faqs: v.faqs }));
 }
 function verticalBySlug(slug5) {
-  return VERTICALS4.find((v) => v.slug === slug5.replace(/\/$/, ""));
+  return VERTICALS3.find((v) => v.slug === slug5.replace(/\/$/, ""));
 }
 function routeSlug(a, b, noun) {
   return `${a}-to-${b}-${noun}`;
@@ -76850,11 +77090,11 @@ function listSeoPaths(includeThin = false) {
     "/plan-my-trip"
   ];
   paths.push("/answers");
-  for (const v of VERTICALS4) {
+  for (const v of VERTICALS3) {
     paths.push(`/best/${v.slug}`);
     for (const st of ANSWER_STATES) paths.push(`/best/${v.slug}/${st.slug}`);
   }
-  for (const v of VERTICALS4) {
+  for (const v of VERTICALS3) {
     paths.push(`/${v.slug}`);
     if (v.id === "hotels" || v.id === "grocery" || v.id === "food" || v.id === "movie" || v.id === "cab") {
       for (const c of CITIES) paths.push(`/${v.slug}/${c.slug}`);
@@ -76876,8 +77116,8 @@ function listSeoPaths(includeThin = false) {
   const unique = [...new Set(paths)];
   return includeThin ? unique : unique.filter(isIndexableCityPage);
 }
-function resolveAppRoute(path22) {
-  const seg = path22.replace(/\/+$/, "").split("/").filter(Boolean);
+function resolveAppRoute(path23) {
+  const seg = path23.replace(/\/+$/, "").split("/").filter(Boolean);
   if (seg.length === 0) return null;
   const head3 = seg[0];
   const tail = seg[1];
@@ -76930,8 +77170,8 @@ function resolveAppRoute(path22) {
   }
   return { vertical: vid };
 }
-function resolveSeoPage(path22) {
-  let clean5 = path22.split("?")[0].replace(/\/+$/, "") || "/";
+function resolveSeoPage(path23) {
+  let clean5 = path23.split("?")[0].replace(/\/+$/, "") || "/";
   if (clean5 === BRAND_PAGE_PATH) return brandPage();
   const ALIAS = {
     movie: "movies",
@@ -77020,8 +77260,8 @@ function resolveSeoPage(path22) {
       // for each vertical, and the state-by-state answers index. Every one of those is crawlable text,
       // so link equity flows from the strongest page on the site into the whole answer layer.
       links: [
-        ...VERTICALS4.map((v) => ({ label: `${v.label} comparison`, href: `/${v.slug}` })),
-        ...VERTICALS4.map((v) => ({ label: `Best ${v.label.toLowerCase()} comparison in India`, href: `/best/${v.slug}` })),
+        ...VERTICALS3.map((v) => ({ label: `${v.label} comparison`, href: `/${v.slug}` })),
+        ...VERTICALS3.map((v) => ({ label: `Best ${v.label.toLowerCase()} comparison in India`, href: `/best/${v.slug}` })),
         ...intentLinksFor(""),
         { label: "Compare answers for every vertical and state", href: "/answers" },
         // OWNER 10 Nov: the spaced brand page is reachable from the home page's own link block.
@@ -77281,7 +77521,7 @@ function seoLinksFor(verticalPath) {
   }
   return links;
 }
-var SEO_HOST, CITIES, TOP_CITIES, topCities, IATA3, FLIGHT_ROUTES, BUS_ROUTES, VERTICALS4, ECOM_CATS, LOAN_TYPES, INSURANCE_TYPES, CARD_TYPES, BANKING_TYPES, titleCase2, cityName, cityList, INTENT_LINKS, INTENT_GENERAL;
+var SEO_HOST, CITIES, TOP_CITIES, topCities, IATA3, FLIGHT_ROUTES, BUS_ROUTES, VERTICALS3, ECOM_CATS, LOAN_TYPES, INSURANCE_TYPES, CARD_TYPES, BANKING_TYPES, titleCase2, cityName, cityList, INTENT_LINKS, INTENT_GENERAL;
 var init_data = __esm({
   "server/seo/data.ts"() {
     init_guides();
@@ -77443,7 +77683,7 @@ var init_data = __esm({
       ["amritsar", "chandigarh"],
       ["delhi", "haridwar"]
     ];
-    VERTICALS4 = [
+    VERTICALS3 = [
       {
         id: "flights",
         slug: "flights",
@@ -77851,14 +78091,14 @@ var init_staticPages = __esm({
   .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 22px; margin: 14px 0; }
   footer { border-top: 1px solid #e2e8f0; margin-top: 30px; padding-top: 16px; color: #64748b; font-size: 13px; }
 `;
-    shell = (title, description, path22, body) => `<!doctype html>
+    shell = (title, description, path23, body) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${title}</title>
 <meta name="description" content="${description}" />
-<link rel="canonical" href="${SEO_HOST}${path22}" />
+<link rel="canonical" href="${SEO_HOST}${path23}" />
 <meta name="robots" content="index, follow" />
 <meta property="og:title" content="${title}" />
 <meta property="og:description" content="${description}" />
@@ -78171,18 +78411,18 @@ async function productSitemapPaths(limit = 200) {
 }
 function readWarmFile() {
   try {
-    const fs22 = require("node:fs");
-    if (fs22.existsSync(WARM_FILE)) return fs22.readFileSync(WARM_FILE, "utf8");
+    const fs23 = require("node:fs");
+    if (fs23.existsSync(WARM_FILE)) return fs23.readFileSync(WARM_FILE, "utf8");
   } catch {
   }
   return null;
 }
 function writeWarmFile(xml) {
   try {
-    const fs22 = require("node:fs");
-    const path22 = require("node:path");
-    fs22.mkdirSync(path22.dirname(WARM_FILE), { recursive: true });
-    fs22.writeFileSync(WARM_FILE, xml);
+    const fs23 = require("node:fs");
+    const path23 = require("node:path");
+    fs23.mkdirSync(path23.dirname(WARM_FILE), { recursive: true });
+    fs23.writeFileSync(WARM_FILE, xml);
   } catch {
   }
 }
@@ -78251,14 +78491,14 @@ function warmSitemapSoon() {
     warming = null;
   });
 }
-function churnsDaily(path22) {
-  if (path22 === "/" || !path22.startsWith("/")) return true;
-  if (/^\/(best|answers|guides|product|about|privacy|terms|contact)\b/.test(path22)) return false;
-  return path22.split("/").filter(Boolean).length > 1;
+function churnsDaily(path23) {
+  if (path23 === "/" || !path23.startsWith("/")) return true;
+  if (/^\/(best|answers|guides|product|about|privacy|terms|contact)\b/.test(path23)) return false;
+  return path23.split("/").filter(Boolean).length > 1;
 }
-function sitemapPriority(path22) {
-  if (path22 === "/") return "1.0";
-  const segs = path22.split("/").filter(Boolean);
+function sitemapPriority(path23) {
+  if (path23 === "/") return "1.0";
+  const segs = path23.split("/").filter(Boolean);
   if (segs.length === 1) return "0.9";
   if (segs[0] === "best" && segs.length === 2) return "0.8";
   if (segs[0] === "guides") return "0.8";
@@ -78270,8 +78510,8 @@ function sitemapPriority(path22) {
   }
   return "0.7";
 }
-function sitemapBucketOf(path22) {
-  const segs = path22.split("/").filter(Boolean);
+function sitemapBucketOf(path23) {
+  const segs = path23.split("/").filter(Boolean);
   if (segs[0] === "product") return "products";
   if (CITY_VERTICALS.includes(segs[0]) && segs.length === 2) return "cities";
   return "core";
@@ -78627,8 +78867,8 @@ __export(agentReady_exports, {
   registerAgentFileRoutes: () => registerAgentFileRoutes,
   serverCard: () => serverCard
 });
-function isSecretPortalPath(path22) {
-  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
+function isSecretPortalPath(path23) {
+  const clean5 = String(path23 || "/").split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
   return SECRET_PORTAL_PATHS.has(clean5);
 }
 function knownPaths() {
@@ -78641,16 +78881,16 @@ function knownPaths() {
   knownCache = { set, at: Date.now() };
   return set;
 }
-function isKnownPath(path22) {
-  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+function isKnownPath(path23) {
+  const clean5 = String(path23 || "/").split("?")[0].replace(/\/+$/, "") || "/";
   if (clean5 === "/") return true;
   if (clean5 === "/llms.txt" || clean5 === "/llms-full.txt" || clean5 === "/mcp") return true;
   if (clean5.startsWith("/.well-known/")) return true;
   if (knownPaths().has(clean5)) return true;
   return APP_PREFIXES.some((p) => clean5.startsWith(p));
 }
-function origin(path22) {
-  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "");
+function origin(path23) {
+  const clean5 = String(path23 || "/").split("?")[0].replace(/\/+$/, "");
   return `${SEO_HOST}${clean5 || "/"}`;
 }
 function keyPages() {
@@ -78730,8 +78970,8 @@ function llmsFullText() {
   lines.push("");
   return lines.join("\n");
 }
-function markdownForPath(path22) {
-  const clean5 = String(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/";
+function markdownForPath(path23) {
+  const clean5 = String(path23 || "/").split("?")[0].replace(/\/+$/, "") || "/";
   const page = resolveSeoPage(clean5);
   const title = page?.title || (clean5 === "/" ? `${BRAND2} \u2014 one second price comparison` : clean5);
   const description = page?.description || SUMMARY;
@@ -78802,8 +79042,8 @@ function serverCard() {
     documentation: `${SEO_HOST}/llms.txt`
   };
 }
-function notFoundHtml(path22) {
-  const safe = String(path22 || "/").replace(/[<>&"]/g, "");
+function notFoundHtml(path23) {
+  const safe = String(path23 || "/").replace(/[<>&"]/g, "");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -79446,8 +79686,8 @@ function hubPage() {
     ]
   };
 }
-function resolveAnswerPage(path22) {
-  const clean5 = ("/" + String(path22 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
+function resolveAnswerPage(path23) {
+  const clean5 = ("/" + String(path23 || "").replace(/^\/+|\/+$/g, "")).toLowerCase();
   if (clean5 === "/answers" || clean5 === "/best") return hubPage();
   const m = /^\/best\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/.exec(clean5);
   if (!m) return null;
@@ -79658,8 +79898,8 @@ __export(liveSnapshot_exports, {
   snapshotForPath: () => snapshotForPath,
   snapshotJsonLd: () => snapshotJsonLd
 });
-function pagePlacement(path22) {
-  const clean5 = (path22 || "/").replace(/\/+$/, "");
+function pagePlacement(path23) {
+  const clean5 = (path23 || "/").replace(/\/+$/, "");
   if (clean5 === "" || clean5 === "/") return {};
   if (/^\/(product|best|guides|answers)\b/.test(clean5)) return {};
   const segs = clean5.split("/").filter(Boolean);
@@ -79692,12 +79932,12 @@ function pickCityDiverseRows(groups, max = MAX_ROWS) {
   }
   return out;
 }
-function placementTokens(path22) {
-  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(path22.replace(/\/+$/, ""));
+function placementTokens(path23) {
+  const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(path23.replace(/\/+$/, ""));
   if (prod) {
     return prod[1].split("-").filter((t) => t.length > 1 && !/^(the|and|for|with)$/.test(t));
   }
-  const route2 = resolveAppRoute(path22);
+  const route2 = resolveAppRoute(path23);
   const hint = `${route2?.query || ""}`.replace(/\([^)]*\)/g, " ").toLowerCase();
   return hint.replace(/[^a-z0-9]+/g, " ").split(" ").filter((t) => t.length > 2 && !/^\d+$/.test(t));
 }
@@ -79709,9 +79949,9 @@ function productMatches(slug5, title) {
   const hit = want.filter((t) => have.has(t) || [...have].some((h) => h.startsWith(t) || t.startsWith(h))).length;
   return hit / want.length >= 0.8;
 }
-function selectSnapshotRows(candidates, path22, max = MAX_ROWS, bySlug = false) {
+function selectSnapshotRows(candidates, path23, max = MAX_ROWS, bySlug = false) {
   if (bySlug) {
-    const slug5 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path22.replace(/\/+$/, ""))?.[1] || "";
+    const slug5 = /^\/product\/([a-z0-9-]{3,80})$/.exec(path23.replace(/\/+$/, ""))?.[1] || "";
     const pool3 = candidates.filter((r) => productMatches(slug5, r.title));
     const seen0 = /* @__PURE__ */ new Set();
     const out0 = [];
@@ -79724,7 +79964,7 @@ function selectSnapshotRows(candidates, path22, max = MAX_ROWS, bySlug = false) 
     }
     return out0;
   }
-  const tokens3 = placementTokens(path22);
+  const tokens3 = placementTokens(path23);
   const relevant = tokens3.length ? candidates.filter((r) => {
     const t = ` ${r.title.toLowerCase()} ${String(r.seller || "").toLowerCase()} `;
     return tokens3.every((tok) => t.includes(tok));
@@ -79759,9 +79999,9 @@ function renderSnapshotHtml(snapshot, heading) {
     `</section>`
   ].join("");
 }
-function snapshotJsonLd(snapshot, path22) {
+function snapshotJsonLd(snapshot, path23) {
   if (!snapshot || !snapshot.rows.length) return null;
-  const page = resolveSeoPage(path22);
+  const page = resolveSeoPage(path23);
   return JSON.stringify({
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -79783,15 +80023,15 @@ function snapshotJsonLd(snapshot, path22) {
     }))
   });
 }
-function isStateAnswerPath(path22) {
-  return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path22 || "").replace(/\/+$/, ""));
+function isStateAnswerPath(path23) {
+  return /^\/best\/[a-z0-9-]+\/[a-z0-9-]+$/.test((path23 || "").replace(/\/+$/, ""));
 }
 function rememberSnapshot(key, entry) {
-  cache18.set(key, entry);
-  while (cache18.size > SNAPSHOT_CACHE_MAX) {
-    const oldest = cache18.keys().next().value;
+  cache19.set(key, entry);
+  while (cache19.size > SNAPSHOT_CACHE_MAX) {
+    const oldest = cache19.keys().next().value;
     if (oldest === void 0) break;
-    cache18.delete(oldest);
+    cache19.delete(oldest);
   }
 }
 function within(p, ms) {
@@ -79803,20 +80043,20 @@ function within(p, ms) {
     })
   ]);
 }
-async function snapshotForPath(path22) {
-  const key0 = (path22 || "/").replace(/\/+$/, "") || "/";
+async function snapshotForPath(path23) {
+  const key0 = (path23 || "/").replace(/\/+$/, "") || "/";
   const running3 = inFlight2.get(key0);
   if (running3) return running3;
-  const build2 = buildSnapshotForPath(path22).finally(() => inFlight2.delete(key0));
+  const build2 = buildSnapshotForPath(path23).finally(() => inFlight2.delete(key0));
   inFlight2.set(key0, build2);
   return build2;
 }
-async function buildSnapshotForPath(path22) {
-  const stateAnswer = isStateAnswerPath(path22);
-  const page = stateAnswer ? null : resolveSeoPage(path22);
+async function buildSnapshotForPath(path23) {
+  const stateAnswer = isStateAnswerPath(path23);
+  const page = stateAnswer ? null : resolveSeoPage(path23);
   if (!page && !stateAnswer) return null;
-  const key = (path22 || "/").replace(/\/+$/, "") || "/";
-  const hit = cache18.get(key);
+  const key = (path23 || "/").replace(/\/+$/, "") || "/";
+  const hit = cache19.get(key);
   if (hit && Date.now() - hit.at < (hit.ttl ?? SNAPSHOT_TTL_MS)) return hit.snap;
   let snap = null;
   const stateMatch = /^\/best\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(key);
@@ -79858,7 +80098,7 @@ async function buildSnapshotForPath(path22) {
     return snap;
   }
   try {
-    const route2 = resolveAppRoute(path22);
+    const route2 = resolveAppRoute(path23);
     const prod = /^\/product\/([a-z0-9-]{3,80})$/.exec(key);
     const verticals = prod ? ["ecommerce", "grocery"] : route2?.vertical ? [route2.vertical] : [];
     if (verticals.length) {
@@ -79901,15 +80141,15 @@ async function buildSnapshotForPath(path22) {
   return snap;
 }
 function clearSnapshotCache() {
-  cache18.clear();
+  cache19.clear();
 }
-var SNAPSHOT_TTL_MS, MAX_ROWS, cache18, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
+var SNAPSHOT_TTL_MS, MAX_ROWS, cache19, SNAPSHOT_CACHE_MAX, esc8, inr5, slugOf3, SNAPSHOT_BUILD_BUDGET_MS, SNAPSHOT_QUERY_TIMEOUT_MS, inFlight2;
 var init_liveSnapshot = __esm({
   "server/seo/liveSnapshot.ts"() {
     init_data();
     SNAPSHOT_TTL_MS = 10 * 6e4;
     MAX_ROWS = 6;
-    cache18 = /* @__PURE__ */ new Map();
+    cache19 = /* @__PURE__ */ new Map();
     SNAPSHOT_CACHE_MAX = Number(process.env.T1S_SNAPSHOT_CACHE_MAX || 400);
     esc8 = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     inr5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
@@ -80142,8 +80382,8 @@ async function fetchFilm(citySlug2, filmSlug) {
   };
 }
 function html(d) {
-  const path22 = `/movies/${d.citySlug}/${d.filmSlug}`;
-  const canonical = `${ORIGIN2}${path22}`;
+  const path23 = `/movies/${d.citySlug}/${d.filmSlug}`;
+  const canonical = `${ORIGIN2}${path23}`;
   const cheapest3 = d.cheapest;
   const sellerNames = d.rows.map((r) => r.seller);
   const showBlocks = d.rows.filter((r) => r.shows.length).map((r) => `
@@ -80309,11 +80549,11 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   if (!citySlug2 || !filmSlug) return null;
   if (!/^[a-z][a-z-]{2,}$/.test(citySlug2)) return null;
   const key = `${citySlug2}|${filmSlug}`;
-  const hit = cache19.get(key);
+  const hit = cache20.get(key);
   if (hit && Date.now() - hit.at < TTL_MS6) return hit.html;
   const data = await fetchFilm(citySlug2, filmSlug);
   const out = data ? html(data) : null;
-  cache19.set(key, { at: Date.now(), data, html: out });
+  cache20.set(key, { at: Date.now(), data, html: out });
   if (data && out && data.cheapest) {
     rememberFilm({
       path: `/movies/${data.citySlug}/${data.filmSlug}`,
@@ -80327,7 +80567,7 @@ async function renderFilmPage(citySlugRaw, filmSlugRaw) {
   }
   return out;
 }
-var ORIGIN2, TTL_MS6, FILM_CITY_SLUGS, titleCase3, cache19, esc10, rupees5;
+var ORIGIN2, TTL_MS6, FILM_CITY_SLUGS, titleCase3, cache20, esc10, rupees5;
 var init_filmPages = __esm({
   "server/seo/filmPages.ts"() {
     init_searchOrchestrator();
@@ -80337,7 +80577,7 @@ var init_filmPages = __esm({
     TTL_MS6 = 10 * 6e4;
     FILM_CITY_SLUGS = Object.keys(MOVIE_CITY_CONTENT);
     titleCase3 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-    cache19 = /* @__PURE__ */ new Map();
+    cache20 = /* @__PURE__ */ new Map();
     esc10 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     rupees5 = (n) => `\u20B9${Math.round(n).toLocaleString("en-IN")}`;
   }
@@ -80349,8 +80589,8 @@ __export(render_exports, {
   enhanceHtml: () => enhanceHtml,
   listSeoPaths: () => listSeoPaths
 });
-function jsonLd2(path22) {
-  const page = resolveSeoPage(path22);
+function jsonLd2(path23) {
+  const page = resolveSeoPage(path23);
   const blocks = [];
   const org = {
     "@context": "https://schema.org",
@@ -80389,7 +80629,7 @@ function jsonLd2(path22) {
     description: "Independent metasearch engine comparing live prices across flights, hotels, bus, shopping, grocery, food, movies, loans, insurance, cabs, cards and banking in India."
   };
   blocks.push(JSON.stringify(org));
-  if (path22 === "/") {
+  if (path23 === "/") {
     blocks.push(JSON.stringify({
       "@context": "https://schema.org",
       "@type": "WebSite",
@@ -80465,8 +80705,8 @@ function prerenderLoader(page) {
     </div>
   </div>`;
 }
-function prerenderBody(path22) {
-  const page = resolveSeoPage(path22);
+function prerenderBody(path23) {
+  const page = resolveSeoPage(path23);
   if (!page) return "";
   const faqHtml = page.faqs.map((f) => `
     <dt>${esc11(f.q)}</dt><dd>${esc11(f.a)}</dd>`).join("");
@@ -80486,13 +80726,13 @@ function prerenderBody(path22) {
     `</section>`
   ].join("");
 }
-function enhanceHtml(html2, path22) {
-  const page = resolveSeoPage(path22);
-  const isNoindex = /^\/(admin|merchant|api)/.test(path22);
-  const thinCity = !isNoindex && !isIndexableCityPage(path22.split("?")[0].replace(/\/+$/, "") || "/");
+function enhanceHtml(html2, path23) {
+  const page = resolveSeoPage(path23);
+  const isNoindex = /^\/(admin|merchant|api)/.test(path23);
+  const thinCity = !isNoindex && !isIndexableCityPage(path23.split("?")[0].replace(/\/+$/, "") || "/");
   const title = page ? page.title : DEFAULT_TITLE;
   const desc = page ? page.description : DEFAULT_DESC;
-  const canonical = `${SEO_HOST}${(path22 || "/").split("?")[0].replace(/\/+$/, "") || "/"}`;
+  const canonical = `${SEO_HOST}${(path23 || "/").split("?")[0].replace(/\/+$/, "") || "/"}`;
   let out = html2;
   out = out.replace(/<title>[^<]*<\/title>/, `<title>${esc11(title)}</title>`);
   out = out.replace(
@@ -80526,11 +80766,11 @@ function enhanceHtml(html2, path22) {
     `<link rel="alternate" hreflang="en-in" href="${esc11(canonical)}" />`,
     `<link rel="alternate" hreflang="x-default" href="${esc11(canonical)}" />`
   ];
-  if (!isNoindex) for (const b of jsonLd2(path22)) head3.push(`<script type="application/ld+json">${b}</script>`);
+  if (!isNoindex) for (const b of jsonLd2(path23)) head3.push(`<script type="application/ld+json">${b}</script>`);
   out = out.replace("</head>", `${head3.join("\n")}
 </head>`);
   if (!isNoindex) {
-    const body = prerenderBody(path22);
+    const body = prerenderBody(path23);
     if (body) {
       out = out.replace(/<div id="root"><\/div>/, `<div id="root">${body}</div>`);
     }
@@ -80550,8 +80790,8 @@ var init_render = __esm({
 });
 
 // server.prod.ts
-var import_path12 = __toESM(require("path"), 1);
-var import_fs12 = __toESM(require("fs"), 1);
+var import_path13 = __toESM(require("path"), 1);
+var import_fs13 = __toESM(require("fs"), 1);
 var import_express6 = __toESM(require("express"), 1);
 
 // server/index.ts
@@ -80666,14 +80906,14 @@ var TRUTH_POST_PATHS = [
   "/api/trip/"
 ];
 var isMaskable = (req) => {
-  const path22 = (req.path || req.originalUrl || "").split("?")[0];
-  if (!path22.startsWith("/api/")) return false;
-  if (path22.startsWith("/api/admin")) return false;
-  if (path22.startsWith("/api/version") || path22.startsWith("/api/health")) return false;
-  if (path22.startsWith("/api/client-diag")) return false;
+  const path23 = (req.path || req.originalUrl || "").split("?")[0];
+  if (!path23.startsWith("/api/")) return false;
+  if (path23.startsWith("/api/admin")) return false;
+  if (path23.startsWith("/api/version") || path23.startsWith("/api/health")) return false;
+  if (path23.startsWith("/api/client-diag")) return false;
   if (req.method === "GET" || req.method === "HEAD") return true;
   if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH")
-    return !TRUTH_POST_PATHS.some((p) => path22.startsWith(p));
+    return !TRUTH_POST_PATHS.some((p) => path23.startsWith(p));
   return false;
 };
 function gracefulPublicStatus(app, options = {}) {
@@ -80699,8 +80939,8 @@ function gracefulPublicStatus(app, options = {}) {
         retryAfterSec: 4,
         notice: "Still gathering results from the sources. Retrying automatically."
       };
-      const path22 = String(req.path || req.originalUrl || "").split("?")[0];
-      if (options.fallbackRows && /^\/api\/(search|scrape\/live|compare)\//.test(path22)) {
+      const path23 = String(req.path || req.originalUrl || "").split("?")[0];
+      if (options.fallbackRows && /^\/api\/(search|scrape\/live|compare)\//.test(path23)) {
         const current2 = Array.isArray(masked.results) ? masked.results : [];
         if (!current2.length) {
           try {
@@ -80723,26 +80963,26 @@ function gracefulPublicStatus(app, options = {}) {
 
 // server/index.ts
 init_lastKnownGood();
-var import_path11 = __toESM(require("path"), 1);
-var import_fs11 = __toESM(require("fs"), 1);
+var import_path12 = __toESM(require("path"), 1);
+var import_fs12 = __toESM(require("fs"), 1);
 var import_express5 = __toESM(require("express"), 1);
 var import_compression = __toESM(require("compression"), 1);
 init_jsonMemo();
 
 // server/common/canonicalHost.ts
 var APEX_HOST = "try1second.com";
-function isVerificationPath(path22) {
-  return String(path22 || "").toLowerCase().startsWith("/.well-known/");
+function isVerificationPath(path23) {
+  return String(path23 || "").toLowerCase().startsWith("/.well-known/");
 }
 function apexRedirectEnabled() {
   return String(process.env.FORCE_WWW_REDIRECT || "").trim() === "1";
 }
-function shouldRedirectApexToWww(host, path22) {
+function shouldRedirectApexToWww(host, path23) {
   if (!apexRedirectEnabled()) return false;
   const h = String(host || "").toLowerCase();
   const isApex = h === APEX_HOST || new RegExp(`^${APEX_HOST.replace(/\./g, "\\.")}:\\d+$`).test(h);
   if (!isApex) return false;
-  if (isVerificationPath(String(path22 || ""))) return false;
+  if (isVerificationPath(String(path23 || ""))) return false;
   return true;
 }
 function canonicalWwwUrl(originalUrl) {
@@ -80784,15 +81024,15 @@ var lastSweep = Date.now();
 function clientKey(req) {
   return String(req.ip || req.socket?.remoteAddress || "unknown");
 }
-var defaultMatch = (path22, method) => method !== "GET" && (path22.startsWith("/api/search") || path22.startsWith("/api/scrape") || path22.startsWith("/api/out") || path22.startsWith("/api/lead"));
+var defaultMatch = (path23, method) => method !== "GET" && (path23.startsWith("/api/search") || path23.startsWith("/api/scrape") || path23.startsWith("/api/out") || path23.startsWith("/api/lead"));
 function apiRateLimit(opts) {
   const match = opts.match || defaultMatch;
   return (req, res, next) => {
     try {
-      const path22 = String(req.path || "");
-      if (!match(path22, String(req.method || "GET").toUpperCase())) return next();
+      const path23 = String(req.path || "");
+      if (!match(path23, String(req.method || "GET").toUpperCase())) return next();
       const now2 = Date.now();
-      const key = `${clientKey(req)}|${path22.split("/").slice(0, 3).join("/")}`;
+      const key = `${clientKey(req)}|${path23.split("/").slice(0, 3).join("/")}`;
       const refillPerMs = opts.limit / opts.windowMs;
       let b = buckets2.get(key);
       if (!b) {
@@ -80837,8 +81077,8 @@ init_wallBudget();
 init_loadShed();
 var KEEP_ALIVE_TIMEOUT_MS = 65e3;
 var RESPONSE_WALL_MS2 = RESPONSE_WALL_MS;
-var isApiRequest = (path22) => {
-  const p = String(path22 || "");
+var isApiRequest = (path23) => {
+  const p = String(path23 || "");
   return p === "/api" || p.startsWith("/api/");
 };
 var requestIsApi = (req) => isApiRequest(req.path) || isApiRequest(req.originalUrl || "") || isApiRequest((req.baseUrl || "") + (req.path || ""));
@@ -80981,8 +81221,8 @@ async function createApp() {
       next(err);
       return;
     }
-    const path22 = String(req?.path || req?.originalUrl || "");
-    const publicRead = path22.startsWith("/api/") && !path22.startsWith("/api/admin");
+    const path23 = String(req?.path || req?.originalUrl || "");
+    const publicRead = path23.startsWith("/api/") && !path23.startsWith("/api/admin");
     res.status(publicRead ? 200 : 400).json({
       success: false,
       ok: false,
@@ -81095,7 +81335,7 @@ async function createApp() {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.status(200).send(shareLinks.renderSharePage({ origin: "https://www.try1second.com", payload }));
   });
-  const dist = import_path11.default.resolve(__dirname2, "dist");
+  const dist = import_path12.default.resolve(__dirname2, "dist");
   {
     const { registerIndexNowRoutes: registerIndexNowRoutes2 } = await Promise.resolve().then(() => (init_indexnow(), indexnow_exports));
     registerIndexNowRoutes2(app);
@@ -81122,13 +81362,13 @@ async function createApp() {
     });
   }, 3 * 6e4).unref?.();
   app.get(/^\/google[0-9a-f]+\.html$/i, (req, res) => {
-    const name = import_path11.default.basename(req.path);
-    const candidates = [import_path11.default.join(dist, name), import_path11.default.join(process.cwd(), "public", name)];
+    const name = import_path12.default.basename(req.path);
+    const candidates = [import_path12.default.join(dist, name), import_path12.default.join(process.cwd(), "public", name)];
     for (const file of candidates) {
-      if (import_fs11.default.existsSync(file)) {
+      if (import_fs12.default.existsSync(file)) {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "public, max-age=3600");
-        res.send(import_fs11.default.readFileSync(file, "utf8"));
+        res.send(import_fs12.default.readFileSync(file, "utf8"));
         return;
       }
     }
@@ -81259,8 +81499,8 @@ async function createApp() {
       res.send(html2);
     });
   }
-  const publicDir = import_path11.default.join(process.cwd(), "public");
-  if (import_fs11.default.existsSync(publicDir)) {
+  const publicDir = import_path12.default.join(process.cwd(), "public");
+  if (import_fs12.default.existsSync(publicDir)) {
     app.use(import_express5.default.static(publicDir, {
       index: false,
       setHeaders: (res, filePath) => {
@@ -81272,11 +81512,11 @@ async function createApp() {
       }
     }));
   }
-  if (import_fs11.default.existsSync(dist)) {
+  if (import_fs12.default.existsSync(dist)) {
     let assetFiles = function() {
       if (Date.now() - assetScan.at < 3e4) return assetScan.files;
       try {
-        assetScan = { at: Date.now(), files: import_fs11.default.readdirSync(assetDir) };
+        assetScan = { at: Date.now(), files: import_fs12.default.readdirSync(assetDir) };
       } catch {
         assetScan = { at: Date.now(), files: [] };
       }
@@ -81329,8 +81569,8 @@ async function createApp() {
     const { enhanceHtml: enhanceHtml2 } = await Promise.resolve().then(() => (init_render(), render_exports));
     const { snapshotForPath: snapshotForPath2, renderSnapshotHtml: renderSnapshotHtml2, snapshotJsonLd: snapshotJsonLd2 } = await Promise.resolve().then(() => (init_liveSnapshot(), liveSnapshot_exports));
     const { isKnownPath: isKnownPath2, isSecretPortalPath: isSecretPortalPath2, markdownForPath: markdownForPath2, agentLinkHeader: agentLinkHeader2, notFoundHtml: notFoundHtml2, CONTACT_EMAIL: CONTACT_EMAIL2 } = await Promise.resolve().then(() => (init_agentReady(), agentReady_exports));
-    let baseHtml = import_fs11.default.readFileSync(import_path11.default.join(dist, "index.html"), "utf8");
-    const assetDir = import_path11.default.join(dist, "assets");
+    let baseHtml = import_fs12.default.readFileSync(import_path12.default.join(dist, "index.html"), "utf8");
+    const assetDir = import_path12.default.join(dist, "assets");
     let assetScan = { at: 0, files: [] };
     let lastIntegrityWarn = 0;
     baseHtml = healAssetRefs(baseHtml);
@@ -81389,7 +81629,7 @@ async function createApp() {
       }
       const wantsShell = acc === "" || acc.includes("text/html") || acc.includes("*/*");
       if (!wantsShell) {
-        res.sendFile(import_path11.default.join(dist, "index.html"));
+        res.sendFile(import_path12.default.join(dist, "index.html"));
         return;
       }
       if (!isKnownPath2(cleanPath)) {
@@ -81553,12 +81793,12 @@ var MIME = {
 };
 async function startWorker() {
   const bootAt = Date.now();
-  const dist = import_path12.default.resolve(process.cwd(), "dist");
+  const dist = import_path13.default.resolve(process.cwd(), "dist");
   const PORT = Number(process.env.PORT || 3e3);
   let real = null;
   let shellHtml = null;
   try {
-    shellHtml = import_fs12.default.readFileSync(import_path12.default.join(dist, "index.html"));
+    shellHtml = import_fs13.default.readFileSync(import_path13.default.join(dist, "index.html"));
   } catch {
   }
   const frontDoor = (req, res) => {
@@ -81587,10 +81827,10 @@ async function startWorker() {
       }));
     }
     if (/\.[a-z0-9]{2,5}$/i.test(clean5)) {
-      const file = import_path12.default.join(dist, clean5.replace(/^\/+/, ""));
-      if (file.startsWith(dist) && import_fs12.default.existsSync(file) && import_fs12.default.statSync(file).isFile()) {
-        res.writeHead(200, { "Content-Type": MIME[import_path12.default.extname(file).toLowerCase()] || "application/octet-stream" });
-        return import_fs12.default.createReadStream(file).pipe(res);
+      const file = import_path13.default.join(dist, clean5.replace(/^\/+/, ""));
+      if (file.startsWith(dist) && import_fs13.default.existsSync(file) && import_fs13.default.statSync(file).isFile()) {
+        res.writeHead(200, { "Content-Type": MIME[import_path13.default.extname(file).toLowerCase()] || "application/octet-stream" });
+        return import_fs13.default.createReadStream(file).pipe(res);
       }
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       return res.end("asset not found");
@@ -81607,7 +81847,7 @@ async function startWorker() {
   startSelfPing(PORT);
   const app = await createApp();
   console.log(`[try1second] boot: app ready in ${Date.now() - bootAt} ms`);
-  if (import_fs12.default.existsSync(dist)) {
+  if (import_fs13.default.existsSync(dist)) {
     app.use(import_express6.default.static(dist, {
       // index.html must never be cached (it names the current hashed bundle);
       // hashed /assets/* files are immutable and safe to cache for a year.
@@ -81621,7 +81861,7 @@ async function startWorker() {
     }));
     app.get("*", (_req, res) => {
       res.setHeader("Cache-Control", "no-store, must-revalidate");
-      res.sendFile(import_path12.default.join(dist, "index.html"));
+      res.sendFile(import_path13.default.join(dist, "index.html"));
     });
   }
   real = app;
