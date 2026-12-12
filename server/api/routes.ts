@@ -9,7 +9,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import type { VerticalId } from '../types';
 import { normalizeVerticalId } from '../search/verticalAlias';
-import { awaitSettledAnswer, catalogueFloorAnswer, peekCachedAnswer, runSearch, runSearchPolled, runSearchFast, type SearchInput } from '../search/searchOrchestrator';
+import { awaitSettledAnswer, awaitFinalAnswer, catalogueFloorAnswer, peekCachedAnswer, runSearch, runSearchPolled, runSearchFast, type SearchInput } from '../search/searchOrchestrator';
 import { runLiveSearch, liveGateStats } from '../search/liveSearchGate';
 import { clampSweepMs, RESPONSE_WALL_MS } from '../common/wallBudget';
 import { fillMoviePricesFromBand, movieAnswerIsUnpricedSnapshot } from '../search/moviesPriceFill';
@@ -2809,7 +2809,15 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // the front proxy gives up at ~12.5s, so a 26s internal deadline could never be reached - the edge
   // answered 503 and the client lost the answer it was still waiting for. The deadline now sits under
   // that wall and answers honestly instead of erroring.
-  const hardDeadlineMs = Math.max(4_000, Number(process.env.T1S_HARD_REQUEST_MS || 10_000));
+  // OWNER 12 Dec ("flights ek poll mai result ni de raha, 3 poll lagta hai ... final wala sahi aana chahiye"): MEASURED on
+  // production, a cold flights press answered 0 rows at ~9s (this timer's empty marker) and the real, complete answer
+  // (10 sellers, 205 rows) landed at ~14s, so the app painted nothing, then a partial, then the final over 3 polls.
+  // A user PRESS (`settle: true`) is a request for the complete answer, so its ceiling is the settle budget the client
+  // asked for (capped at 22s, inside the 42s the edge was measured to hold). Background polls keep the short 10s cap.
+  const pressWantsFinal = req.body?.settle === true && ['flights', 'flight'].includes(String(input.vertical || '').toLowerCase());
+  const hardDeadlineMs = pressWantsFinal
+    ? Math.max(10_000, Math.min(Number(req.body?.settleMs) || 22_000, 22_000) + 1_500)
+    : Math.max(4_000, Number(process.env.T1S_HARD_REQUEST_MS || 10_000));
   const hardTimer = setTimeout(() => {
     if (res.writableEnded || res.headersSent) return;
     liveAbort.abort();
@@ -2879,7 +2887,8 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     // body at all. Every vertical now settles inside the wall, and the pipeline keeps filling the cache
     // behind the answer, so the client's next poll/replay picks up the rest.
     const coldCeilingMs = Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 0)
-      || (['movies', 'movie', 'hotels', 'flights'].includes(String(input.vertical)) ? 8_500
+      || (pressWantsFinal ? Math.min(Number(req.body?.settleMs) || 22_000, 22_000)
+        : ['movies', 'movie', 'hotels', 'flights'].includes(String(input.vertical)) ? 8_500
         : String(input.vertical) === 'cab' ? 8_000 : 7_000);
     const coldCeiling = Math.max(2000, coldCeilingMs);
     const late = (await Promise.race([
@@ -2915,11 +2924,12 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     const wantsWait = beforeRows === 0 || (req.body?.settle === true && pending);
     if (wantsWait) {
       const budget = Math.max(3000, Math.min(
-        Number(req.body?.settleMs) || firstAnswerBudget(String(input.vertical)),
+        Number(req.body?.settleMs) || (pressWantsFinal ? 20_000 : firstAnswerBudget(String(input.vertical))),
         20_000,
       ));
+      // A flights PRESS waits for the finished set (one visible answer); every other caller keeps the fast settle.
       const settled: any = await Promise.race([
-        awaitSettledAnswer(input, budget),
+        pressWantsFinal ? awaitFinalAnswer(input, budget) : awaitSettledAnswer(input, budget),
         new Promise((resolve) => setTimeout(() => resolve(null), budget + 1200)),
       ]).catch(() => null);
       const afterRows = (settled?.results || []).length;
