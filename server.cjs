@@ -45419,6 +45419,11 @@ async function awaitFinalAnswer(input, budgetMs = 2e4) {
       await new Promise((r) => setTimeout(r, Math.min(700, Math.max(0, deadline - Date.now()))));
     }
   }
+  try {
+    const last = await Promise.race([runSearch(input), new Promise((r) => setTimeout(() => r(null), 1200))]);
+    best = richer(last, best);
+  } catch {
+  }
   return best ?? await first;
 }
 async function progressiveCatalogueResponse(vertical, inputQuery, offers, start, pending) {

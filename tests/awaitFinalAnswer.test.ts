@@ -35,3 +35,9 @@ test('awaitFinalAnswer never returns an empty marker while richer rows exist', (
   assert.match(fn, /const richer = /);
   assert.match(fn, /best = richer\(/);
 });
+
+test('a spent budget still reads what the sweep has cached by then (measured: Indore->Ahmedabad 0 rows at 21s, 217 a moment later)', () => {
+  const fn = orch.match(/export async function awaitFinalAnswer[\s\S]*?\n}\n/)![0];
+  assert.match(fn, /The budget is spent/);
+  assert.match(fn, /const last = \(await Promise\.race\(\[runSearch\(input\)/);
+});
