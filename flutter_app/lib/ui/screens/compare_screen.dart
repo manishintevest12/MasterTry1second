@@ -83,6 +83,18 @@ class _CompareScreenState extends State<CompareScreen> {
   /// `pendingRefresh` handling so a finished/exhausted chain can never leave
   /// "Checking Yatra… 8 of 9" on screen with no rows below it.
   bool _pendingFlag = false;
+
+  /// OWNER 12 Dec ("flights ek poll mai result ni de raha, 3 poll lagta hai, tab tak kuch v result dikhane se user
+  /// confuse hota hai, final wala sahi aana chaiye"): a cold flights search used to paint 2 price-less rows, then a
+  /// 130-row partial, then the final 205 rows over three polls, so cards and prices kept changing under the user.
+  /// While the server still says the flights answer is pending, the progress panel stays up and the PARTIAL cards
+  /// stay hidden; the moment the answer is final (or the poll budget ends) the whole set appears at once.
+  /// Only flights: the other verticals keep their progressive paint.
+  bool get _holdFlightsUntilFinal =>
+      _meta.id == 'flights' &&
+      _pendingFlag &&
+      (_res?.pendingRefresh ?? false) &&
+      _bgPollCount < kSearchMaxPolls;
   /// One settle read per search: after the chain gives up empty, a single
   /// non-forced fetch picks up the answer the server has since warmed.
   bool _settleDone = false;
@@ -852,7 +864,7 @@ class _CompareScreenState extends State<CompareScreen> {
               ] else if (!_loading && !_pendingFlag && _error == null) ...[
                 const SizedBox(height: 26),
                 _EmptyState(onSearch: () => _runSearch(force: true)),
-              ] else if ((_res == null || _res!.items.isEmpty) && (_loading || _pendingFlag)) ...[
+              ] else if (_holdFlightsUntilFinal || ((_res == null || _res!.items.isEmpty) && (_loading || _pendingFlag))) ...[
                 // Owner 27 Oct: no countdown any more. The progress panel (live site
                 // name, "n of N sites", advancing bar, skeleton cards) stays up for the
                 // whole acquisition and is replaced the moment real rows land.
@@ -862,7 +874,7 @@ class _CompareScreenState extends State<CompareScreen> {
               ];
 
               // Feed cards build lazily below the header list.
-              final feed = (_res != null && _res!.items.isNotEmpty)
+              final feed = (_res != null && _res!.items.isNotEmpty && !_holdFlightsUntilFinal)
                   ? _FeedBody(
                       meta: _meta,
                       res: _res!,

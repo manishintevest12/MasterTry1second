@@ -29340,6 +29340,7 @@ __export(cab_exports, {
   olaCardFare: () => olaCardFare,
   olaPickCards: () => olaPickCards,
   parseUberSessionCookie: () => parseUberSessionCookie,
+  sameCityTrip: () => sameCityTrip,
   uberCsrfToken: () => uberCsrfToken
 });
 async function rapidoLiveFaresSafe(ctx, rt, city) {
@@ -29852,6 +29853,21 @@ function olaPickCards(cards) {
   }
   return best;
 }
+function sameCityTrip(from, to) {
+  const STATE = /^(madhya pradesh|maharashtra|gujarat|rajasthan|uttar pradesh|karnataka|tamil nadu|kerala|delhi|haryana|punjab|bihar|west bengal|telangana|andhra pradesh|odisha|india|bharat)$/;
+  const clean5 = (x) => x.toLowerCase().replace(/\b(city|tahsil|tehsil|taluka|district|municipal|corporation|urban|rural|juni|old)\b/g, " ").replace(/\b\d{5,6}\b/g, " ").replace(/[^a-z\u0900-\u097f\s]/g, " ").replace(/\s+/g, " ").trim();
+  const cityOf = (label) => {
+    const parts = String(label || "").split(",").map(clean5).filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) if (!STATE.test(parts[i])) return parts[i];
+    return "";
+  };
+  const a = cityOf(from);
+  const b = cityOf(to);
+  if (!a || !b) return false;
+  const headA = clean5(String(from).split(",")[0] || "");
+  const headB = clean5(String(to).split(",")[0] || "");
+  return a === b || !!headB && headB === a || !!headA && headA === b;
+}
 async function olaRateCardFallback(ctx, rt, reason) {
   const cities = await olaCityList();
   const pFrom = rt.from.toLowerCase();
@@ -30258,6 +30274,7 @@ var init_cab = __esm({
           run: async (ctx) => {
             const rt = cabRoute(ctx);
             if (!rt) return [];
+            if (sameCityTrip(rt.from, rt.to)) return [];
             const url = `https://www.bharattaxi.com/${bharatTaxiSlug(cityFromRouteText(rt.from))}/to/${bharatTaxiSlug(cityFromRouteText(rt.to))}`;
             const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 3e4 });
             if (r.status === 404) return [];
@@ -30276,6 +30293,7 @@ var init_cab = __esm({
             const raw = String(ctx.query.rawQuery || "");
             const rt = routeFromQuery2(raw);
             if (!rt) return [];
+            if (sameCityTrip(rt.from, rt.to)) return [];
             const from = savaariRouteSlug(cityFromRouteText(rt.from));
             const to = savaariRouteSlug(cityFromRouteText(rt.to));
             const url = `https://www.savaari.com/${from}/${from}-to-${to}-cabs`;
@@ -45185,6 +45203,7 @@ var init_financeOffers = __esm({
 // server/search/searchOrchestrator.ts
 var searchOrchestrator_exports = {};
 __export(searchOrchestrator_exports, {
+  awaitFinalAnswer: () => awaitFinalAnswer,
   awaitSettledAnswer: () => awaitSettledAnswer,
   busSelfHealTtl: () => busSelfHealTtl,
   catalogueFloorAnswer: () => catalogueFloorAnswer,
@@ -45375,6 +45394,32 @@ async function awaitSettledAnswer(input, budgetMs = Number(process.env.T1S_FULL_
   const firstRows = (first?.results || []).length;
   const settledRows = (settled?.results || []).length;
   return settledRows >= firstRows ? settled : first;
+}
+async function awaitFinalAnswer(input, budgetMs = 2e4) {
+  const budget2 = Math.max(2e3, budgetMs);
+  const deadline = Date.now() + budget2;
+  const first = runSearch(input).catch(() => null);
+  let best = await Promise.race([first, new Promise((r) => setTimeout(() => r(null), Math.min(1500, budget2)))]);
+  const complete = (a) => !!a && (a.results || []).length > 0 && !a.state?.pendingRefresh;
+  if (complete(best)) return best;
+  const richer = (a, b) => (a?.results || []).length > (b?.results || []).length ? a : b;
+  while (Date.now() < deadline) {
+    const live = pipelineByQuestion.get(questionKeyOf(input));
+    const remaining = deadline - Date.now();
+    if (live) {
+      const done = await Promise.race([live.catch(() => null), new Promise((r) => setTimeout(() => r(null), remaining))]);
+      if (done) {
+        best = richer(done, best);
+        if ((done.results || []).length) return best;
+      }
+    } else {
+      const now2 = await runSearch(input).catch(() => null);
+      best = richer(now2, best);
+      if (complete(now2)) return now2;
+      await new Promise((r) => setTimeout(r, Math.min(700, Math.max(0, deadline - Date.now()))));
+    }
+  }
+  return best ?? await first;
 }
 async function progressiveCatalogueResponse(vertical, inputQuery, offers, start, pending) {
   const anyOffers = offers;
@@ -67086,7 +67131,8 @@ var init_routes = __esm({
       res.on("close", () => {
         if (!res.writableEnded) liveAbort.abort();
       });
-      const hardDeadlineMs = Math.max(4e3, Number(process.env.T1S_HARD_REQUEST_MS || 1e4));
+      const pressWantsFinal = req.body?.settle === true && ["flights", "flight"].includes(String(input.vertical || "").toLowerCase());
+      const hardDeadlineMs = pressWantsFinal ? Math.max(1e4, Math.min(Number(req.body?.settleMs) || 22e3, 22e3) + 1500) : Math.max(4e3, Number(process.env.T1S_HARD_REQUEST_MS || 1e4));
       const hardTimer = setTimeout(() => {
         if (res.writableEnded || res.headersSent) return;
         liveAbort.abort();
@@ -67129,7 +67175,7 @@ var init_routes = __esm({
             latencyMs: Date.now() - searchStart
           });
         }
-        const coldCeilingMs = Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 0) || (["movies", "movie", "hotels", "flights"].includes(String(input.vertical)) ? 8500 : String(input.vertical) === "cab" ? 8e3 : 7e3);
+        const coldCeilingMs = Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 0) || (pressWantsFinal ? Math.min(Number(req.body?.settleMs) || 22e3, 22e3) : ["movies", "movie", "hotels", "flights"].includes(String(input.vertical)) ? 8500 : String(input.vertical) === "cab" ? 8e3 : 7e3);
         const coldCeiling = Math.max(2e3, coldCeilingMs);
         const late = await Promise.race([
           searchedLive,
@@ -67161,11 +67207,11 @@ var init_routes = __esm({
         const wantsWait = beforeRows === 0 || req.body?.settle === true && pending;
         if (wantsWait) {
           const budget2 = Math.max(3e3, Math.min(
-            Number(req.body?.settleMs) || firstAnswerBudget(String(input.vertical)),
+            Number(req.body?.settleMs) || (pressWantsFinal ? 2e4 : firstAnswerBudget(String(input.vertical))),
             2e4
           ));
           const settled = await Promise.race([
-            awaitSettledAnswer(input, budget2),
+            pressWantsFinal ? awaitFinalAnswer(input, budget2) : awaitSettledAnswer(input, budget2),
             new Promise((resolve) => setTimeout(() => resolve(null), budget2 + 1200))
           ]).catch(() => null);
           const afterRows = (settled?.results || []).length;

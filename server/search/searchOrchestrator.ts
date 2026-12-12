@@ -362,6 +362,45 @@ export async function awaitSettledAnswer(
   const settledRows = ((settled as any)?.results || []).length;
   return settledRows >= firstRows ? settled : first;
 }
+/**
+ * Waits for the COMPLETE answer to this question, up to `budgetMs`, and returns the best thing it holds when the
+ * budget ends.
+ *
+ * OWNER 12 Dec ("flights ek poll mai result ni de raha, 3 poll lagta hai ... final wala sahi aana chahiye"):
+ * awaitSettledAnswer() answers as soon as ANY rows exist (owner 4 Dec, "super fast"), which is right for a background
+ * refresh but wrong for a user PRESS: the press got 2 price-less rows, then 130 rows from 8 sellers, then the final
+ * 205 rows from 10 sellers, over three polls. A press has to show the finished set once.
+ *
+ * It joins the pipeline that is ALREADY running for this exact question (never a second scrape). If none is running
+ * it starts the normal search and waits on that. A pipeline that outlives the budget does not lose anything: it
+ * keeps filling the cache and the client's next read gets it. What is returned at the budget is the richest answer
+ * seen so far, never an empty marker while rows exist.
+ */
+export async function awaitFinalAnswer(input: SearchInput, budgetMs = 20_000): Promise<SearchResponse | null> {
+  const budget = Math.max(2_000, budgetMs);
+  const deadline = Date.now() + budget;
+  const first = runSearch(input).catch(() => null);
+  let best = (await Promise.race([first, new Promise<null>((r) => setTimeout(() => r(null), Math.min(1_500, budget)))])) as SearchResponse | null;
+  const complete = (a: SearchResponse | null) => !!a && ((a as any).results || []).length > 0 && !(a as any).state?.pendingRefresh;
+  if (complete(best)) return best;
+  const richer = (a: SearchResponse | null, b: SearchResponse | null) =>
+    ((a as any)?.results || []).length > ((b as any)?.results || []).length ? a : b;
+  while (Date.now() < deadline) {
+    const live = pipelineByQuestion.get(questionKeyOf(input));
+    const remaining = deadline - Date.now();
+    if (live) {
+      const done = (await Promise.race([live.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), remaining))])) as SearchResponse | null;
+      if (done) { best = richer(done, best); if (((done as any).results || []).length) return best; }
+    } else {
+      // No pipeline registered (it just finished, or has not been created yet): read what the cache holds now.
+      const now = (await runSearch(input).catch(() => null)) as SearchResponse | null;
+      best = richer(now, best);
+      if (complete(now)) return now;
+      await new Promise((r) => setTimeout(r, Math.min(700, Math.max(0, deadline - Date.now()))));
+    }
+  }
+  return best ?? ((await first) as SearchResponse | null);
+}
 /** Newest live partial snapshot per cacheKey while a cold pipeline runs (owner 22 Oct):
  *  a re-poll must serve the sources that have ALREADY landed instead of blocking on
  *  the full pipeline. `response` memoizes the finalized partial until a newer

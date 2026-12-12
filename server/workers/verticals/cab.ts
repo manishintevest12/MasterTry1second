@@ -752,6 +752,34 @@ export function olaPickCards(cards: OlaRateCard[]): Record<string, OlaRateCard> 
   return best;
 }
 
+/**
+ * True when pickup and drop resolve to the SAME city, which makes it a local ride, not an outstation trip.
+ *
+ * The comparison runs on the clean city (last comma segment) with the administrative words stripped, because the
+ * app's drop label is "Indore City, Indore, Juni Indore Tahsil" while its pickup ends in "Indore": "indore city",
+ * "indore" and "juni indore tahsil" are one place. A state-only tail ("Madhya Pradesh") is not a city, so it never
+ * makes two different cities look the same.
+ */
+export function sameCityTrip(from: string, to: string): boolean {
+  const STATE = /^(madhya pradesh|maharashtra|gujarat|rajasthan|uttar pradesh|karnataka|tamil nadu|kerala|delhi|haryana|punjab|bihar|west bengal|telangana|andhra pradesh|odisha|india|bharat)$/;
+  const clean = (x: string) => x.toLowerCase()
+    .replace(/\b(city|tahsil|tehsil|taluka|district|municipal|corporation|urban|rural|juni|old)\b/g, ' ')
+    .replace(/\b\d{5,6}\b/g, ' ')
+    .replace(/[^a-z\u0900-\u097f\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  // Google-style labels END with the state/country ("Annapurna Rd, Indore, Madhya Pradesh 452010, India"), so the
+  // last comma segment is not the city. Walk back from the end to the first segment that is a real place name.
+  const cityOf = (label: string): string => {
+    const parts = String(label || '').split(',').map(clean).filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) if (!STATE.test(parts[i])) return parts[i];
+    return '';
+  };
+  const a = cityOf(from); const b = cityOf(to);
+  if (!a || !b) return false;
+  // A decorated drop ("Indore City, Indore, Juni Indore Tahsil") is the city when its own cleaned head equals it.
+  const headA = clean(String(from).split(',')[0] || ''); const headB = clean(String(to).split(',')[0] || '');
+  return a === b || (!!headB && headB === a) || (!!headA && headA === b);
+}
+
 /** Rate-card fallback: Ola's own published per-city fare formula + OSRM road distance. */
 async function olaRateCardFallback(ctx: any, rt: { from: string; to: string }, reason: string): Promise<any[]> {
   const cities = await olaCityList();
@@ -1111,6 +1139,10 @@ export const cabWorker: VerticalWorker = {
       run: async (ctx) => {
         const rt = cabRoute(ctx);
         if (!rt) return [];
+        // OWNER 11 Dec (video: Annapurna Road -> "Indore City", both Indore): Bharat Taxi publishes city-to-city
+        // OUTSTATION tariffs, so a trip inside one city fetched /indore/to/indore and published ₹1,900-₹5,240 fares
+        // for a ~5 km ride. A same-city trip has no outstation fare; return nothing rather than a wrong price.
+        if (sameCityTrip(rt.from, rt.to)) return [];
         const url = `https://www.bharattaxi.com/${bharatTaxiSlug(cityFromRouteText(rt.from))}/to/${bharatTaxiSlug(cityFromRouteText(rt.to))}`;
         const r = await cffiFetch(url, { impersonate: 'chrome', timeoutMs: 30_000 });
         if (r.status === 404) return []; // route not published — nothing fabricated
@@ -1129,6 +1161,8 @@ export const cabWorker: VerticalWorker = {
         const raw = String(ctx.query.rawQuery || '');
         const rt = routeFromQuery(raw);
         if (!rt) return [];
+        // Same reason as Bharat Taxi: Savaari's route pages are intercity one-way fares, never a local ride.
+        if (sameCityTrip(rt.from, rt.to)) return [];
         const from = savaariRouteSlug(cityFromRouteText(rt.from));
         const to = savaariRouteSlug(cityFromRouteText(rt.to));
         const url = `https://www.savaari.com/${from}/${from}-to-${to}-cabs`;
