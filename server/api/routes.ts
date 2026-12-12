@@ -1592,8 +1592,10 @@ apiRouter.post('/search', async (req, res) => {
   // replayed from the repeat cache on the client's next poll, so nothing is lost by not waiting here.
   // Cab keeps its own ceiling (see runLivePipeline): its partners need geocode + OSRM + a fare call, and the
   // owner requires Uber, Ola and Rapido on every cab answer. Every other vertical answers at ~2.2s.
+  // OWNER 12 Dec: 6.5 s cut the cab sweep before Ola/Rapido returned, so every local ride answered with catalogue
+  // rows and no price. The cab sweep gets the room its fare chain needs; the press waits on it (pressWantsFinal).
   const fastSweepMs = sweepVertical === 'cab'
-    ? (Number(process.env.T1S_CAB_SWEEP_MS) || 6_500)
+    ? (Number(process.env.T1S_CAB_SWEEP_MS) || 20_000)
     : (Number(process.env.T1S_FAST_SWEEP_MS) || 2_200);
   const sweepBudget = Math.max(budgetMs, clampSweepMs(Number(process.env.T1S_FULL_SWEEP_MS || fastSweepMs)));
   let response = (await awaitSettledAnswer(input, sweepBudget)) as Awaited<ReturnType<typeof runSearch>> | null;
@@ -2881,7 +2883,13 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // (10 sellers, 205 rows) landed at ~14s, so the app painted nothing, then a partial, then the final over 3 polls.
   // A user PRESS (`settle: true`) is a request for the complete answer, so its ceiling is the settle budget the client
   // asked for (capped at 22s, inside the 42s the edge was measured to hold). Background polls keep the short 10s cap.
-  const pressWantsFinal = req.body?.settle === true && ['flights', 'flight'].includes(String(input.vertical || '').toLowerCase());
+  // OWNER 12 Dec ("muje hr city, within city pura price chaiye"): cab is here for the same reason as flights.
+  // Ola's rate-card chain (geocode both ends -> OSRM distance -> rate card -> pricing) and Rapido's signed call
+  // measured ~7 s cold, while the cab sweep was cut at 6.5 s and the cold ceiling at 8 s - so a press answered
+  // from the catalogue with NO prices and the real fares only landed on a later poll. A cab press now waits for
+  // the finished sweep, which is what puts a per-pickup/per-drop fare on the first answer.
+  const pressWantsFinal = req.body?.settle === true
+    && ['flights', 'flight', 'cab'].includes(String(input.vertical || '').toLowerCase());
   const hardDeadlineMs = pressWantsFinal
     ? Math.max(10_000, Math.min(Number(req.body?.settleMs) || 22_000, 22_000) + 1_500)
     : Math.max(4_000, Number(process.env.T1S_HARD_REQUEST_MS || 10_000));
@@ -2956,7 +2964,7 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
     const coldCeilingMs = Number(process.env.T1S_COLD_SEARCH_CEILING_MS || 0)
       || (pressWantsFinal ? Math.min(Number(req.body?.settleMs) || 22_000, 22_000)
         : ['movies', 'movie', 'hotels', 'flights'].includes(String(input.vertical)) ? 8_500
-        : String(input.vertical) === 'cab' ? 8_000 : 7_000);
+        : String(input.vertical) === 'cab' ? 12_000 : 7_000);
     const coldCeiling = Math.max(2000, coldCeilingMs);
     const late = (await Promise.race([
       searchedLive,
