@@ -2723,6 +2723,27 @@ apiRouter.post('/admin/proxy-discover', authMiddleware, requireAdmin, async (req
 // 404/5xx): `/api/search/live` was the path older app versions shipped with, and some of them used GET. Both
 // methods and both paths now reach this one handler, so an old install searches instead of erroring - and the log
 // stops collecting errors no release can fix retroactively.
+/**
+ * OWNER 12 Dec ("cab vertical mai prices hr location same aa raha hai"): Bharat Taxi's city-to-city tariff
+ * (Rs 1,900-5,240) was painted on a ride INSIDE Indore at every pickup. /scrape/live answers from a replay and from
+ * a resolved cached response BEFORE runLiveSearch() runs, so the drop inside the search never saw them. It is
+ * applied here, where the payload leaves the handler.
+ */
+function dropOutstationForLocalRide(payload: any, input: any): any {
+  try {
+    if (String(input?.vertical || '').toLowerCase() !== 'cab') return payload;
+    if (!payload || !Array.isArray(payload.results)) return payload;
+    const q = String(input?.query || '');
+    const from = String(input?.from || '').trim() || q.split(/\s+to\s+/i)[0] || '';
+    const to = String(input?.to || '').trim() || q.split(/\s+to\s+/i)[1] || '';
+    if (!sameCityTrip(from, to)) return payload;
+    const OUTSTATION_ONLY = /bharat\s*taxi|savaari|quickride/i;
+    const kept = payload.results.filter((r: any) => !OUTSTATION_ONLY.test(String(r?.seller || r?.vendor || r?.provider || '')));
+    if (kept.length === payload.results.length) return payload;
+    return { ...payload, results: kept, resultsCount: kept.length };
+  } catch { return payload; }
+}
+
 apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // GET carries the same fields as query parameters; POST carries them in the body.
   const src: any = (req.method === 'GET' || req.method === 'HEAD') ? req.query : (req.body || {});
@@ -2810,7 +2831,7 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   const replayed = readLiveReplay(replayKey);
   if (replayed) {
     res.setHeader('x-t1s-replay', '1');
-    return res.json({ ...replayed.payload, latencyMs: Date.now() - searchStart });
+    return res.json(dropOutstationForLocalRide({ ...replayed.payload, latencyMs: Date.now() - searchStart }, input));
   }
   // Every answer this request produces (main, fallback, late, merged) is eligible for the replay
   // window - but only when it is complete, which writeLiveReplay decides.
@@ -2965,6 +2986,8 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
   // few seconds later. An empty (or still-scanning) answer now waits on the SAME in-flight pipeline via
   // awaitSettledAnswer - never a second scrape - and is adopted only when it is better.
   try {
+  // OWNER 12 Dec: the answer leaves here on every cached path, so the local-ride drop runs first.
+  response = dropOutstationForLocalRide(response, input);
     const beforeRows = ((response as any)?.results || []).length;
     const pending = Boolean((response as any)?.state?.pendingRefresh);
     const wantsWait = beforeRows === 0 || (req.body?.settle === true && pending);
