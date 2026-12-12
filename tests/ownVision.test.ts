@@ -94,6 +94,21 @@ test('the query comes from the product title line, not the screenshot chrome', (
   assert.equal(out.brand, 'ASUS');
 });
 
+test('stray letter shapes from a photo with no text never become a search (owner screenshot: "ie i p")', () => {
+  // A dress photo carries no printed words; OCR still returns a few letter shapes. None of these may become a query.
+  assert.equal(queryFromText(['ie i p']), null);
+  assert.equal(queryFromText(['i', 'p', 'ie']), null);
+  assert.equal(queryFromText(['Il', 'l1', 'ii']), null);
+  assert.equal(queryFromText(['eee']), null);
+  assert.equal(queryFromText(['aa bb']), null);
+  // A Myntra product page screenshot whose only readable line is the colour selector is not a product name either.
+  assert.equal(queryFromText(['Selected Color: Match Green']), null);
+  assert.equal(queryFromText(['Select Size', 'Size Chart', 'Match Green']), null);
+  // Letter confetti read off a garment photo (measured on the owner's dress image) must not become a search either.
+  assert.equal(queryFromText(['Gs bri Doms AE A le']), null);
+  assert.equal(queryFromText(['12572 a', 'W GL', '. A L', '(0)']), null);
+});
+
 test('chrome-only text yields no query instead of a fake product', () => {
   assert.equal(queryFromText(['₹1,045', 'Add to cart', 'Buy at ₹1,045', 'Select Size']), null);
   assert.equal(queryFromText([]), null);

@@ -237,7 +237,7 @@ export async function readText(buf: Buffer, timeoutMs = 15_000): Promise<{ lines
 
 const NOISE = /^(?:₹|rs\.?|mrp|price|offer|%|off|\d+%|\d+[.,]?\d*|free|delivery|add to cart|buy now|buy at|buy with|size|select|colour|color|rating|reviews?|in stock|out of stock|size chart|wishlist|share|visit store)$/i;
 /** Store chrome that carries a price or a verb: never a product name, however many letters it has. */
-const CHROME = /^(?:add to cart|buy\b|select\b|size chart|wishlist|share|visit store|delivery|emi\b|save\b|off\b|inclusive|taxes)/i;
+const CHROME = /^(?:add to cart|buy\b|select\b|size chart|wishlist|share|visit store|delivery|emi\b|save\b|off\b|inclusive|taxes|selected colou?r|select colou?r|select size|match (?:green|black|blue|red|white|brown|pink|yellow)|similar products|you may also like|ratings?\b|reviews?\b|free delivery|easy returns?|bank offer|best price|price details)/i;
 
 /**
  * Turn recognised lines into the words a shopper would type. Screenshots carry the product title on its own line and a
@@ -299,7 +299,27 @@ export function queryFromText(lines: string[]): { query: string; brand?: string 
     })
     .sort((a, b) => b.score - a.score);
   const best = scored[0].l.replace(/[^\p{L}\p{N}\s.,'"&+/()-]/gu, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 110);
-  if (best.replace(/[^a-z0-9]/gi, '').length < 4) return null;
+  /**
+   * OWNER 12 Dec (screenshot: a photo of a green dress answered the AI with the query "ie i p" and then "main andaaza
+   * nahi lagaunga"). A photo with no printed text still yields a few stray letter shapes, and the old check - "four
+   * letters somewhere" - happily turned "ie i p" into a search. A query is only accepted when it looks like words a
+   * shopper would type: at least two tokens of two or more letters, at least one real word (three letters with a
+   * vowel), and not the same one or two letters repeated.
+   */
+  const tokens = best.split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
+  const realWords = tokens.filter((t) => t.length >= 2);
+  const wordLike = tokens.filter((t) => t.length >= 3 && /[aeiouy]/i.test(t));
+  const distinct = new Set(tokens.map((t) => t.toLowerCase()));
+  if (realWords.length < 2 || wordLike.length < 1 || distinct.size < 2) return null;
+  if (best.replace(/[^a-z0-9]/gi, '').length < 5) return null;
+  /**
+   * A photo of a garment carries no printed title, and OCR answers with letter confetti ("Gs bri Doms AE A le") that
+   * still passes a "two words with a vowel" test. A line is only a product name when it contains something a title
+   * always has: a word of five or more letters, or a brand we already price. Short fragments alone are refused.
+   */
+  const longWords = tokens.filter((t) => t.length >= 5);
+  const knownBrandInLine = KNOWN_BRANDS.some((b) => b.length >= 3 && new RegExp(`\\b${b}\\b`, 'i').test(best));
+  if (!knownBrandInLine && (longWords.length < 1 || tokens.filter((t) => t.length >= 3).length < 2)) return null;
   const knownBrand = KNOWN_BRANDS.find((b) => new RegExp(`\\b${b}\\b`, 'i').test(best));
   const brand = knownBrand
     ? best.match(new RegExp(`\\b${knownBrand}\\b`, 'i'))?.[0]

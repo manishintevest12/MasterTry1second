@@ -52056,7 +52056,15 @@ function queryFromText(lines) {
     return { l, score: letters + brandish + caps + Math.min(words4.length, 12) };
   }).sort((a, b) => b.score - a.score);
   const best = scored[0].l.replace(/[^\p{L}\p{N}\s.,'"&+/()-]/gu, " ").replace(/\s{2,}/g, " ").trim().slice(0, 110);
-  if (best.replace(/[^a-z0-9]/gi, "").length < 4) return null;
+  const tokens3 = best.split(/\s+/).map((t) => t.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
+  const realWords = tokens3.filter((t) => t.length >= 2);
+  const wordLike = tokens3.filter((t) => t.length >= 3 && /[aeiouy]/i.test(t));
+  const distinct = new Set(tokens3.map((t) => t.toLowerCase()));
+  if (realWords.length < 2 || wordLike.length < 1 || distinct.size < 2) return null;
+  if (best.replace(/[^a-z0-9]/gi, "").length < 5) return null;
+  const longWords = tokens3.filter((t) => t.length >= 5);
+  const knownBrandInLine = KNOWN_BRANDS.some((b) => b.length >= 3 && new RegExp(`\\b${b}\\b`, "i").test(best));
+  if (!knownBrandInLine && (longWords.length < 1 || tokens3.filter((t) => t.length >= 3).length < 2)) return null;
   const knownBrand = KNOWN_BRANDS.find((b) => new RegExp(`\\b${b}\\b`, "i").test(best));
   const brand = knownBrand ? best.match(new RegExp(`\\b${knownBrand}\\b`, "i"))?.[0] : /(^|\s)([A-Z][A-Za-z0-9&]{2,})/.exec(best)?.[2];
   return { query: best, brand: brand || void 0 };
@@ -52080,7 +52088,7 @@ var init_ownVision = __esm({
     ocrTried = false;
     ocrInit = null;
     NOISE3 = /^(?:₹|rs\.?|mrp|price|offer|%|off|\d+%|\d+[.,]?\d*|free|delivery|add to cart|buy now|buy at|buy with|size|select|colour|color|rating|reviews?|in stock|out of stock|size chart|wishlist|share|visit store)$/i;
-    CHROME = /^(?:add to cart|buy\b|select\b|size chart|wishlist|share|visit store|delivery|emi\b|save\b|off\b|inclusive|taxes)/i;
+    CHROME = /^(?:add to cart|buy\b|select\b|size chart|wishlist|share|visit store|delivery|emi\b|save\b|off\b|inclusive|taxes|selected colou?r|select colou?r|select size|match (?:green|black|blue|red|white|brown|pink|yellow)|similar products|you may also like|ratings?\b|reviews?\b|free delivery|easy returns?|bank offer|best price|price details)/i;
     KNOWN_BRANDS = [
       "asus",
       "acer",

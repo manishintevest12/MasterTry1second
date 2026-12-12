@@ -394,7 +394,13 @@ export const PriceLensAndAssistant: React.FC = () => {
               setChat((c) => [...c.slice(-3), { from: 'me', text: `📷 ${r.query}` }]);
               runAsk(r.query);
             }}
-            onError={(m) => addToast('alert', 'Photo search', m)}
+            onError={(m) => {
+              // OWNER 12 Dec (screenshot): a photo with no readable product name used to answer with a junk query
+              // ("ie i p") and then a generic "I will not guess" reply, which read as "the AI gave no result". The
+              // honest message now arrives as an assistant turn, in the same voice, with the next thing to do.
+              setChat((c) => [...c.slice(-3), { from: 'ai', text: m }]);
+              addToast('alert', 'Photo search', m);
+            }}
           />
           <button
             type="submit"
