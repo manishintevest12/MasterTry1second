@@ -3958,128 +3958,6 @@ var init_cache = __esm({
   }
 });
 
-// server/workers/parsers/osmTravel.ts
-var osmTravel_exports = {};
-__export(osmTravel_exports, {
-  cityForPlace: () => cityForPlace,
-  cityFromRouteText: () => cityFromRouteText,
-  geocodePlace: () => geocodePlace,
-  overpassHotelQuery: () => overpassHotelQuery,
-  parseOverpassHotels: () => parseOverpassHotels,
-  photonGeocode: () => photonGeocode
-});
-async function osmFetch(url, init = {}, attempts = 3) {
-  let lastError;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await fetch(url, init);
-    } catch (e2) {
-      lastError = e2;
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
-    }
-  }
-  throw lastError;
-}
-async function photonGeocode(name) {
-  const res = await osmFetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
-  if (!res.ok) return null;
-  const json = await res.json();
-  const features = json?.features || [];
-  if (features.length === 0) return null;
-  const inIndiaBbox = (f2) => {
-    const [lon, lat] = f2.geometry.coordinates;
-    return lat > 6 && lat < 37 && lon > 68 && lon < 98;
-  };
-  const f = features.find((x) => x?.properties?.countrycode === "IN") || features.find(inIndiaBbox) || features[0];
-  return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], label: name };
-}
-function cityFromRouteText(place) {
-  const noPin = place.replace(/\(\s*\d{6}\s*\)/g, " ");
-  const parts = noPin.split(",").map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
-  return (parts.length ? parts[parts.length - 1] : noPin.replace(/\s+/g, " ").trim()) || place.trim();
-}
-async function cityForPlace(place) {
-  const clean5 = cityFromRouteText(place);
-  const pin = place.match(/\((\d{6})\)/)?.[1];
-  if (!pin) return clean5 || null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await osmFetch(`https://api.postalpincode.in/pincode/${pin}`);
-      if (res.ok) {
-        const j = await res.json();
-        const po = j?.[0]?.PostOffice?.[0];
-        const district = po?.District || po?.Block || null;
-        if (district) return /delhi/i.test(district) ? "New Delhi" : String(district);
-      }
-      await new Promise((r) => setTimeout(r, 400));
-    } catch {
-      await new Promise((r) => setTimeout(r, 400));
-    }
-  }
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?postalcode=${pin}&countrycodes=in&format=jsonv2&limit=1`,
-      { headers: { "User-Agent": "Try1Second/1.0" } }
-    );
-    if (res.ok) {
-      const rows = await res.json() || [];
-      if (rows.length) {
-        const parts = String(rows[0].display_name || "").split(",").map((x) => x.trim()).filter(Boolean);
-        const district = parts.length >= 4 ? parts[parts.length - 3] : parts[1];
-        if (district && !/^\d+$/.test(district)) return /delhi/i.test(district) ? "New Delhi" : district;
-      }
-    }
-  } catch {
-  }
-  return clean5 || null;
-}
-async function geocodePlace(name) {
-  const a = await photonGeocode(name);
-  if (a) return a;
-  const city = cityFromRouteText(name);
-  return city !== name ? photonGeocode(city) : null;
-}
-function parseOverpassHotels(json, source, city, bbox, queryUrl) {
-  const els = Array.isArray(json?.elements) ? json.elements : [];
-  const out = [];
-  for (const e2 of els) {
-    const name = e2.tags?.name;
-    if (!name) continue;
-    const coords = e2.type === "node" ? { lat: e2.lat, lon: e2.lon } : e2.center;
-    const kind = e2.tags.tourism || "hotel";
-    const stars = e2.tags.stars ? String(parseInt(e2.tags.stars, 10) || "") : "";
-    out.push(newRawItem(source, {
-      title: name.slice(0, 200),
-      seller: "OpenStreetMap (ODbL)",
-      sellerUrl: e2.tags.website || e2.tags["contact:website"] || `https://www.openstreetmap.org/${e2.type}/${e2.id}`,
-      currency: "INR",
-      location: { city },
-      attributes: {
-        property_type: kind,
-        ...stars ? { stars } : {},
-        ...e2.tags.phone || e2.tags["contact:phone"] ? { phone: (e2.tags.phone || e2.tags["contact:phone"]).slice(0, 40) } : {},
-        ...e2.tags["addr:street"] ? { address: e2.tags["addr:street"].slice(0, 120) } : {},
-        ...coords ? { lat: coords.lat.toFixed(5), lon: coords.lon.toFixed(5) } : {},
-        osm_license: "Data (c) OpenStreetMap contributors, ODbL"
-      },
-      evidence: {
-        sourceUrl: queryUrl,
-        sourceReference: `osm:${e2.type}/${e2.id}`,
-        extractedFields: ["title", "location", ...stars ? ["stars"] : [], ...e2.tags.phone ? ["phone"] : []]
-      }
-    }));
-  }
-  return out.slice(0, 60);
-}
-function overpassHotelQuery(bbox) {
-  return `[out:json][timeout:20];nwr[tourism~"^(hotel|guest_house|hostel|resort|motel)$"](${bbox});out 80 tags center;`;
-}
-var init_osmTravel = __esm({
-  "server/workers/parsers/osmTravel.ts"() {
-    init_contract();
-  }
-});
-
 // server/common/cityAlias.ts
 function cityVariants(city) {
   const n = norm2(city);
@@ -4434,6 +4312,128 @@ var init_cityAlias = __esm({
       "sikar",
       "jhunjhunu"
     ]);
+  }
+});
+
+// server/workers/parsers/osmTravel.ts
+var osmTravel_exports = {};
+__export(osmTravel_exports, {
+  cityForPlace: () => cityForPlace,
+  cityFromRouteText: () => cityFromRouteText,
+  geocodePlace: () => geocodePlace,
+  overpassHotelQuery: () => overpassHotelQuery,
+  parseOverpassHotels: () => parseOverpassHotels,
+  photonGeocode: () => photonGeocode
+});
+async function osmFetch(url, init = {}, attempts = 3) {
+  let lastError;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e2) {
+      lastError = e2;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
+    }
+  }
+  throw lastError;
+}
+async function photonGeocode(name) {
+  const res = await osmFetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
+  if (!res.ok) return null;
+  const json = await res.json();
+  const features = json?.features || [];
+  if (features.length === 0) return null;
+  const inIndiaBbox = (f2) => {
+    const [lon, lat] = f2.geometry.coordinates;
+    return lat > 6 && lat < 37 && lon > 68 && lon < 98;
+  };
+  const f = features.find((x) => x?.properties?.countrycode === "IN") || features.find(inIndiaBbox) || features[0];
+  return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], label: name };
+}
+function cityFromRouteText(place) {
+  const noPin = place.replace(/\(\s*\d{6}\s*\)/g, " ");
+  const parts = noPin.split(",").map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return (parts.length ? parts[parts.length - 1] : noPin.replace(/\s+/g, " ").trim()) || place.trim();
+}
+async function cityForPlace(place) {
+  const clean5 = cityFromRouteText(place);
+  const pin = place.match(/\((\d{6})\)/)?.[1];
+  if (!pin) return clean5 || null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await osmFetch(`https://api.postalpincode.in/pincode/${pin}`);
+      if (res.ok) {
+        const j = await res.json();
+        const po = j?.[0]?.PostOffice?.[0];
+        const district = po?.District || po?.Block || null;
+        if (district) return /delhi/i.test(district) ? "New Delhi" : String(district);
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    } catch {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?postalcode=${pin}&countrycodes=in&format=jsonv2&limit=1`,
+      { headers: { "User-Agent": "Try1Second/1.0" } }
+    );
+    if (res.ok) {
+      const rows = await res.json() || [];
+      if (rows.length) {
+        const parts = String(rows[0].display_name || "").split(",").map((x) => x.trim()).filter(Boolean);
+        const district = parts.length >= 4 ? parts[parts.length - 3] : parts[1];
+        if (district && !/^\d+$/.test(district)) return /delhi/i.test(district) ? "New Delhi" : district;
+      }
+    }
+  } catch {
+  }
+  return clean5 || null;
+}
+async function geocodePlace(name) {
+  const a = await photonGeocode(name);
+  if (a) return a;
+  const city = cityFromRouteText(name);
+  return city !== name ? photonGeocode(city) : null;
+}
+function parseOverpassHotels(json, source, city, bbox, queryUrl) {
+  const els = Array.isArray(json?.elements) ? json.elements : [];
+  const out = [];
+  for (const e2 of els) {
+    const name = e2.tags?.name;
+    if (!name) continue;
+    const coords = e2.type === "node" ? { lat: e2.lat, lon: e2.lon } : e2.center;
+    const kind = e2.tags.tourism || "hotel";
+    const stars = e2.tags.stars ? String(parseInt(e2.tags.stars, 10) || "") : "";
+    out.push(newRawItem(source, {
+      title: name.slice(0, 200),
+      seller: "OpenStreetMap (ODbL)",
+      sellerUrl: e2.tags.website || e2.tags["contact:website"] || `https://www.openstreetmap.org/${e2.type}/${e2.id}`,
+      currency: "INR",
+      location: { city },
+      attributes: {
+        property_type: kind,
+        ...stars ? { stars } : {},
+        ...e2.tags.phone || e2.tags["contact:phone"] ? { phone: (e2.tags.phone || e2.tags["contact:phone"]).slice(0, 40) } : {},
+        ...e2.tags["addr:street"] ? { address: e2.tags["addr:street"].slice(0, 120) } : {},
+        ...coords ? { lat: coords.lat.toFixed(5), lon: coords.lon.toFixed(5) } : {},
+        osm_license: "Data (c) OpenStreetMap contributors, ODbL"
+      },
+      evidence: {
+        sourceUrl: queryUrl,
+        sourceReference: `osm:${e2.type}/${e2.id}`,
+        extractedFields: ["title", "location", ...stars ? ["stars"] : [], ...e2.tags.phone ? ["phone"] : []]
+      }
+    }));
+  }
+  return out.slice(0, 60);
+}
+function overpassHotelQuery(bbox) {
+  return `[out:json][timeout:20];nwr[tourism~"^(hotel|guest_house|hostel|resort|motel)$"](${bbox});out 80 tags center;`;
+}
+var init_osmTravel = __esm({
+  "server/workers/parsers/osmTravel.ts"() {
+    init_contract();
   }
 });
 
@@ -9362,19 +9362,9 @@ function olaPickCards(cards) {
   return best;
 }
 function sameCityTrip(from, to) {
-  const STATE = /^(madhya pradesh|maharashtra|gujarat|rajasthan|uttar pradesh|karnataka|tamil nadu|kerala|delhi|haryana|punjab|bihar|west bengal|telangana|andhra pradesh|odisha|india|bharat)$/;
-  const clean5 = (x) => x.toLowerCase().replace(/\b(city|tahsil|tehsil|taluka|district|municipal|corporation|urban|rural|juni|old)\b/g, " ").replace(/\b\d{5,6}\b/g, " ").replace(/[^a-z\u0900-\u097f\s]/g, " ").replace(/\s+/g, " ").trim();
-  const cityOf = (label) => {
-    const parts = String(label || "").split(",").map(clean5).filter(Boolean);
-    for (let i = parts.length - 1; i >= 0; i--) if (!STATE.test(parts[i])) return parts[i];
-    return "";
-  };
-  const a = cityOf(from);
-  const b = cityOf(to);
-  if (!a || !b) return false;
-  const headA = clean5(String(from).split(",")[0] || "");
-  const headB = clean5(String(to).split(",")[0] || "");
-  return a === b || !!headB && headB === a || !!headA && headA === b;
+  const a = canonicalCity(String(from || ""));
+  const b = canonicalCity(String(to || ""));
+  return !!a && a.toLowerCase() === b.toLowerCase();
 }
 async function olaRateCardFallback(ctx, rt, reason) {
   const cities = await olaCityList();
@@ -9455,6 +9445,7 @@ var init_cab = __esm({
     init_cache();
     init_logger();
     init_contract();
+    init_cityAlias();
     init_osmTravel();
     init_geoProxy();
     init_rapidoCabs();
