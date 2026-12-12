@@ -399,6 +399,13 @@ export async function awaitFinalAnswer(input: SearchInput, budgetMs = 20_000): P
       await new Promise((r) => setTimeout(r, Math.min(700, Math.max(0, deadline - Date.now()))));
     }
   }
+  // The budget is spent. The sweep keeps writing to the cache after the last poll above, and measured 12 Dec a cold
+  // Indore->Ahmedabad press ended at 21 s with 0 rows while the finished 217-row answer was in the cache a moment later.
+  // One last read of what is held NOW, taking the richest of it and everything seen so far.
+  try {
+    const last = (await Promise.race([runSearch(input), new Promise<null>((r) => setTimeout(() => r(null), 1_200))])) as SearchResponse | null;
+    best = richer(last, best);
+  } catch { /* the last read is an improvement, never a blocker */ }
   return best ?? ((await first) as SearchResponse | null);
 }
 /** Newest live partial snapshot per cacheKey while a cold pipeline runs (owner 22 Oct):
