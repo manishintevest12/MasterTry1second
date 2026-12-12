@@ -51780,6 +51780,189 @@ var init_liveReplay = __esm({
   }
 });
 
+// server/images/identifyProduct.ts
+function sanitizeQuery(q5) {
+  return String(q5 || "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").replace(/[<>]/g, "").trim().slice(0, 120);
+}
+function parseJsonLoose(text2) {
+  const raw = String(text2 || "").trim();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+  }
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+  if (fenced) {
+    try {
+      return JSON.parse(fenced[1]);
+    } catch {
+    }
+  }
+  const brace = raw.indexOf("{");
+  const last = raw.lastIndexOf("}");
+  if (brace >= 0 && last > brace) {
+    try {
+      return JSON.parse(raw.slice(brace, last + 1));
+    } catch {
+    }
+  }
+  return null;
+}
+function shape2(j, provider) {
+  const query = sanitizeQuery(j?.query);
+  if (!query) {
+    return { ok: false, reason: "no_match", provider, note: "The photo did not show a product we can price." };
+  }
+  const vertical = String(j?.vertical || "").toLowerCase();
+  const attrs = {};
+  for (const [k, v] of Object.entries(j?.attributes || {})) {
+    const val = String(v ?? "").trim().slice(0, 40);
+    if (val) attrs[String(k).slice(0, 24)] = val;
+  }
+  const confidence = Number(j?.confidence);
+  return {
+    ok: true,
+    query,
+    brand: String(j?.brand || "").trim().slice(0, 60) || void 0,
+    model: String(j?.model || "").trim().slice(0, 80) || void 0,
+    vertical: VERTICALS.has(vertical) ? vertical : "ecommerce",
+    attributes: Object.keys(attrs).length ? attrs : void 0,
+    confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : void 0,
+    provider
+  };
+}
+async function callGemini(key, mime, base64) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: mime, data: base64 } }] }],
+      generationConfig: { temperature: 0.1, responseMimeType: "application/json", maxOutputTokens: 400 }
+    }),
+    signal: AbortSignal.timeout(2e4)
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    log.warn("ImageSearch", "gemini vision call failed", { status: res.status, body: body.slice(0, 160) });
+    return { ok: false, reason: "provider_error", provider: "gemini" };
+  }
+  const j = await res.json().catch(() => null);
+  const text2 = (j?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || "").join("");
+  const parsed = parseJsonLoose(text2);
+  if (!parsed) return { ok: false, reason: "provider_error", provider: "gemini" };
+  return shape2(parsed, "gemini");
+}
+async function callOpenAI(key, mime, base64) {
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      temperature: 0.1,
+      response_format: { type: "json_object" },
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: PROMPT },
+          { type: "image_url", image_url: { url: `data:${mime};base64,${base64}` } }
+        ]
+      }]
+    }),
+    signal: AbortSignal.timeout(2e4)
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    log.warn("ImageSearch", "openai vision call failed", { status: res.status, body: body.slice(0, 160) });
+    return { ok: false, reason: "provider_error", provider: "openai" };
+  }
+  const j = await res.json().catch(() => null);
+  const parsed = parseJsonLoose(j?.choices?.[0]?.message?.content || "");
+  if (!parsed) return { ok: false, reason: "provider_error", provider: "openai" };
+  return shape2(parsed, "openai");
+}
+function visionConfigured() {
+  return Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY);
+}
+async function identifyProductFromImage(dataUrl, mime) {
+  const raw = String(dataUrl || "");
+  let declaredMime = String(mime || "").toLowerCase();
+  let base64 = raw;
+  const dataMatch = /^data:([a-z0-9.+/-]+);base64,(.*)$/i.exec(raw);
+  if (dataMatch) {
+    declaredMime = dataMatch[1].toLowerCase();
+    base64 = dataMatch[2];
+  }
+  base64 = base64.replace(/\s+/g, "");
+  const allowed = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+  if (!allowed.has(declaredMime)) {
+    return { ok: false, reason: "bad_image", note: "Upload a JPEG, PNG or WebP photo." };
+  }
+  if (!base64 || base64.length < 256 || base64.length > 8e6) {
+    return { ok: false, reason: "bad_image", note: "That image is empty or too large. Try a smaller photo." };
+  }
+  const gemini = process.env.GEMINI_API_KEY || "";
+  const openai = process.env.OPENAI_API_KEY || "";
+  if (!gemini && !openai) {
+    return {
+      ok: false,
+      reason: "vision_unconfigured",
+      note: "Image search needs a vision key (GEMINI_API_KEY). Until it is set, paste the product link or type the name."
+    };
+  }
+  try {
+    if (gemini) {
+      const out = await callGemini(gemini, declaredMime, base64);
+      if (out.ok || out.reason === "no_match") return out;
+      if (!openai) return out;
+    }
+    return await callOpenAI(openai, declaredMime, base64);
+  } catch (e2) {
+    log.warn("ImageSearch", "vision provider threw", { error: String(e2?.message || e2).slice(0, 160) });
+    return { ok: false, reason: "provider_error", note: "The vision service did not answer. Try again in a moment." };
+  }
+}
+var VERTICALS, PROMPT;
+var init_identifyProduct = __esm({
+  "server/images/identifyProduct.ts"() {
+    init_logger();
+    VERTICALS = /* @__PURE__ */ new Set([
+      "ecommerce",
+      "grocery",
+      "food",
+      "movie",
+      "hotels",
+      "flights",
+      "bus",
+      "cab",
+      "creditcards",
+      "loans",
+      "insurance",
+      "banking",
+      "nearby",
+      "giftcards",
+      "coupons"
+    ]);
+    PROMPT = `You identify a product from a shopper's photo for an Indian price-comparison site.
+
+Return STRICT JSON only, no prose, in this shape:
+{"query":"<the words a shopper would type to find THIS exact product>","brand":"<brand or empty>","model":"<model/name or empty>","vertical":"ecommerce|grocery|food|movie|hotels|flights|bus|cab|creditcards|loans|insurance|banking|giftcards|coupons","attributes":{"color":"","size":"","capacity":"","type":""},"confidence":0.0}
+
+Rules:
+- "query" must be what an Indian shopping search needs: brand + product type + the distinguishing details visible in the
+  photo (model number, capacity, colour, size, material). Keep it under 90 characters. No prices, no seller names, no
+  marketing words.
+- Only state what the photo shows. If a detail is unreadable (a size label, a model number), leave it out rather than
+  guessing.
+- A clothing or footwear photo: include the type and the visible colour/pattern ("green embroidered button-down midi
+  dress"), never the model's identity.
+- A laptop/phone/electronics photo: include the brand and model only when they are actually readable or unmistakable.
+- If the photo does not contain a shoppable product (a person's face only, a landscape, a screenshot of text), set
+  "query" to "" and "confidence" to 0.
+- "vertical" is the closest of the listed ids; use "ecommerce" for general products.`;
+  }
+});
+
 // server/lens/productLink.ts
 function isSafePublicUrl(raw) {
   let u;
@@ -52848,7 +53031,7 @@ function normaliseEvent(raw, opts = {}) {
   const sessionId = sessionToken(raw.sessionId ?? raw.session_id);
   if (!sessionId) return null;
   const verticalRaw = String(raw.vertical || "").trim().toLowerCase();
-  const vertical = VERTICALS.has(verticalRaw) ? verticalRaw : verticalRaw ? "other" : "";
+  const vertical = VERTICALS2.has(verticalRaw) ? verticalRaw : verticalRaw ? "other" : "";
   const userId = Number(raw.userId ?? raw.user_id ?? opts.userId ?? 0);
   const value = Number(raw.value);
   let meta = "";
@@ -52985,7 +53168,7 @@ async function funnelReport(daysInput, maxRows = 5e4, storeOverride) {
     repeatSessions: { sessions: sessions.size, returning, rate: pct(returning, sessions.size) }
   };
 }
-var import_node_crypto8, FUNNEL_EVENTS, VERTICALS, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
+var import_node_crypto8, FUNNEL_EVENTS, VERTICALS2, EMAIL_RE, LONG_DIGITS_RE, WINDOW_MS, MAX_PER_WINDOW, budget, EMPTY, pct;
 var init_funnel = __esm({
   "server/growth/funnel.ts"() {
     import_node_crypto8 = require("node:crypto");
@@ -53010,7 +53193,7 @@ var init_funnel = __esm({
       "push_open"
       // a push notification was opened
     ];
-    VERTICALS = /* @__PURE__ */ new Set([
+    VERTICALS2 = /* @__PURE__ */ new Set([
       "grocery",
       "ecommerce",
       "flights",
@@ -64131,7 +64314,7 @@ function validateLead(i) {
     const email = str4(i.email, 160);
     if (!email) return { ok: false, error: "Email is required" };
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Enter a valid email address" };
-    if (i.vertical && !VERTICALS2.includes(i.vertical)) return { ok: false, error: "Unsupported vertical" };
+    if (i.vertical && !VERTICALS3.includes(i.vertical)) return { ok: false, error: "Unsupported vertical" };
     if (i.accountType && !["savings", "current", "demat"].includes(String(i.accountType))) return { ok: false, error: "Account type must be savings, current or demat" };
   }
   return { ok: true, clean: { ...i, firstName: firstName || void 0, lastName: lastName || void 0 } };
@@ -64196,12 +64379,12 @@ async function updateLeadStatus(id, status) {
   const s = ["new", "contacted", "converted", "closed"].includes(status) ? status : "new";
   await getStore().execute("UPDATE leads SET status = ? WHERE id = ?", [s, Number(id) || 0]);
 }
-var ensured4, VERTICALS2, str4;
+var ensured4, VERTICALS3, str4;
 var init_leads = __esm({
   "server/marketing/leads.ts"() {
     init_db();
     ensured4 = false;
-    VERTICALS2 = ["loans", "insurance", "creditcards", "account"];
+    VERTICALS3 = ["loans", "insurance", "creditcards", "account"];
     str4 = (v, max) => {
       const s = String(v ?? "").trim();
       return s ? s.slice(0, max) : null;
@@ -65695,7 +65878,7 @@ async function buildTopPicksList() {
   try {
     const { listTopPicks: listTopPicks2 } = await Promise.resolve().then(() => (init_placements(), placements_exports));
     const { itemFromOffer: itemFromOffer2, imageFromAttributes: imageFromAttributes2, fetchVerticalOffers: fetchVerticalOffers2, pickTopOfferRow: pickTopOfferRow2, ageDays: ageDays2, logoAnswers: logoAnswers2, realMerchantDomain: realMerchantDomain2, nameDomainOf: nameDomainOf2 } = await Promise.resolve().then(() => (init_showcase(), showcase_exports));
-    const VERTICALS4 = [
+    const VERTICALS5 = [
       "ecommerce",
       "grocery",
       "food",
@@ -65732,7 +65915,7 @@ async function buildTopPicksList() {
         // admin-curated pick
       });
     }
-    for (const v of VERTICALS4) {
+    for (const v of VERTICALS5) {
       if (covered.has(v)) continue;
       const rows = await fetchVerticalOffers2(v, 300);
       const row = pickTopOfferRow2(rows);
@@ -65955,6 +66138,7 @@ var init_routes = __esm({
     init_jsonMemo();
     init_settings();
     init_registry();
+    init_identifyProduct();
     init_productLink();
     init_assistantIntent();
     init_assistantAnswer();
@@ -67565,6 +67749,51 @@ var init_routes = __esm({
         pendingRefresh: stillPending,
         resultsCount: grouped.length,
         latencyMs: response.latencyMs
+      });
+    });
+    apiRouter.post("/scan/image", async (req, res) => {
+      const started4 = Date.now();
+      const image = String(req.body?.image || "");
+      const mime = String(req.body?.mime || "");
+      if (!image) return res.status(400).json({ success: false, ok: false, error: "An image is required." });
+      const identified = await identifyProductFromImage(image, mime);
+      if (!identified.ok) {
+        return res.json({
+          success: true,
+          ok: false,
+          reason: identified.reason || "no_match",
+          message: identified.note || "We could not read a product in that photo.",
+          visionConfigured: visionConfigured(),
+          latencyMs: Date.now() - started4
+        });
+      }
+      let items = [];
+      let vertical = identified.vertical || "ecommerce";
+      try {
+        const input = {
+          query: String(identified.query || ""),
+          vertical: normalizeVerticalId(vertical),
+          city: String(req.body?.city || req.body?.location && req.body.location.city || "" || "") || void 0,
+          pincode: req.body?.pincode ? String(req.body.pincode) : void 0
+        };
+        const answer = await withHardCap(runSearchPolled(input, 14e3), 16e3, null);
+        items = answer?.results || [];
+        vertical = String(answer?.query?.vertical || input.vertical || vertical);
+      } catch {
+      }
+      return res.json({
+        success: true,
+        ok: true,
+        query: identified.query,
+        brand: identified.brand,
+        model: identified.model,
+        vertical,
+        attributes: identified.attributes,
+        confidence: identified.confidence,
+        provider: identified.provider,
+        results: items,
+        resultsCount: items.length,
+        latencyMs: Date.now() - started4
       });
     });
     apiRouter.post("/scan/url", async (req, res) => {
@@ -76588,10 +76817,10 @@ var init_brandPage = __esm({
 
 // server/seo/data.ts
 function seoVerticals() {
-  return VERTICALS3.map((v) => ({ slug: v.slug, label: v.label, title: v.title, description: v.description, h1: v.h1, intro: v.intro, faqs: v.faqs }));
+  return VERTICALS4.map((v) => ({ slug: v.slug, label: v.label, title: v.title, description: v.description, h1: v.h1, intro: v.intro, faqs: v.faqs }));
 }
 function verticalBySlug(slug5) {
-  return VERTICALS3.find((v) => v.slug === slug5.replace(/\/$/, ""));
+  return VERTICALS4.find((v) => v.slug === slug5.replace(/\/$/, ""));
 }
 function routeSlug(a, b, noun) {
   return `${a}-to-${b}-${noun}`;
@@ -76621,11 +76850,11 @@ function listSeoPaths(includeThin = false) {
     "/plan-my-trip"
   ];
   paths.push("/answers");
-  for (const v of VERTICALS3) {
+  for (const v of VERTICALS4) {
     paths.push(`/best/${v.slug}`);
     for (const st of ANSWER_STATES) paths.push(`/best/${v.slug}/${st.slug}`);
   }
-  for (const v of VERTICALS3) {
+  for (const v of VERTICALS4) {
     paths.push(`/${v.slug}`);
     if (v.id === "hotels" || v.id === "grocery" || v.id === "food" || v.id === "movie" || v.id === "cab") {
       for (const c of CITIES) paths.push(`/${v.slug}/${c.slug}`);
@@ -76791,8 +77020,8 @@ function resolveSeoPage(path22) {
       // for each vertical, and the state-by-state answers index. Every one of those is crawlable text,
       // so link equity flows from the strongest page on the site into the whole answer layer.
       links: [
-        ...VERTICALS3.map((v) => ({ label: `${v.label} comparison`, href: `/${v.slug}` })),
-        ...VERTICALS3.map((v) => ({ label: `Best ${v.label.toLowerCase()} comparison in India`, href: `/best/${v.slug}` })),
+        ...VERTICALS4.map((v) => ({ label: `${v.label} comparison`, href: `/${v.slug}` })),
+        ...VERTICALS4.map((v) => ({ label: `Best ${v.label.toLowerCase()} comparison in India`, href: `/best/${v.slug}` })),
         ...intentLinksFor(""),
         { label: "Compare answers for every vertical and state", href: "/answers" },
         // OWNER 10 Nov: the spaced brand page is reachable from the home page's own link block.
@@ -77052,7 +77281,7 @@ function seoLinksFor(verticalPath) {
   }
   return links;
 }
-var SEO_HOST, CITIES, TOP_CITIES, topCities, IATA3, FLIGHT_ROUTES, BUS_ROUTES, VERTICALS3, ECOM_CATS, LOAN_TYPES, INSURANCE_TYPES, CARD_TYPES, BANKING_TYPES, titleCase2, cityName, cityList, INTENT_LINKS, INTENT_GENERAL;
+var SEO_HOST, CITIES, TOP_CITIES, topCities, IATA3, FLIGHT_ROUTES, BUS_ROUTES, VERTICALS4, ECOM_CATS, LOAN_TYPES, INSURANCE_TYPES, CARD_TYPES, BANKING_TYPES, titleCase2, cityName, cityList, INTENT_LINKS, INTENT_GENERAL;
 var init_data = __esm({
   "server/seo/data.ts"() {
     init_guides();
@@ -77214,7 +77443,7 @@ var init_data = __esm({
       ["amritsar", "chandigarh"],
       ["delhi", "haridwar"]
     ];
-    VERTICALS3 = [
+    VERTICALS4 = [
       {
         id: "flights",
         slug: "flights",
@@ -80718,7 +80947,7 @@ async function createApp() {
     };
     next();
   });
-  app.use(["/api/admin/merchant-logos", "/api/admin/home-banners", "/api/admin/promo-offers"], lenientJsonBody("8mb"));
+  app.use(["/api/admin/merchant-logos", "/api/admin/home-banners", "/api/admin/promo-offers", "/api/scan/image"], lenientJsonBody("8mb"));
   app.use(lenientJsonBody("256kb"));
   app.use(apiRateLimit({ limit: 90, windowMs: 6e4 }));
   app.use((req, res, next) => {

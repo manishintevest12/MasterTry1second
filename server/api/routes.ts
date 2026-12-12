@@ -73,6 +73,7 @@ import { liveReplayStats, readLiveReplay, writeLiveReplay } from './liveReplay';
 import { jsonMemoStats } from '../common/jsonMemo';
 import { assertProductionReadiness, settings } from '../common/settings';
 import { loadSourcesFromDb } from '../sources/registry';
+import { identifyProductFromImage, visionConfigured } from '../images/identifyProduct';
 import { resolveProductFromLink, extractUrl, isSafePublicUrl, searchableTitle, normalizeTypedProductQuery, slugSearchQuery } from '../lens/productLink';
 import { interpretAssistantQuestion } from '../lens/assistantIntent';
 import { buildAssistantSearch, shapeAssistantAnswer, toAssistantRows, altShelfQuery } from '../lens/assistantAnswer';
@@ -3425,6 +3426,63 @@ function verticalForScanUrl(url: string, domain: string): string {
   if (/(bankbazaar|paisabazaar|kreditbee|moneyview|navi)/.test(u)) return 'loans';
   return 'ecommerce';
 }
+
+/**
+ * IMAGE SEARCH (owner 12 Dec 2026: "home page pr ... image upload kr ke v product ko dhoonde. aur ask try1second ai ke
+ * andar v image upload kr ke dhoonde").
+ *
+ * The photo is read into the words a shopper would type (see images/identifyProduct.ts), and those words are then
+ * searched by the SAME live pipeline as a typed query - the response carries the identified query so the client can
+ * show exactly what we searched, plus the live rows so the user lands on prices immediately.
+ *
+ * Honest failure is part of the contract: no vision key -> reason 'vision_unconfigured' (the client falls back to the
+ * link/name inputs), an unreadable photo -> 'no_match'. No product is ever guessed.
+ */
+apiRouter.post('/scan/image', async (req, res) => {
+  const started = Date.now();
+  const image = String(req.body?.image || '');
+  const mime = String(req.body?.mime || '');
+  if (!image) return res.status(400).json({ success: false, ok: false, error: 'An image is required.' });
+  const identified = await identifyProductFromImage(image, mime);
+  if (!identified.ok) {
+    return res.json({
+      success: true,
+      ok: false,
+      reason: identified.reason || 'no_match',
+      message: identified.note || 'We could not read a product in that photo.',
+      visionConfigured: visionConfigured(),
+      latencyMs: Date.now() - started,
+    });
+  }
+  // The identified words go through the live metasearch, so every row below is a real seller price.
+  let items: any[] = [];
+  let vertical = identified.vertical || 'ecommerce';
+  try {
+    const input: SearchInput = {
+      query: String(identified.query || ''),
+      vertical: normalizeVerticalId(vertical) as SearchInput['vertical'],
+      city: String((req.body?.city || (req.body?.location && req.body.location.city) || '') || '') || undefined,
+      pincode: req.body?.pincode ? String(req.body.pincode) : undefined,
+    };
+    const answer: any = await withHardCap(runSearchPolled(input, 14_000), 16_000, null as any);
+    items = (answer?.results || []) as any[];
+    vertical = String(answer?.query?.vertical || input.vertical || vertical);
+  } catch { /* the identification still stands; the client can retry the search */ }
+  return res.json({
+    success: true,
+    ok: true,
+    query: identified.query,
+    brand: identified.brand,
+    model: identified.model,
+    vertical,
+    attributes: identified.attributes,
+    confidence: identified.confidence,
+    provider: identified.provider,
+    results: items,
+    resultsCount: items.length,
+    latencyMs: Date.now() - started,
+  });
+});
 
 apiRouter.post('/scan/url', async (req, res) => {
   const url = String(req.body.url || '').trim();

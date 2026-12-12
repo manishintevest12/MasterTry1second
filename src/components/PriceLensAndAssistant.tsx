@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link2, Search, Sparkles, Send, Loader2, TrendingDown, ExternalLink, AlertCircle, Bot, ArrowRight, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { VoiceSearchButton } from './VoiceSearchButton';
+import { ImageSearchButton } from './ImageSearchButton';
 import { VerticalId } from '../types';
 
 /**
@@ -61,7 +62,7 @@ const speakReply = (text: string) => {
 
 /** Price Lens: sits inside the hero, between the headline and the two launch buttons. */
 export const PriceLens: React.FC = () => {
-  const { openProductPage } = useApp();
+  const { openProductPage, addToast } = useApp();
   const [link, setLink] = useState('');
 
   // Click-through: a pasted link (or a typed product name) opens the in-site product page.
@@ -95,6 +96,17 @@ export const PriceLens: React.FC = () => {
               <X className="w-5 h-5" />
             </button>
           )}
+          {/* OWNER 12 Dec: a third input next to the link and the name - a PHOTO of the product. The photo is read into
+              search words server-side and then goes through the same live metasearch, so the result is priced rows,
+              not a guess. */}
+          <ImageSearchButton
+            onIdentified={(r) => {
+              setLink(r.query);
+              addToast('success', 'Photo read', `Searching: ${r.query}`);
+              go(r.query);
+            }}
+            onError={(m) => addToast('alert', 'Photo search', m)}
+          />
           <button
             type="submit"
             aria-label="Find Cheapest"
@@ -372,6 +384,18 @@ export const PriceLensAndAssistant: React.FC = () => {
             className="flex-1 min-w-0 bg-transparent outline-hidden text-base sm:text-lg text-slate-900 placeholder:text-slate-400 py-1.5 sm:py-2"
           />
           <VoiceSearchButton accent="red" size="lg" onTranscript={(t) => { setAsk(t); runAsk(t, true); }} />
+          {/* OWNER 12 Dec ("ask try1second ai ke andar v image upload kr ke dhoonde"): the same photo input inside the
+              assistant. The photo is read into search words, the chat shows what we searched, and the answer is priced
+              by the same live pipeline as a typed question. */}
+          <ImageSearchButton
+            title="Photo bhejo — hum product pehchan kar uska price dhoondenge"
+            className="shrink-0 w-11 h-11 sm:w-12 sm:h-12 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-red-600 hover:border-red-300 flex items-center justify-center disabled:opacity-50 cursor-pointer transition-colors"
+            onIdentified={(r) => {
+              setChat((c) => [...c.slice(-3), { from: 'me', text: `📷 ${r.query}` }]);
+              runAsk(r.query);
+            }}
+            onError={(m) => addToast('alert', 'Photo search', m)}
+          />
           <button
             type="submit"
             disabled={askBusy || !ask.trim()}
