@@ -8,8 +8,8 @@ var __esm = (fn, res, err) => function __init() {
   if (err) throw err[0];
   try {
     return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
-  } catch (e) {
-    throw err = [e], e;
+  } catch (e2) {
+    throw err = [e2], e2;
   }
 };
 var __export = (target, all) => {
@@ -59,12 +59,15 @@ var init_settings = __esm({
        */
       redisRestUrl: process.env.UPSTASH_REDIS_REST_URL || "",
       redisRestToken: process.env.UPSTASH_REDIS_REST_TOKEN || "",
+      // OWNER 3 Dec: no hosted model is called anywhere any more (own engine in lens/ownBrain.ts). The key is kept only
+      // so an old deployment does not crash on a missing setting; nothing reads it.
       geminiApiKey: process.env.GEMINI_API_KEY || "",
       /** First-admin bootstrap: any account registered with this email gets the admin role. */
       adminBootstrapEmail: (process.env.ADMIN_EMAIL || "").toLowerCase(),
       /** Allowed admin login emails (email-OTP). ADMIN_EMAILS is a comma-separated list. */
-      adminEmails: (process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
-      aiAssistEnabled: process.env.AI_ASSIST !== "false" && Boolean(process.env.GEMINI_API_KEY),
+      adminEmails: (process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || "").split(",").map((e2) => e2.trim().toLowerCase()).filter(Boolean),
+      // OWNER 3 Dec: the assist is our own local engine now, so it needs no key and is on unless AI_ASSIST=false.
+      aiAssistEnabled: process.env.AI_ASSIST !== "false",
       searchApi: {
         apiKey: process.env.SEARCHAPI_API_KEY || "",
         enabled: process.env.SEARCHAPI_ENABLED !== "false" && Boolean(process.env.SEARCHAPI_API_KEY)
@@ -82,7 +85,7 @@ var init_settings = __esm({
       // Default = the OAuth client in flutter_app/android/app/google-services.json: the
       // google_sign_in Android plugin uses it as the audience via default_web_client_id,
       // so every plain build works without owner env setup. Override/extend via env.
-      googleOauthClientIds: (process.env.GOOGLE_OAUTH_CLIENT_IDS || "49438102645-f7uut2ihal2lk8llc44ai711r4v3i7je.apps.googleusercontent.com,49438102645-bs97o329ipulmr198avioeoasu7jm6v9.apps.googleusercontent.com,49438102645-ek7dp1kea0dfj0moi7jphamqrngjg1lk.apps.googleusercontent.com").split(",").map((e) => e.trim()).filter(Boolean),
+      googleOauthClientIds: (process.env.GOOGLE_OAUTH_CLIENT_IDS || "49438102645-f7uut2ihal2lk8llc44ai711r4v3i7je.apps.googleusercontent.com,49438102645-bs97o329ipulmr198avioeoasu7jm6v9.apps.googleusercontent.com,49438102645-ek7dp1kea0dfj0moi7jphamqrngjg1lk.apps.googleusercontent.com").split(",").map((e2) => e2.trim()).filter(Boolean),
       mailFrom: process.env.MAIL_FROM || "Try1Second <onboarding@resend.dev>",
       /**
        * OWNER 11 Nov: the admin portal showed "Could not send the login code right now" because the only
@@ -242,12 +245,18 @@ function getStore() {
       const pool2 = import_promise.default.createPool({
         uri: settings.mysqlUrl,
         waitForConnections: true,
-        connectionLimit: 10,
+        // Slightly wider pool: Hostinger's MySQL allows well beyond this, and the previous 10 connections was
+        // the bottleneck that kept 250 writes waiting behind one wide search.
+        connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 14),
         // OWNER 30 Oct ('close all database connections properly'): a bounded wait queue
         // and idle reaping. Without maxIdle/idleTimeout mysql2 keeps every connection it
         // ever opened until the process dies, which on shared hosting counts against the
         // account's connection limit.
-        queueLimit: 25,
+        // OWNER 17 Nov (log: 100 x "Queue limit reached." from entity resolution plus three prune tasks
+        // skipped): a 25-deep queue overflowed whenever one wide search had several hundred writes in flight,
+        // and the overflow also cancelled the background prunes. A deeper queue absorbs the burst instead of
+        // rejecting it; it is bounded and tunable so shared hosting can still be dialled down with DB_QUEUE_LIMIT.
+        queueLimit: Number(process.env.DB_QUEUE_LIMIT || 250),
         maxIdle: 4,
         idleTimeout: 6e4,
         enableKeepAlive: true,
@@ -300,9 +309,9 @@ async function recoverMysqlWithLocalHost(url = settings.mysqlUrl) {
       store = probe;
       log.warn("DataStore", `MySQL access denied on host '${originalHost}' \u2014 SELF-HEALED via co-located host '${host}'. Set DB_HOST=${host} in hPanel env vars to make it permanent.`);
       return true;
-    } catch (e) {
+    } catch (e2) {
       candidate?.end?.().catch?.(() => void 0);
-      log.warn("DataStore", `Self-heal candidate '${host}' rejected: ${e.code || ""} ${String(e.message || "")}`);
+      log.warn("DataStore", `Self-heal candidate '${host}' rejected: ${e2.code || ""} ${String(e2.message || "")}`);
     }
   }
   if (["localhost", "127.0.0.1", "::1"].includes(originalHost)) {
@@ -496,9 +505,9 @@ var init_db = __esm({
        * test env skips the throttle (single-process, synchronous durability).
        */
       maybeReload() {
-        const now = Date.now();
-        if (settings.env !== "test" && now - this.lastReloadAt < 5e3) return;
-        this.lastReloadAt = now;
+        const now2 = Date.now();
+        if (settings.env !== "test" && now2 - this.lastReloadAt < 5e3) return;
+        this.lastReloadAt = now2;
         try {
           const st = import_fs.default.statSync(this.file);
           if (st.mtimeMs > this.lastMtimeMs + 1) {
@@ -771,118 +780,720 @@ var init_db = __esm({
   }
 });
 
-// server/sources/health.ts
-function blank(sourceId) {
-  return {
-    sourceId,
-    state: "UNVERIFIED",
-    consecutiveFailures: 0,
-    lastSuccessAt: null,
-    lastFailureAt: null,
-    lastFailureClass: null,
-    lastFailureMessage: null,
-    circuitOpenUntil: null,
-    totalAttempts: 0,
-    totalSuccesses: 0,
-    avgLatencyMs: null
-  };
-}
-function getHealth(sourceId) {
-  return health.get(sourceId) || blank(sourceId);
-}
-function canAttempt(sourceId, now = Date.now()) {
-  const h = getHealth(sourceId);
-  if (h.state === "CIRCUIT_OPEN" && h.circuitOpenUntil) {
-    if (now < new Date(h.circuitOpenUntil).getTime()) return false;
-    const updated = { ...h, state: "DEGRADED", circuitOpenUntil: null };
-    health.set(sourceId, updated);
-    log.info("Health", `Circuit half-open for ${sourceId}, probing`);
-    return true;
+// server/common/cityAlias.ts
+function cityVariants(city) {
+  const n = norm(city);
+  const out = [n];
+  for (const g of ALIAS_GROUPS) if (g.includes(n)) {
+    for (const a of g) if (!out.includes(a)) out.push(a);
   }
+  return out;
+}
+function isKnownCity(raw) {
+  return KNOWN_CITIES.has(norm(raw || ""));
+}
+function knownCityInText(text2) {
+  const tokens2 = norm(text2 || "").split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
+  for (let len = Math.min(3, tokens2.length); len >= 1; len--) {
+    for (let i = 0; i + len <= tokens2.length; i++) {
+      const phrase = tokens2.slice(i, i + len).join(" ");
+      if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
+    }
+  }
+  return "";
+}
+function titleCity(v) {
+  return v.split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+function canonicalCity(raw) {
+  const n = norm(raw || "");
+  if (!n) return "";
+  if (KNOWN_CITIES.has(n)) return titleCity(n);
+  const tokens2 = n.split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
+  if (tokens2.length === 0) return "";
+  for (let len = Math.min(3, tokens2.length); len >= 1; len--) {
+    for (let i = 0; i + len <= tokens2.length; i++) {
+      const phrase = tokens2.slice(i, i + len).join(" ");
+      if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
+    }
+  }
+  if (tokens2.length <= 2) return titleCity(tokens2.join(" "));
+  return titleCity(tokens2[tokens2.length - 1]);
+}
+var ALIAS_GROUPS, norm, slugOf, NOISE_TOKENS, KNOWN_CITIES;
+var init_cityAlias = __esm({
+  "server/common/cityAlias.ts"() {
+    ALIAS_GROUPS = [
+      ["bengaluru", "bangalore"],
+      ["delhi", "new delhi"],
+      ["gurugram", "gurgaon"],
+      ["mysuru", "mysore"],
+      ["puducherry", "pondicherry"],
+      ["prayagraj", "allahabad"],
+      ["kochi", "cochin"],
+      ["thiruvananthapuram", "trivandrum"],
+      ["mumbai", "bombay"],
+      ["kolkata", "calcutta"],
+      ["chennai", "madras"],
+      ["vadodara", "baroda"],
+      ["varanasi", "banaras", "benares"],
+      ["pune", "poona"],
+      ["mangaluru", "mangalore"],
+      ["visakhapatnam", "vizag"],
+      ["shimla", "simla"],
+      ["kozhikode", "calicut"],
+      ["panaji", "panjim", "goa"],
+      ["ayodhya", "faizabad"]
+    ];
+    norm = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    slugOf = (s) => norm(s).replace(/\s+/g, "-");
+    NOISE_TOKENS = /* @__PURE__ */ new Set([
+      "tahsil",
+      "tehsil",
+      "taluka",
+      "taluk",
+      "district",
+      "dist",
+      "distt",
+      "subdistrict",
+      "sub",
+      "division",
+      "block",
+      "city",
+      "urban",
+      "rural",
+      "village",
+      "vill",
+      "gram",
+      "gaon",
+      "town",
+      "municipality",
+      "nagar",
+      "palika",
+      "nigam",
+      "panchayat",
+      "near",
+      "india",
+      "state",
+      "zone",
+      "area",
+      "region",
+      "hobli",
+      "firka",
+      "mandal",
+      "circle",
+      "ward",
+      "post",
+      "po",
+      "ps",
+      "thana",
+      "road"
+    ]);
+    KNOWN_CITIES = /* @__PURE__ */ new Set([
+      "agra",
+      "ahmedabad",
+      "aizawl",
+      "ajmer",
+      "akola",
+      "aligarh",
+      "allahabad",
+      "alwar",
+      "ambala",
+      "amravati",
+      "amritsar",
+      "anand",
+      "asansol",
+      "aurangabad",
+      "ayodhya",
+      "bareilly",
+      "belagavi",
+      "bengaluru",
+      "bhagalpur",
+      "bharuch",
+      "bhatinda",
+      "bhavnagar",
+      "bhilai",
+      "bhiwandi",
+      "bhopal",
+      "bhubaneswar",
+      "bhuj",
+      "bikaner",
+      "bilaspur",
+      "bokaro",
+      "chandigarh",
+      "chandrapur",
+      "chennai",
+      "chhatarpur",
+      "coimbatore",
+      "cuttack",
+      "daman",
+      "davangere",
+      "dehradun",
+      "delhi",
+      "dhanbad",
+      "dharamshala",
+      "durgapur",
+      "erode",
+      "faridabad",
+      "gandhinagar",
+      "gangtok",
+      "gaya",
+      "ghaziabad",
+      "goa",
+      "gondia",
+      "gorakhpur",
+      "guntur",
+      "gurugram",
+      "guwahati",
+      "gwalior",
+      "haldia",
+      "hamirpur",
+      "hisar",
+      "hubli",
+      "hyderabad",
+      "imphal",
+      "indore",
+      "itanagar",
+      "jabalpur",
+      "jaipur",
+      "jaisalmer",
+      "jalandhar",
+      "jalgaon",
+      "jammu",
+      "jamnagar",
+      "jamshedpur",
+      "jhansi",
+      "jodhpur",
+      "junagadh",
+      "kanpur",
+      "kanyakumari",
+      "kargil",
+      "karimnagar",
+      "karnal",
+      "kasaragod",
+      "kavaratti",
+      "kohima",
+      "kolhapur",
+      "kolkata",
+      "kollam",
+      "kochi",
+      "kottayam",
+      "kozhikode",
+      "kurnool",
+      "leh",
+      "lucknow",
+      "ludhiana",
+      "madurai",
+      "mangaluru",
+      "manali",
+      "mandi",
+      "mathura",
+      "meerut",
+      "mohali",
+      "moradabad",
+      "mumbai",
+      "mussoorie",
+      "mysuru",
+      "nagpur",
+      "nainital",
+      "nanded",
+      "nashik",
+      "navi mumbai",
+      "nellore",
+      "new delhi",
+      "noida",
+      "palanpur",
+      "palakkad",
+      "panaji",
+      "panipat",
+      "pathankot",
+      "patiala",
+      "patna",
+      "pimpri",
+      "pondicherry",
+      "port blair",
+      "prayagraj",
+      "puducherry",
+      "pune",
+      "raipur",
+      "rajahmundry",
+      "rajkot",
+      "ranchi",
+      "ratlam",
+      "rourkela",
+      "rourkee",
+      "roorkee",
+      "salem",
+      "satna",
+      "secunderabad",
+      "shillong",
+      "shimla",
+      "sikar",
+      "silchar",
+      "siliguri",
+      "solapur",
+      "srinagar",
+      "surat",
+      "thane",
+      "thanjavur",
+      "thiruvananthapuram",
+      "thrissur",
+      "tiruchirappalli",
+      "tirunelveli",
+      "tirupati",
+      "tirupur",
+      "udaipur",
+      "udupi",
+      "ujjain",
+      "vadodara",
+      "varanasi",
+      "vellore",
+      "vijayawada",
+      "visakhapatnam",
+      "warangal",
+      "wayanad",
+      "gandhidham",
+      "hospet",
+      "hampi",
+      "gokarna",
+      "varkala",
+      "alleppey",
+      "alappuzha",
+      "munnar",
+      "thekkady",
+      "coorg",
+      "madikeri",
+      "chikmagalur",
+      "lonavala",
+      "mahabaleshwar",
+      "panchgani",
+      "pushkar",
+      "mount abu",
+      "ranikhet",
+      "kasauli",
+      "dalhousie",
+      "khajjiar",
+      "palampur",
+      "kufri",
+      "chail",
+      "kanatal",
+      "auli",
+      "rudraprayag",
+      "haridwar",
+      "rishikesh",
+      "deoghar",
+      "puri",
+      "konark",
+      "gopalpur",
+      "digha",
+      "mandarmani",
+      "shirdi",
+      "nashik road",
+      "tirumala",
+      "gurgaon",
+      "bangalore",
+      "mysore",
+      "trivandrum",
+      "cochin",
+      "calicut",
+      "mangalore",
+      "belgaum",
+      "vizag",
+      "simla",
+      "bombay",
+      "calcutta",
+      "madras",
+      "baroda",
+      "poona",
+      "benares",
+      "banaras",
+      "pondy",
+      "ooty",
+      "udhagamandalam",
+      "kodaikanal",
+      "yercaud",
+      "tirupathi",
+      "bhubaneshwar",
+      "jajpur",
+      "sambalpur",
+      "berhampur",
+      "balasore",
+      "dhanbad",
+      "giridih",
+      "hazaribagh",
+      "deogarh",
+      "kota",
+      "bundi",
+      "chittorgarh",
+      "banswara",
+      "dungarpur",
+      "bhilwara",
+      "pali",
+      "bharatpur",
+      "alwar",
+      "sikar",
+      "jhunjhunu"
+    ]);
+  }
+});
+
+// server/common/cache.ts
+async function getRedis() {
+  if (redisTried) return redis;
+  redisTried = true;
+  if (!settings.redisUrl) return null;
+  try {
+    const mod = await import("ioredis");
+    const Redis = mod.default;
+    redis = new Redis(settings.redisUrl, { maxRetriesPerRequest: 2, lazyConnect: false });
+    redis.on("error", (e2) => log.warn("Cache", "Redis error", { error: e2.message }));
+    log.info("Cache", "L2 Redis connected");
+  } catch (e2) {
+    log.warn("Cache", "L2 Redis unavailable, running with L1 only", { error: e2.message });
+    redis = null;
+  }
+  return redis;
+}
+async function restGet(key) {
+  if (!settings.redisRestUrl) return null;
+  try {
+    const r = await fetch(`${settings.redisRestUrl}/get/${encodeURIComponent(key)}`, {
+      headers: settings.redisRestToken ? { Authorization: `Bearer ${settings.redisRestToken}` } : {}
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return typeof j?.result === "string" ? j.result : null;
+  } catch {
+    return null;
+  }
+}
+async function restSet(key, value, ttlSec) {
+  if (!settings.redisRestUrl) return;
+  try {
+    await fetch(settings.redisRestUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...settings.redisRestToken ? { Authorization: `Bearer ${settings.redisRestToken}` } : {}
+      },
+      body: JSON.stringify(["SET", key, value, "EX", Math.max(60, ttlSec)])
+    });
+  } catch {
+  }
+}
+async function l2Get(key) {
+  const r = await getRedis();
+  if (r) {
+    try {
+      const v = await r.get(`t1s:${key}`);
+      if (v) return v;
+    } catch {
+    }
+  }
+  return restGet(`t1s:${key}`);
+}
+async function l2Del(key) {
+  const r = await getRedis();
+  if (r) {
+    try {
+      await r.del(`t1s:${key}`);
+    } catch {
+    }
+  }
+  if (settings.redisRestUrl) {
+    try {
+      await fetch(`${settings.redisRestUrl}/del/${encodeURIComponent(`t1s:${key}`)}`, {
+        headers: settings.redisRestToken ? { Authorization: `Bearer ${settings.redisRestToken}` } : {}
+      });
+    } catch {
+    }
+  }
+}
+async function l2Set(key, value, ttlSec) {
+  if (value.length > MAX_L2_BYTES) return;
+  const r = await getRedis();
+  if (r) {
+    try {
+      await r.set(`t1s:${key}`, value, "EX", ttlSec);
+    } catch {
+    }
+  }
+  if (!r || settings.redisRestUrl) await restSet(`t1s:${key}`, value, ttlSec);
+}
+async function cacheGet(key) {
+  const now2 = Date.now();
+  const l1e = l1.get(key);
+  if (l1e && l1e.expiresAt > now2) return { value: l1e.value, fresh: true, stale: false };
+  if (l1e && l1e.staleUntil > now2) return { value: l1e.value, fresh: false, stale: true };
+  const raw = await l2Get(key);
+  if (raw) {
+    try {
+      return { value: JSON.parse(raw), fresh: false, stale: true };
+    } catch {
+      return { value: null, fresh: false, stale: false };
+    }
+  }
+  return { value: null, fresh: false, stale: false };
+}
+function cachePut(key, value, ttlSec, staleSec) {
+  const stale = (staleSec ?? ttlSec * 3) * 1e3;
+  l1.set(key, { value, expiresAt: Date.now() + ttlSec * 1e3, staleUntil: Date.now() + stale });
+  const payload = JSON.stringify(value);
+  void l2Set(key, payload, ttlSec);
+}
+function cacheDel(key) {
+  l1.delete(key);
+  inflight.delete(key);
+  void l2Del(key);
+}
+function revalidateInBackground(key, ttlSec, refresh) {
+  if (inflight.has(key)) return;
+  const p = (async () => {
+    const done = await withLock(`swr:${key}`, async () => {
+      const v = await refresh();
+      if (v !== void 0 && v !== null) cachePut(key, v, ttlSec);
+      return true;
+    });
+    return done;
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  p.catch(() => void 0);
+}
+function buildCacheKey(parts) {
+  const normalized = Object.keys(parts).sort().map((k) => `${k}=${parts[k] ?? ""}`).join("|");
+  return import_crypto.default.createHash("sha1").update(normalized).digest("hex").slice(0, 32);
+}
+async function withLock(name, fn, opts = {}) {
+  if (locks.has(name)) return null;
+  const r = await getRedis();
+  if (r) {
+    const token = import_crypto.default.randomUUID();
+    const ok2 = await r.set(`lock:${name}`, token, "PX", opts.ttlMs ?? 3e4, "NX");
+    if (!ok2) return null;
+    locks.add(name);
+    try {
+      return await fn();
+    } finally {
+      locks.delete(name);
+      await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, `lock:${name}`, token).catch(() => void 0);
+    }
+  }
+  locks.add(name);
+  try {
+    return await fn();
+  } finally {
+    locks.delete(name);
+  }
+}
+var import_crypto, l1, inflight, locks, redis, redisTried, MAX_L2_BYTES;
+var init_cache = __esm({
+  "server/common/cache.ts"() {
+    import_crypto = __toESM(require("crypto"), 1);
+    init_settings();
+    init_logger();
+    l1 = /* @__PURE__ */ new Map();
+    inflight = /* @__PURE__ */ new Map();
+    locks = /* @__PURE__ */ new Set();
+    redis = null;
+    redisTried = false;
+    MAX_L2_BYTES = 900 * 1024;
+  }
+});
+
+// server/common/httpClient.ts
+function takeToken(sourceId, maxPerMinute) {
+  const now2 = Date.now();
+  const b = buckets.get(sourceId) || { tokens: maxPerMinute, lastRefill: now2 };
+  const refill = (now2 - b.lastRefill) / 6e4 * maxPerMinute;
+  b.tokens = Math.min(maxPerMinute, b.tokens + refill);
+  b.lastRefill = now2;
+  if (b.tokens < 1) {
+    buckets.set(sourceId, b);
+    return false;
+  }
+  b.tokens -= 1;
+  buckets.set(sourceId, b);
   return true;
 }
-function recordAttempt(sourceId, latencyMs) {
-  const h = getHealth(sourceId);
-  h.totalAttempts += 1;
-  h.avgLatencyMs = h.avgLatencyMs === null ? latencyMs : Math.round(0.7 * h.avgLatencyMs + 0.3 * latencyMs);
-  health.set(sourceId, h);
-}
-function recordSuccess(sourceId, latencyMs) {
-  challengeOpenings.delete(sourceId);
-  openStreak.delete(sourceId);
-  const h = getHealth(sourceId);
-  h.totalAttempts += 1;
-  h.totalSuccesses += 1;
-  h.consecutiveFailures = 0;
-  h.lastSuccessAt = (/* @__PURE__ */ new Date()).toISOString();
-  h.circuitOpenUntil = null;
-  h.state = h.totalSuccesses >= 2 ? "HEALTHY" : "DEGRADED";
-  h.avgLatencyMs = h.avgLatencyMs === null ? latencyMs : Math.round(0.7 * h.avgLatencyMs + 0.3 * latencyMs);
-  health.set(sourceId, h);
-  void persist(h);
-}
-function recordFailure(sourceId, failureClass, error) {
-  const h = getHealth(sourceId);
-  h.totalAttempts += 1;
-  if (failureClass === "RATE_LIMITED" || failureClass === "EMPTY_RESPONSE") {
-    h.lastFailureAt = (/* @__PURE__ */ new Date()).toISOString();
-    h.lastFailureClass = failureClass;
-    h.state = h.state === "CIRCUIT_OPEN" ? h.state : "DEGRADED";
-    health.set(sourceId, h);
-    void persist(h);
-    return;
-  }
-  h.consecutiveFailures += 1;
-  h.lastFailureAt = (/* @__PURE__ */ new Date()).toISOString();
-  h.lastFailureClass = failureClass;
-  h.lastFailureMessage = String(error || "").slice(0, 300) || null;
-  const wasOpen = h.state === "CIRCUIT_OPEN";
-  h.state = h.consecutiveFailures >= CIRCUIT_THRESHOLD ? "CIRCUIT_OPEN" : "DEGRADED";
-  if (h.state === "CIRCUIT_OPEN" && !wasOpen) {
-    let cooldownMs = CIRCUIT_COOLDOWN_MS;
-    if (failureClass === "CAPABILITY_UNAVAILABLE") {
-      cooldownMs = CAPABILITY_COOLDOWN_MS;
-    } else if (failureClass === "ACCESS_CHALLENGE") {
-      const n = (challengeOpenings.get(sourceId) ?? 0) + 1;
-      challengeOpenings.set(sourceId, n);
-      cooldownMs = CHALLENGE_COOLDOWN_STEPS_MS[Math.min(n - 1, CHALLENGE_COOLDOWN_STEPS_MS.length - 1)];
-    } else {
-      const n = (openStreak.get(sourceId) ?? 0) + 1;
-      openStreak.set(sourceId, n);
-      cooldownMs = OPEN_STREAK_STEPS_MS[Math.min(n - 1, OPEN_STREAK_STEPS_MS.length - 1)];
+async function acquireSlot(sourceId, maxConcurrency, globalCap) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const cur = inflightPerSource.get(sourceId) || 0;
+    if (cur < maxConcurrency && globalInflight < globalCap) {
+      inflightPerSource.set(sourceId, cur + 1);
+      globalInflight++;
+      return true;
     }
-    h.circuitOpenUntil = new Date(Date.now() + cooldownMs).toISOString();
-    log.warn("Health", `Circuit OPEN for ${sourceId} after ${h.consecutiveFailures} failures (${failureClass}), cooldown ${Math.round(cooldownMs / 6e4)}min`);
+    await new Promise((r) => setTimeout(r, 100 + Math.random() * 200));
   }
-  health.set(sourceId, h);
-  void persist(h);
+  return false;
 }
-async function persist(h) {
+function releaseSlot(sourceId) {
+  inflightPerSource.set(sourceId, Math.max(0, (inflightPerSource.get(sourceId) || 1) - 1));
+  globalInflight = Math.max(0, globalInflight - 1);
+}
+function classifyFailure(err) {
+  const status = err?.httpStatus;
+  if (status) {
+    if (status === 401) return { failureClass: "EXPIRED_CREDENTIALS", retryable: false };
+    if (status === 403) return { failureClass: "FORBIDDEN", retryable: false };
+    if (status === 404) return { failureClass: "NOT_FOUND", retryable: false };
+    if (status === 429) return { failureClass: "RATE_LIMITED", retryable: true };
+    if (status >= 500) return { failureClass: "SERVER_ERROR", retryable: true };
+  }
+  const msg = String(err?.message || err || "").toLowerCase();
+  const cause = String(err?.cause?.code || err?.cause?.message || "").toLowerCase();
+  const all = `${msg} ${cause}`;
+  if (err?.name === "AbortError" || all.includes("timeout") || all.includes("aborted")) return { failureClass: "TIMEOUT", retryable: true };
+  if (all.includes("enotfound") || all.includes("eai_again") || all.includes("dns")) return { failureClass: "DNS_FAILURE", retryable: true };
+  if (all.includes("econnrefused") || all.includes("econnreset") || all.includes("socket") || all.includes("fetch failed")) return { failureClass: "CONNECTION_FAILURE", retryable: true };
+  if (all.includes("certificate") || all.includes("tls") || all.includes("ssl") || all.includes("cert_")) return { failureClass: "TLS_FAILURE", retryable: false };
+  if (msg.includes("rate limited")) return { failureClass: "RATE_LIMITED", retryable: true };
+  if (msg.includes("captcha") || msg.includes("challenge") || msg.includes("login")) return { failureClass: "ACCESS_CHALLENGE", retryable: false };
+  if (msg.includes("too large")) return { failureClass: "MALFORMED_RESPONSE", retryable: false };
+  return { failureClass: "UNKNOWN", retryable: true };
+}
+async function httpAcquire(url, opts) {
+  const {
+    method = "GET",
+    headers = {},
+    body,
+    sourceId,
+    timeoutMs = settings.http.connectTimeoutMs,
+    retries = settings.http.defaultRetries,
+    maxResponseBytes = settings.http.maxResponseBytes,
+    maxPerMinute = 30,
+    maxConcurrency = 2,
+    expectJson
+  } = opts;
+  if (!takeToken(sourceId, maxPerMinute)) {
+    throw new AcquisitionError("RATE_LIMITED", `Local rate limit reached for ${sourceId}`);
+  }
+  const gotSlot = await acquireSlot(sourceId, maxConcurrency, settings.http.globalMaxConcurrency);
+  if (!gotSlot) throw new AcquisitionError("RATE_LIMITED", `Concurrency limit reached for ${sourceId}`);
+  const start = Date.now();
   try {
-    const { getStore: getStore2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-    const store2 = getStore2();
-    await store2.execute(
-      `INSERT INTO source_health (source_id, state, consecutive_failures, last_success_at, last_failure_at, last_failure_class, circuit_open_until, total_attempts, total_successes, avg_latency_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE state=VALUES(state), consecutive_failures=VALUES(consecutive_failures), last_success_at=VALUES(last_success_at), last_failure_at=VALUES(last_failure_at), last_failure_class=VALUES(last_failure_class), circuit_open_until=VALUES(circuit_open_until), total_attempts=VALUES(total_attempts), total_successes=VALUES(total_successes), avg_latency_ms=VALUES(avg_latency_ms)`,
-      [h.sourceId, h.state, h.consecutiveFailures, h.lastSuccessAt, h.lastFailureAt, h.lastFailureClass, h.circuitOpenUntil, h.totalAttempts, h.totalSuccesses, h.avgLatencyMs]
-    );
-  } catch (e) {
-    log.debug("Health", "Persist failed (file store / no table)", { error: String(e).slice(0, 120) });
+    let attempt = 0;
+    let retryAfterMs = 0;
+    while (true) {
+      attempt++;
+      if (attempt === 1 && method === "GET") {
+        try {
+          const cffi = await cffiFetch(url, { headers, timeoutMs });
+          if (cffi.status >= 200 && cffi.status < 500 && cffi.body) {
+            const truncated = cffi.body.length > maxResponseBytes ? cffi.body.slice(0, maxResponseBytes) : cffi.body;
+            if (cffi.status === 429) {
+            } else {
+              return {
+                ok: cffi.status >= 200 && cffi.status < 300,
+                status: cffi.status,
+                body: truncated,
+                contentType: expectJson ? "application/json" : "text/html",
+                latencyMs: Date.now() - start
+              };
+            }
+          }
+        } catch {
+        }
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(url, {
+          method,
+          headers: { "User-Agent": DEFAULT_UA, Accept: expectJson ? "application/json" : "*/*", ...headers },
+          body,
+          signal: controller.signal,
+          redirect: "follow"
+        });
+        clearTimeout(timer);
+        const contentType = response.headers.get("content-type") || "";
+        if (response.status === 429) {
+          const ra = Number(response.headers.get("retry-after") || 0);
+          retryAfterMs = ra > 0 ? ra * 1e3 : 1e3 * Math.pow(2, attempt);
+          if (attempt <= retries) {
+            await backoff(retryAfterMs);
+            continue;
+          }
+          throw new AcquisitionError("RATE_LIMITED", "HTTP 429 after retries", 429);
+        }
+        if (response.status === 401) throw new AcquisitionError("EXPIRED_CREDENTIALS", "HTTP 401", 401);
+        if (response.status === 403) throw new AcquisitionError("FORBIDDEN", "HTTP 403 (source denied access)", 403);
+        if (response.status === 404) throw new AcquisitionError("NOT_FOUND", "HTTP 404", 404);
+        if (response.status >= 500) {
+          if (attempt <= retries) {
+            await backoff(800 * Math.pow(2, attempt));
+            continue;
+          }
+          throw new AcquisitionError("SERVER_ERROR", `HTTP ${response.status}`, response.status);
+        }
+        const lenHeader = Number(response.headers.get("content-length") || "0");
+        if (lenHeader > maxResponseBytes) throw new AcquisitionError("MALFORMED_RESPONSE", "Response exceeds bounded size");
+        const text2 = await response.text();
+        const truncated = text2.length > maxResponseBytes ? text2.slice(0, maxResponseBytes) : text2;
+        if (truncated.length < text2.length) log.warn("HttpClient", `Response truncated to bound for ${sourceId}`);
+        return {
+          ok: response.ok,
+          status: response.status,
+          body: truncated,
+          contentType,
+          latencyMs: Date.now() - start
+        };
+      } catch (err) {
+        clearTimeout(timer);
+        const { failureClass, retryable } = err instanceof AcquisitionError ? { failureClass: err.failureClass, retryable: failureRetryable(err.failureClass) } : classifyFailure(err);
+        if (retryable && attempt <= retries) {
+          log.debug("HttpClient", `Retryable failure (${failureClass}) for ${sourceId}, attempt ${attempt}`);
+          await backoff(500 * Math.pow(2, attempt));
+          continue;
+        }
+        const dedupeKey = `${sourceId}|${failureClass}`;
+        const lastWarnAt = acquisitionWarnDedupe.get(dedupeKey) || 0;
+        if (Date.now() - lastWarnAt > 3e5) {
+          log.warn("HttpClient", `Acquisition failed for ${sourceId}`, { failureClass, error: String(err.message || err).slice(0, 200) });
+          acquisitionWarnDedupe.set(dedupeKey, Date.now());
+        } else {
+          log.debug("HttpClient", `Acquisition failed for ${sourceId} (repeat, deduped from WARN)`, { failureClass });
+        }
+        throw new AcquisitionError(failureClass, String(err.message || err), err?.httpStatus);
+      }
+    }
+  } finally {
+    releaseSlot(sourceId);
   }
 }
-var CIRCUIT_THRESHOLD, CIRCUIT_COOLDOWN_MS, CHALLENGE_COOLDOWN_STEPS_MS, OPEN_STREAK_STEPS_MS, CAPABILITY_COOLDOWN_MS, openStreak, challengeOpenings, health;
-var init_health = __esm({
-  "server/sources/health.ts"() {
+function failureRetryable(fc) {
+  return ["TIMEOUT", "SERVER_ERROR", "RATE_LIMITED", "DNS_FAILURE", "CONNECTION_FAILURE"].includes(fc);
+}
+async function backoff(baseMs) {
+  const jitter = Math.random() * baseMs * 0.3;
+  await new Promise((r) => setTimeout(r, baseMs + jitter));
+}
+async function httpHealthCheck(url, sourceId) {
+  try {
+    const r = await httpAcquire(url, { sourceId, retries: 0, timeoutMs: 4e3 });
+    return { healthy: r.ok, latencyMs: r.latencyMs, status: r.status };
+  } catch (e2) {
+    return { healthy: false, latencyMs: 0, failureClass: e2.failureClass || "UNKNOWN" };
+  }
+}
+var acquisitionWarnDedupe, AcquisitionError, buckets, inflightPerSource, globalInflight, DEFAULT_UA;
+var init_httpClient = __esm({
+  "server/common/httpClient.ts"() {
+    init_settings();
     init_logger();
-    CIRCUIT_THRESHOLD = 3;
-    CIRCUIT_COOLDOWN_MS = 6e4;
-    CHALLENGE_COOLDOWN_STEPS_MS = [6e4, 5 * 6e4, 25 * 6e4, 60 * 6e4];
-    OPEN_STREAK_STEPS_MS = [6e4, 5 * 6e4, 25 * 6e4, 60 * 6e4, 6 * 60 * 6e4];
-    CAPABILITY_COOLDOWN_MS = 6 * 60 * 6e4;
-    openStreak = /* @__PURE__ */ new Map();
-    challengeOpenings = /* @__PURE__ */ new Map();
-    health = /* @__PURE__ */ new Map();
+    init_curlCffiFetch();
+    acquisitionWarnDedupe = /* @__PURE__ */ new Map();
+    AcquisitionError = class extends Error {
+      constructor(failureClass, message, httpStatus) {
+        super(message);
+        this.failureClass = failureClass;
+        this.httpStatus = httpStatus;
+      }
+    };
+    buckets = /* @__PURE__ */ new Map();
+    inflightPerSource = /* @__PURE__ */ new Map();
+    globalInflight = 0;
+    DEFAULT_UA = "Try1SecondBot/1.0 (+https://try1second.com; compatible; direct HTTP acquisition; contact via site)";
   }
 });
 
@@ -1008,8 +1619,8 @@ function withinBudget(leg) {
 function nextProxy(skip = /* @__PURE__ */ new Set()) {
   const pool2 = loadLegs().filter((l) => !skip.has(l.url));
   if (!pool2.length) return null;
-  const now = Date.now();
-  const healthy = pool2.filter((l) => l.parkedUntil <= now);
+  const now2 = Date.now();
+  const healthy = pool2.filter((l) => l.parkedUntil <= now2);
   const usable = healthy.length ? healthy : pool2.slice().sort((a, b) => a.parkedUntil - b.parkedUntil);
   const fast = usable.filter((l) => withinBudget(l)).sort((a, b) => a.latencyMs - b.latencyMs);
   const unmeasured = usable.filter((l) => l.samples === 0);
@@ -1066,6 +1677,351 @@ var init_proxyRotator = __esm({
   }
 });
 
+// server/sources/learnedEndpoint.ts
+var learnedEndpoint_exports = {};
+__export(learnedEndpoint_exports, {
+  applyLearnedRecipe: () => applyLearnedRecipe,
+  learnedCount: () => learnedCount,
+  learnedRecipeFor: () => learnedRecipeFor,
+  loadLearnedRecipes: () => loadLearnedRecipes,
+  noteLearnedMiss: () => noteLearnedMiss,
+  rememberLearnedRecipe: () => rememberLearnedRecipe,
+  resetLearnedForTests: () => resetLearnedForTests
+});
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+function pathKeyOf(url) {
+  try {
+    const p = new URL(url).pathname || "/";
+    const parts = p.split("/").filter(Boolean).slice(0, 2);
+    return parts.length ? `/${parts.join("/")}/` : "/";
+  } catch {
+    return "/";
+  }
+}
+function keyOf(host, pathPrefix) {
+  return `${host}|${pathPrefix}`;
+}
+function sanitizeHeaders(headers) {
+  const out = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (n >= MAX_HEADERS) break;
+    if (!k || VOLATILE.test(k)) continue;
+    const val = String(v ?? "").slice(0, HEADER_VALUE_MAX);
+    if (!val) continue;
+    out[k] = val;
+    n += 1;
+  }
+  return out;
+}
+async function ensureTable() {
+  if (!tableReady) {
+    tableReady = (async () => {
+      try {
+        const { getStore: getStore2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+        await getStore2().execute(
+          `CREATE TABLE IF NOT EXISTS learned_endpoints (
+             host VARCHAR(190) NOT NULL,
+             path_prefix VARCHAR(120) NOT NULL,
+             impersonate VARCHAR(40) NULL,
+             headers_json TEXT NULL,
+             via VARCHAR(20) NULL,
+             wins INT NOT NULL DEFAULT 0,
+             misses INT NOT NULL DEFAULT 0,
+             last_ok_at DATETIME NULL,
+             updated_at DATETIME NULL,
+             PRIMARY KEY (host, path_prefix)
+           )`
+        );
+      } catch {
+      }
+    })();
+  }
+  return tableReady;
+}
+function learnedRecipeFor(url) {
+  const host = hostOf(url);
+  if (!host) return null;
+  const key = keyOf(host, pathKeyOf(url));
+  const hit = cache2.get(key);
+  if (!hit) return null;
+  if (hit.misses >= 3) return null;
+  if (hit.lastOkAt && Date.now() - Date.parse(hit.lastOkAt) > TTL_MS) return null;
+  return hit;
+}
+function applyLearnedRecipe(url, opts) {
+  const recipe = learnedRecipeFor(url);
+  if (!recipe) return opts;
+  const mergedHeaders = { ...recipe.headers, ...opts.headers || {} };
+  return {
+    ...opts,
+    impersonate: opts.impersonate || recipe.impersonate || void 0,
+    headers: Object.keys(mergedHeaders).length ? mergedHeaders : opts.headers
+  };
+}
+async function rememberLearnedRecipe(url, info) {
+  const host = hostOf(url);
+  if (!host) return;
+  const pathPrefix = pathKeyOf(url);
+  const key = keyOf(host, pathPrefix);
+  const headers = sanitizeHeaders(info.headers);
+  const prev = cache2.get(key);
+  const next = {
+    host,
+    pathPrefix,
+    impersonate: String(info.impersonate || prev?.impersonate || "chrome").slice(0, 40),
+    headers: Object.keys(headers).length ? headers : prev?.headers || {},
+    via: String(info.via || prev?.via || "direct").slice(0, 20),
+    wins: (prev?.wins || 0) + 1,
+    misses: 0,
+    lastOkAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  cache2.set(key, next);
+  try {
+    await ensureTable();
+    const { getStore: getStore2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+    await getStore2().execute(
+      `INSERT INTO learned_endpoints (host, path_prefix, impersonate, headers_json, via, wins, misses, last_ok_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, 0, NOW(), NOW())
+       ON DUPLICATE KEY UPDATE impersonate = VALUES(impersonate), headers_json = VALUES(headers_json),
+         via = VALUES(via), wins = wins + 1, misses = 0, last_ok_at = NOW(), updated_at = NOW()`,
+      [next.host, next.pathPrefix, next.impersonate, JSON.stringify(next.headers), next.via]
+    );
+  } catch {
+  }
+  if (info.via && info.via !== "direct") {
+    log.info("Learned", "Rung recipe handed to curl_cffi", { host: next.host, path: pathPrefix, via: next.via, headers: Object.keys(next.headers).length });
+  }
+}
+function noteLearnedMiss(url) {
+  const host = hostOf(url);
+  if (!host) return;
+  const key = keyOf(host, pathKeyOf(url));
+  const hit = cache2.get(key);
+  if (!hit) return;
+  hit.misses += 1;
+  cache2.set(key, hit);
+  void (async () => {
+    try {
+      await ensureTable();
+      const { getStore: getStore2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+      await getStore2().execute(
+        "UPDATE learned_endpoints SET misses = misses + 1, updated_at = NOW() WHERE host = ? AND path_prefix = ?",
+        [hit.host, hit.pathPrefix]
+      );
+    } catch {
+    }
+  })();
+}
+async function loadLearnedRecipes() {
+  try {
+    await ensureTable();
+    const { getStore: getStore2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+    const rows = await getStore2().query(
+      `SELECT host, path_prefix, impersonate, headers_json, via, wins, misses, last_ok_at
+       FROM learned_endpoints WHERE misses < 3 AND (last_ok_at IS NULL OR last_ok_at > DATE_SUB(NOW(), INTERVAL 6 HOUR))`
+    );
+    for (const r of rows || []) {
+      let headers = {};
+      try {
+        headers = JSON.parse(String(r.headers_json || "{}"));
+      } catch {
+      }
+      cache2.set(keyOf(String(r.host), String(r.path_prefix)), {
+        host: String(r.host),
+        pathPrefix: String(r.path_prefix),
+        impersonate: String(r.impersonate || "chrome"),
+        headers,
+        via: String(r.via || "direct"),
+        wins: Number(r.wins) || 0,
+        misses: Number(r.misses) || 0,
+        lastOkAt: r.last_ok_at ? new Date(r.last_ok_at).toISOString() : null
+      });
+    }
+    if (cache2.size) log.info("Learned", "Learned endpoints warmed", { recipes: cache2.size });
+    return cache2.size;
+  } catch {
+    return 0;
+  }
+}
+function resetLearnedForTests() {
+  cache2.clear();
+}
+function learnedCount() {
+  return cache2.size;
+}
+var TTL_MS, MAX_HEADERS, HEADER_VALUE_MAX, VOLATILE, cache2, tableReady;
+var init_learnedEndpoint = __esm({
+  "server/sources/learnedEndpoint.ts"() {
+    init_logger();
+    TTL_MS = 6 * 60 * 6e4;
+    MAX_HEADERS = 12;
+    HEADER_VALUE_MAX = 200;
+    VOLATILE = /^(cookie|authorization|auth|x-csrf|csrf|set-cookie|x-request-id|x-correlation-id|x-amz-|x-goog-|date|content-length)$/i;
+    cache2 = /* @__PURE__ */ new Map();
+    tableReady = null;
+  }
+});
+
+// server/egress/hostSessions.ts
+var hostSessions_exports = {};
+__export(hostSessions_exports, {
+  __clearHostSessions: () => __clearHostSessions,
+  __hostSessionHosts: () => __hostSessionHosts,
+  cookiePairs: () => cookiePairs,
+  forgetHostSession: () => forgetHostSession,
+  loadHostSession: () => loadHostSession,
+  rememberHostSession: () => rememberHostSession,
+  sessionCookieHeader: () => sessionCookieHeader
+});
+function hostOf2(value) {
+  const v = String(value || "").trim();
+  if (!v) return "";
+  if (v.includes("://")) {
+    try {
+      return new URL(v).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+  return v.toLowerCase();
+}
+function ensureTable2() {
+  if (!tableReady2) {
+    tableReady2 = getStore().execute(
+      `CREATE TABLE IF NOT EXISTS host_sessions (
+           host VARCHAR(190) PRIMARY KEY,
+           cookie TEXT NOT NULL,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+         )`
+    ).then(() => void 0).catch((e2) => {
+      tableReady2 = null;
+      log.warn("Egress", "host_sessions table unavailable", { error: String(e2?.message || e2).slice(0, 120) });
+    });
+  }
+  return tableReady2;
+}
+function cookiePairs(input) {
+  const raw = Array.isArray(input) ? input : [String(input || "")];
+  const out = [];
+  for (const line of raw) {
+    for (const chunk of String(line || "").split(/,(?=\s*[A-Za-z0-9_-]+=)/)) {
+      for (const part of chunk.split(";")) {
+        const pair = part.trim();
+        if (!/^[A-Za-z0-9_.-]+=[^;\s]*$/.test(pair)) continue;
+        if (COOKIE_ATTRIBUTES.has(pair.slice(0, pair.indexOf("=")).toLowerCase())) continue;
+        out.push(pair);
+      }
+    }
+  }
+  return out;
+}
+function rememberHostSession(urlOrHost, setCookie) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return;
+  const pairs = cookiePairs(setCookie);
+  if (!pairs.length) return;
+  const prev = memory.get(host);
+  const merged = /* @__PURE__ */ new Map();
+  if (prev && Date.now() - prev.at < TTL_MS2) {
+    for (const p of prev.cookie.split("; ")) {
+      const i = p.indexOf("=");
+      if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+    }
+  }
+  for (const p of pairs) {
+    const i = p.indexOf("=");
+    if (i > 0) merged.set(p.slice(0, i), p.slice(i + 1));
+  }
+  if (memory.size >= MAX_HOSTS && !memory.has(host)) memory.clear();
+  const cookie = [...merged].map(([k, v]) => `${k}=${v}`).join("; ");
+  memory.set(host, { at: Date.now(), cookie });
+  void ensureTable2().then(
+    () => getStore().execute(
+      `INSERT INTO host_sessions (host, cookie) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE cookie = VALUES(cookie), updated_at = CURRENT_TIMESTAMP`,
+      [host, cookie]
+    )
+  ).catch(() => void 0);
+}
+function sessionCookieHeader(urlOrHost) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return "";
+  const hit = memory.get(host);
+  if (!hit) return "";
+  if (Date.now() - hit.at >= TTL_MS2) {
+    memory.delete(host);
+    return "";
+  }
+  return hit.cookie;
+}
+async function loadHostSession(urlOrHost) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return "";
+  const hot = sessionCookieHeader(host);
+  if (hot) return hot;
+  try {
+    await ensureTable2();
+    const rows = await getStore().query(
+      "SELECT cookie, updated_at FROM host_sessions WHERE host = ? LIMIT 1",
+      [host]
+    );
+    const row = rows?.[0];
+    if (!row?.cookie) return "";
+    const at = row.updated_at ? new Date(row.updated_at).getTime() : Date.now();
+    if (Number.isFinite(at) && Date.now() - at >= TTL_MS2) return "";
+    memory.set(host, { at: Number.isFinite(at) ? at : Date.now(), cookie: String(row.cookie) });
+    return String(row.cookie);
+  } catch {
+    return "";
+  }
+}
+function forgetHostSession(urlOrHost) {
+  const host = hostOf2(urlOrHost);
+  if (!host) return;
+  memory.delete(host);
+  void ensureTable2().then(() => getStore().execute("DELETE FROM host_sessions WHERE host = ?", [host])).catch(() => void 0);
+}
+function __clearHostSessions() {
+  memory.clear();
+}
+function __hostSessionHosts() {
+  return [...memory.keys()];
+}
+var TTL_MS2, MAX_HOSTS, COOKIE_ATTRIBUTES, memory, tableReady2;
+var init_hostSessions = __esm({
+  "server/egress/hostSessions.ts"() {
+    init_db();
+    init_logger();
+    TTL_MS2 = Math.max(6e4, Number(process.env.T1S_DEVICE_SESSION_MS || 15 * 6e4));
+    MAX_HOSTS = Math.max(20, Number(process.env.T1S_DEVICE_SESSION_HOSTS || 120));
+    COOKIE_ATTRIBUTES = /* @__PURE__ */ new Set([
+      "path",
+      "domain",
+      "expires",
+      "max-age",
+      "samesite",
+      "secure",
+      "httponly",
+      "priority",
+      "partitioned",
+      "version",
+      "comment",
+      "commenturl",
+      "discard",
+      "port"
+    ]);
+    memory = /* @__PURE__ */ new Map();
+    tableReady2 = null;
+  }
+});
+
 // server/sources/edgeRelay.ts
 var edgeRelay_exports = {};
 __export(edgeRelay_exports, {
@@ -1112,7 +2068,20 @@ function isGatedResponse(status, body, opts) {
     "request unsuccessful. incapsula",
     "access denied",
     "pardon our interruption",
-    "unusual traffic"
+    "unusual traffic",
+    // OWNER 8 Dec ("results accurate ... bina kissi rukawat se"): DataDome is the wall in front of Booking.com and
+    // Trip.com. A rendered page that is still DataDome's challenge is NOT a result — treating it as one would put a
+    // captcha page where the hotel list should be, which is worse than an honest miss.
+    "captcha-delivery",
+    "datadome",
+    "geo.captcha-delivery",
+    "ddos-guard",
+    "px-captcha",
+    "please verify you are a human",
+    "verify you are human",
+    "are you a robot",
+    // Akamai's "200-OK" stub (measured on MMT: an 8-byte body that is not a page).
+    "200-ok"
   ];
   if (markers.some((m) => b.includes(m))) return true;
   const min = opts?.minHtmlBytes ?? 1200;
@@ -1191,10 +2160,10 @@ async function edgeRelayFetch(url, opts = {}) {
       stats.servedByRelay++;
       stats.lastVia = leg.name;
       return { status, body, headers: data.headers, via: leg.name };
-    } catch (e) {
+    } catch (e2) {
       breakerFail(leg.name);
       stats.failed++;
-      stats.lastError = String(e?.message || e).slice(0, 160);
+      stats.lastError = String(e2?.message || e2).slice(0, 160);
       log.warn("EdgeRelay", `relay leg ${leg.name} failed`, { url: url.slice(0, 120), error: stats.lastError });
     }
   }
@@ -1248,8 +2217,8 @@ function runProbe(bin) {
     let child;
     try {
       child = (0, import_node_child_process.spawn)(bin, [HELPER, "--probe"], { stdio: ["ignore", "pipe", "pipe"] });
-    } catch (e) {
-      return resolve({ bin, cffi: false, error: String(e?.message || e) });
+    } catch (e2) {
+      return resolve({ bin, cffi: false, error: String(e2?.message || e2) });
     }
     const timer = setTimeout(() => {
       try {
@@ -1261,7 +2230,7 @@ function runProbe(bin) {
     child.stdout?.on("data", (d) => {
       out += d.toString();
     });
-    child.on("error", (e) => fin({ bin, cffi: false, error: e.message }));
+    child.on("error", (e2) => fin({ bin, cffi: false, error: e2.message }));
     child.on("close", () => {
       try {
         const j = JSON.parse(out);
@@ -1296,6 +2265,7 @@ async function cffiFetchDirect(url, opts = {}) {
     ...opts.returnHeaders ? { returnHeaders: true } : {},
     ...opts.httpVersion ? { httpVersion: opts.httpVersion } : {},
     ...opts.proxy ? { proxy: opts.proxy } : {},
+    ...opts.binary ? { binary: true } : {},
     timeoutSec: Math.max(2, Math.ceil((opts.timeoutMs || 2e4) / 1e3)),
     impersonate: opts.impersonate || "safari17_0"
   });
@@ -1319,17 +2289,17 @@ async function cffiFetchDirect(url, opts = {}) {
     child.stderr.on("data", (d) => {
       err += d.toString();
     });
-    child.on("error", (e) => {
+    child.on("error", (e2) => {
       clearTimeout(timer);
       liveChildren.delete(child);
-      reject(new AcquisitionError("CAPABILITY_UNAVAILABLE", `python3 bridge unavailable: ${e.message}`));
+      reject(new AcquisitionError("CAPABILITY_UNAVAILABLE", `python3 bridge unavailable: ${e2.message}`));
     });
     child.on("close", () => {
       clearTimeout(timer);
       liveChildren.delete(child);
       try {
         const res = JSON.parse(out || "{}");
-        if (res.ok) return resolve({ status: res.status, body: String(res.body ?? ""), ...res.cookies ? { cookies: res.cookies } : {}, ...res.headers ? { headers: res.headers } : {} });
+        if (res.ok) return resolve({ status: res.status, body: String(res.body ?? ""), ...res.encoding ? { encoding: res.encoding } : {}, ...res.cookies ? { cookies: res.cookies } : {}, ...res.headers ? { headers: res.headers } : {} });
         reject(new AcquisitionError("SERVER_ERROR", `curl_cffi bridge error: ${res.error || err || "unknown"}`));
       } catch {
         reject(new AcquisitionError("SERVER_ERROR", `curl_cffi bridge bad output: ${err.slice(0, 200)}`));
@@ -1340,17 +2310,39 @@ async function cffiFetchDirect(url, opts = {}) {
   });
 }
 async function cffiFetch(url, opts = {}) {
+  const { applyLearnedRecipe: applyLearnedRecipe2, rememberLearnedRecipe: rememberLearnedRecipe2, noteLearnedMiss: noteLearnedMiss2 } = await Promise.resolve().then(() => (init_learnedEndpoint(), learnedEndpoint_exports));
+  opts = applyLearnedRecipe2(url, opts);
+  const { loadHostSession: loadHostSession2 } = await Promise.resolve().then(() => (init_hostSessions(), hostSessions_exports));
+  const alreadySessioned = Boolean(opts.cookies && Object.keys(opts.cookies).length) || Boolean(opts.headers && Object.keys(opts.headers).some((k) => k.toLowerCase() === "cookie"));
+  if (!alreadySessioned) {
+    const earned = await loadHostSession2(url).catch(() => "");
+    if (earned) {
+      const jar = {};
+      for (const part of earned.split(";")) {
+        const i = part.indexOf("=");
+        if (i > 0) jar[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+      }
+      if (Object.keys(jar).length) opts = { ...opts, cookies: jar };
+    }
+  }
   let direct = null;
   let directError = null;
   try {
     direct = await cffiFetchDirect(url, opts);
-  } catch (e) {
-    directError = e;
+  } catch (e2) {
+    directError = e2;
   }
+  if (direct && (direct.status === 403 || direct.status === 429)) noteLearnedMiss2(url);
   const { hostInPolicy: hostInPolicy2, isGatedResponse: isGatedResponse2, relayConfigured: relayConfigured2, edgeRelayFetch: edgeRelayFetch2, noteDirectGate: noteDirectGate2 } = await Promise.resolve().then(() => (init_edgeRelay(), edgeRelay_exports));
   const policyHit = hostInPolicy2(url);
   let gated = direct ? isGatedResponse2(direct.status, direct.body) : false;
-  if (gated) noteDirectGate2();
+  if (gated) {
+    noteDirectGate2();
+    if (!alreadySessioned) {
+      const { forgetHostSession: forgetHostSession2 } = await Promise.resolve().then(() => (init_hostSessions(), hostSessions_exports));
+      forgetHostSession2(url);
+    }
+  }
   if ((gated || directError) && rotationEnabled() && !opts.proxy) {
     const tried = /* @__PURE__ */ new Set();
     const tries = rotationTries();
@@ -1363,8 +2355,8 @@ async function cffiFetch(url, opts = {}) {
       const startedAt = Date.now();
       try {
         res = await cffiFetchDirect(url, { ...opts, proxy: leg.url });
-      } catch (e) {
-        err = e;
+      } catch (e2) {
+        err = e2;
       }
       const legGated = res ? isGatedResponse2(res.status, res.body) : false;
       noteProxyResult(leg.url, {
@@ -1374,7 +2366,10 @@ async function cffiFetch(url, opts = {}) {
         error: err ? String(err.message || err) : void 0,
         ms: Date.now() - startedAt
       });
-      if (res && !legGated) return { ...res, via: "proxy" };
+      if (res && !legGated) {
+        void rememberLearnedRecipe2(url, { impersonate: opts.impersonate, headers: opts.headers, via: "proxy" });
+        return { ...res, via: "proxy" };
+      }
       if (res) {
         direct = res;
         gated = legGated;
@@ -1383,7 +2378,8 @@ async function cffiFetch(url, opts = {}) {
   }
   if (policyHit && relayConfigured2() && (gated || directError)) {
     const relayed = await edgeRelayFetch2(url, opts);
-    if (relayed) {
+    if (relayed && relayed.status === 200 && relayed.body) {
+      void rememberLearnedRecipe2(url, { impersonate: opts.impersonate, headers: opts.headers, via: String(relayed.via || "relay") });
       return {
         status: relayed.status,
         body: relayed.body,
@@ -1392,7 +2388,12 @@ async function cffiFetch(url, opts = {}) {
       };
     }
   }
-  if (direct) return { ...direct, via: "direct" };
+  if (direct) {
+    if (direct.status === 200 && direct.body) {
+      void rememberLearnedRecipe2(url, { impersonate: opts.impersonate, headers: opts.headers, via: "direct" });
+    }
+    return { ...direct, via: "direct" };
+  }
   throw directError || new AcquisitionError("SERVER_ERROR", "curl_cffi bridge unavailable");
 }
 var import_node_child_process, import_node_path2, import_node_fs2, import_node_url, import_meta, liveChildren, HELPER, PY_CANDIDATES, pyChoice, probeResults;
@@ -1431,200 +2432,3068 @@ var init_curlCffiFetch = __esm({
   }
 });
 
-// server/common/httpClient.ts
-function takeToken(sourceId, maxPerMinute) {
-  const now = Date.now();
-  const b = buckets.get(sourceId) || { tokens: maxPerMinute, lastRefill: now };
-  const refill = (now - b.lastRefill) / 6e4 * maxPerMinute;
-  b.tokens = Math.min(maxPerMinute, b.tokens + refill);
-  b.lastRefill = now;
-  if (b.tokens < 1) {
-    buckets.set(sourceId, b);
-    return false;
-  }
-  b.tokens -= 1;
-  buckets.set(sourceId, b);
-  return true;
-}
-async function acquireSlot(sourceId, maxConcurrency, globalCap) {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const cur = inflightPerSource.get(sourceId) || 0;
-    if (cur < maxConcurrency && globalInflight < globalCap) {
-      inflightPerSource.set(sourceId, cur + 1);
-      globalInflight++;
-      return true;
+// server/acquisition/endpointRecipe.ts
+function runHarvester(target, timeoutMs) {
+  return new Promise(async (resolve) => {
+    let bin;
+    try {
+      bin = await pythonBin();
+    } catch {
+      return resolve({ ok: false, error: "python unavailable" });
     }
-    await new Promise((r) => setTimeout(r, 100 + Math.random() * 200));
-  }
-  return false;
-}
-function releaseSlot(sourceId) {
-  inflightPerSource.set(sourceId, Math.max(0, (inflightPerSource.get(sourceId) || 1) - 1));
-  globalInflight = Math.max(0, globalInflight - 1);
-}
-function classifyFailure(err) {
-  const status = err?.httpStatus;
-  if (status) {
-    if (status === 401) return { failureClass: "EXPIRED_CREDENTIALS", retryable: false };
-    if (status === 403) return { failureClass: "FORBIDDEN", retryable: false };
-    if (status === 404) return { failureClass: "NOT_FOUND", retryable: false };
-    if (status === 429) return { failureClass: "RATE_LIMITED", retryable: true };
-    if (status >= 500) return { failureClass: "SERVER_ERROR", retryable: true };
-  }
-  const msg = String(err?.message || err || "").toLowerCase();
-  const cause = String(err?.cause?.code || err?.cause?.message || "").toLowerCase();
-  const all = `${msg} ${cause}`;
-  if (err?.name === "AbortError" || all.includes("timeout") || all.includes("aborted")) return { failureClass: "TIMEOUT", retryable: true };
-  if (all.includes("enotfound") || all.includes("eai_again") || all.includes("dns")) return { failureClass: "DNS_FAILURE", retryable: true };
-  if (all.includes("econnrefused") || all.includes("econnreset") || all.includes("socket") || all.includes("fetch failed")) return { failureClass: "CONNECTION_FAILURE", retryable: true };
-  if (all.includes("certificate") || all.includes("tls") || all.includes("ssl") || all.includes("cert_")) return { failureClass: "TLS_FAILURE", retryable: false };
-  if (msg.includes("rate limited")) return { failureClass: "RATE_LIMITED", retryable: true };
-  if (msg.includes("captcha") || msg.includes("challenge") || msg.includes("login")) return { failureClass: "ACCESS_CHALLENGE", retryable: false };
-  if (msg.includes("too large")) return { failureClass: "MALFORMED_RESPONSE", retryable: false };
-  return { failureClass: "UNKNOWN", retryable: true };
-}
-async function httpAcquire(url, opts) {
-  const {
-    method = "GET",
-    headers = {},
-    body,
-    sourceId,
-    timeoutMs = settings.http.connectTimeoutMs,
-    retries = settings.http.defaultRetries,
-    maxResponseBytes = settings.http.maxResponseBytes,
-    maxPerMinute = 30,
-    maxConcurrency = 2,
-    expectJson
-  } = opts;
-  if (!takeToken(sourceId, maxPerMinute)) {
-    throw new AcquisitionError("RATE_LIMITED", `Local rate limit reached for ${sourceId}`);
-  }
-  const gotSlot = await acquireSlot(sourceId, maxConcurrency, settings.http.globalMaxConcurrency);
-  if (!gotSlot) throw new AcquisitionError("RATE_LIMITED", `Concurrency limit reached for ${sourceId}`);
-  const start = Date.now();
-  try {
-    let attempt = 0;
-    let retryAfterMs = 0;
-    while (true) {
-      attempt++;
-      if (attempt === 1 && method === "GET") {
-        try {
-          const cffi = await cffiFetch(url, { headers, timeoutMs });
-          if (cffi.status >= 200 && cffi.status < 500 && cffi.body) {
-            const truncated = cffi.body.length > maxResponseBytes ? cffi.body.slice(0, maxResponseBytes) : cffi.body;
-            if (cffi.status === 429) {
-            } else {
-              return {
-                ok: cffi.status >= 200 && cffi.status < 300,
-                status: cffi.status,
-                body: truncated,
-                contentType: expectJson ? "application/json" : "text/html",
-                latencyMs: Date.now() - start
-              };
-            }
-          }
-        } catch {
-        }
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const response = await fetch(url, {
-          method,
-          headers: { "User-Agent": DEFAULT_UA, Accept: expectJson ? "application/json" : "*/*", ...headers },
-          body,
-          signal: controller.signal,
-          redirect: "follow"
-        });
-        clearTimeout(timer);
-        const contentType = response.headers.get("content-type") || "";
-        if (response.status === 429) {
-          const ra = Number(response.headers.get("retry-after") || 0);
-          retryAfterMs = ra > 0 ? ra * 1e3 : 1e3 * Math.pow(2, attempt);
-          if (attempt <= retries) {
-            await backoff(retryAfterMs);
-            continue;
-          }
-          throw new AcquisitionError("RATE_LIMITED", "HTTP 429 after retries", 429);
-        }
-        if (response.status === 401) throw new AcquisitionError("EXPIRED_CREDENTIALS", "HTTP 401", 401);
-        if (response.status === 403) throw new AcquisitionError("FORBIDDEN", "HTTP 403 (source denied access)", 403);
-        if (response.status === 404) throw new AcquisitionError("NOT_FOUND", "HTTP 404", 404);
-        if (response.status >= 500) {
-          if (attempt <= retries) {
-            await backoff(800 * Math.pow(2, attempt));
-            continue;
-          }
-          throw new AcquisitionError("SERVER_ERROR", `HTTP ${response.status}`, response.status);
-        }
-        const lenHeader = Number(response.headers.get("content-length") || "0");
-        if (lenHeader > maxResponseBytes) throw new AcquisitionError("MALFORMED_RESPONSE", "Response exceeds bounded size");
-        const text = await response.text();
-        const truncated = text.length > maxResponseBytes ? text.slice(0, maxResponseBytes) : text;
-        if (truncated.length < text.length) log.warn("HttpClient", `Response truncated to bound for ${sourceId}`);
-        return {
-          ok: response.ok,
-          status: response.status,
-          body: truncated,
-          contentType,
-          latencyMs: Date.now() - start
-        };
-      } catch (err) {
-        clearTimeout(timer);
-        const { failureClass, retryable } = err instanceof AcquisitionError ? { failureClass: err.failureClass, retryable: failureRetryable(err.failureClass) } : classifyFailure(err);
-        if (retryable && attempt <= retries) {
-          log.debug("HttpClient", `Retryable failure (${failureClass}) for ${sourceId}, attempt ${attempt}`);
-          await backoff(500 * Math.pow(2, attempt));
-          continue;
-        }
-        const dedupeKey = `${sourceId}|${failureClass}`;
-        const lastWarnAt = acquisitionWarnDedupe.get(dedupeKey) || 0;
-        if (Date.now() - lastWarnAt > 3e5) {
-          log.warn("HttpClient", `Acquisition failed for ${sourceId}`, { failureClass, error: String(err.message || err).slice(0, 200) });
-          acquisitionWarnDedupe.set(dedupeKey, Date.now());
-        } else {
-          log.debug("HttpClient", `Acquisition failed for ${sourceId} (repeat, deduped from WARN)`, { failureClass });
-        }
-        throw new AcquisitionError(failureClass, String(err.message || err), err?.httpStatus);
-      }
+    let child;
+    try {
+      child = (0, import_node_child_process2.spawn)(bin, [HELPER2], { stdio: ["pipe", "pipe", "pipe"] });
+    } catch (e2) {
+      return resolve({ ok: false, error: String(e2?.message || e2) });
     }
-  } finally {
-    releaseSlot(sourceId);
-  }
-}
-function failureRetryable(fc) {
-  return ["TIMEOUT", "SERVER_ERROR", "RATE_LIMITED", "DNS_FAILURE", "CONNECTION_FAILURE"].includes(fc);
-}
-async function backoff(baseMs) {
-  const jitter = Math.random() * baseMs * 0.3;
-  await new Promise((r) => setTimeout(r, baseMs + jitter));
-}
-async function httpHealthCheck(url, sourceId) {
-  try {
-    const r = await httpAcquire(url, { sourceId, retries: 0, timeoutMs: 4e3 });
-    return { healthy: r.ok, latencyMs: r.latencyMs, status: r.status };
-  } catch (e) {
-    return { healthy: false, latencyMs: 0, failureClass: e.failureClass || "UNKNOWN" };
-  }
-}
-var acquisitionWarnDedupe, AcquisitionError, buckets, inflightPerSource, globalInflight, DEFAULT_UA;
-var init_httpClient = __esm({
-  "server/common/httpClient.ts"() {
-    init_settings();
-    init_logger();
-    init_curlCffiFetch();
-    acquisitionWarnDedupe = /* @__PURE__ */ new Map();
-    AcquisitionError = class extends Error {
-      constructor(failureClass, message, httpStatus) {
-        super(message);
-        this.failureClass = failureClass;
-        this.httpStatus = httpStatus;
+    let out = "";
+    let err = "";
+    let done = false;
+    const fin = (v) => {
+      if (!done) {
+        done = true;
+        clearTimeout(timer);
+        resolve(v);
       }
     };
-    buckets = /* @__PURE__ */ new Map();
-    inflightPerSource = /* @__PURE__ */ new Map();
-    globalInflight = 0;
-    DEFAULT_UA = "Try1SecondBot/1.0 (+https://try1second.com; compatible; direct HTTP acquisition; contact via site)";
+    const timer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+      }
+      fin({ ok: false, error: "harvest timeout" });
+    }, timeoutMs);
+    child.stdout?.on("data", (d) => {
+      out += d.toString();
+    });
+    child.stderr?.on("data", (d) => {
+      err += d.toString();
+    });
+    child.on("error", (e2) => fin({ ok: false, error: e2.message }));
+    child.on("close", () => {
+      try {
+        fin(JSON.parse(out));
+      } catch {
+        fin({ ok: false, error: `no harvest output${err ? `: ${err.slice(0, 160)}` : ""}` });
+      }
+    });
+    try {
+      child.stdin?.write(JSON.stringify({
+        url: target.url,
+        want: target.want,
+        maxMs: target.maxMs ?? 25e3,
+        ...target.click ? { click: target.click } : {}
+      }));
+      child.stdin?.end();
+    } catch (e2) {
+      fin({ ok: false, error: String(e2?.message || e2) });
+    }
+  });
+}
+function hostOf3(u) {
+  try {
+    return new URL(u).host;
+  } catch {
+    return "";
+  }
+}
+async function harvestRecipe(id, target) {
+  const raw = await runHarvester(target, Math.max(3e4, (target.maxMs ?? 25e3) + 2e4));
+  if (!raw?.ok) {
+    return { recipe: null, blocked: !!raw?.blocked, error: String(raw?.error || "harvest failed") };
+  }
+  const requests = Array.isArray(raw.requests) ? raw.requests : [];
+  if (!requests.length) {
+    return { recipe: null, blocked: false, error: "page loaded but no JSON endpoint matched" };
+  }
+  const recipe = {
+    id,
+    host: hostOf3(target.url),
+    pageUrl: raw.finalUrl || target.url,
+    capturedAt: Date.now(),
+    userAgent: raw.userAgent,
+    cookies: raw.cookies || {},
+    requests
+  };
+  persistRecipe(recipe);
+  return { recipe, blocked: false };
+}
+function cacheFile() {
+  const dirs = [import_node_path3.default.join(process.cwd(), ".cache")];
+  for (const dir of dirs) {
+    try {
+      if (!import_node_fs3.default.existsSync(dir)) import_node_fs3.default.mkdirSync(dir, { recursive: true });
+      return import_node_path3.default.join(dir, "endpoint-recipes.json");
+    } catch {
+    }
+  }
+  return null;
+}
+function persistRecipe(recipe) {
+  const file = cacheFile();
+  if (!file) return;
+  try {
+    const all = import_node_fs3.default.existsSync(file) ? JSON.parse(import_node_fs3.default.readFileSync(file, "utf8") || "{}") : {};
+    all[recipe.id] = recipe;
+    import_node_fs3.default.writeFileSync(file, JSON.stringify(all), { mode: 384 });
+  } catch {
+  }
+}
+function readPersisted(id) {
+  const file = cacheFile();
+  if (!file) return null;
+  try {
+    const all = JSON.parse(import_node_fs3.default.readFileSync(file, "utf8") || "{}");
+    return all?.[id] || null;
+  } catch {
+    return null;
+  }
+}
+async function recipeFor(id, target, opts = {}) {
+  const maxAge = opts.maxAgeMs ?? 30 * 6e4;
+  const waitMs = opts.waitMs ?? 4e3;
+  const hit = memory2.get(id) || readPersisted(id) || void 0;
+  if (hit) memory2.set(id, hit);
+  const fresh = hit && Date.now() - hit.capturedAt < maxAge;
+  const refresh = () => {
+    const running = inflight2.get(id);
+    if (running) return running;
+    const p = harvestRecipe(id, target).finally(() => {
+      inflight2.delete(id);
+    });
+    inflight2.set(id, p);
+    return p;
+  };
+  if (fresh) {
+    if (hit) memory2.set(id, hit);
+    return { recipe: hit, blocked: false };
+  }
+  if (hit) {
+    void refresh().then((r) => {
+      if (r.recipe) memory2.set(id, r.recipe);
+    }).catch(() => {
+    });
+    return { recipe: hit, blocked: false };
+  }
+  const load8 = refresh();
+  if (waitMs <= 0) return { recipe: null, blocked: false, error: "no recipe yet" };
+  return await Promise.race([
+    load8,
+    new Promise((r) => setTimeout(() => r({ recipe: null, blocked: false, error: "harvest still running" }), waitMs))
+  ]);
+}
+function putRecipe(id, recipe) {
+  const stamped = { ...recipe, id, capturedAt: recipe.capturedAt || Date.now() };
+  memory2.set(id, stamped);
+  const file = cacheFile();
+  if (!file) return;
+  try {
+    const all = JSON.parse(import_node_fs3.default.readFileSync(file, "utf8") || "{}");
+    all[id] = stamped;
+    import_node_fs3.default.writeFileSync(file, JSON.stringify(all));
+  } catch {
+  }
+}
+function getRecipe(id) {
+  const hit = memory2.get(id) || readPersisted(id) || null;
+  if (hit) memory2.set(id, hit);
+  return hit;
+}
+function forgetRecipe(id) {
+  memory2.delete(id);
+  const file = cacheFile();
+  if (!file) return;
+  try {
+    const all = JSON.parse(import_node_fs3.default.readFileSync(file, "utf8") || "{}");
+    delete all[id];
+    import_node_fs3.default.writeFileSync(file, JSON.stringify(all));
+  } catch {
+  }
+}
+function pickEndpoint(recipe, must, prefer = []) {
+  let best = null;
+  let bestScore = -1;
+  for (const r of recipe.requests || []) {
+    const low = r.url.toLowerCase();
+    if (!must.every((m) => low.includes(m.toLowerCase()))) continue;
+    const score = (r.score || 0) + prefer.reduce((s, p) => s + (low.includes(p.toLowerCase()) ? 5 : 0), 0);
+    if (score > bestScore) {
+      best = r;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+var import_node_child_process2, import_node_path3, import_node_fs3, import_node_url2, import_meta2, HELPER2, memory2, inflight2;
+var init_endpointRecipe = __esm({
+  "server/acquisition/endpointRecipe.ts"() {
+    import_node_child_process2 = require("node:child_process");
+    import_node_path3 = __toESM(require("node:path"), 1);
+    import_node_fs3 = __toESM(require("node:fs"), 1);
+    import_node_url2 = require("node:url");
+    init_curlCffiFetch();
+    import_meta2 = {};
+    HELPER2 = (() => {
+      const cands = [];
+      try {
+        cands.push(import_node_path3.default.join(import_node_path3.default.dirname((0, import_node_url2.fileURLToPath)(import_meta2.url)), "harvestEndpoints.py"));
+      } catch {
+      }
+      try {
+        cands.push(import_node_path3.default.join(__dirname, "server", "acquisition", "harvestEndpoints.py"));
+      } catch {
+      }
+      cands.push(import_node_path3.default.join(process.cwd(), "server", "acquisition", "harvestEndpoints.py"));
+      return cands.find((c) => import_node_fs3.default.existsSync(c)) || cands[cands.length - 1];
+    })();
+    memory2 = /* @__PURE__ */ new Map();
+    inflight2 = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/egress/devicePool.ts
+var devicePool_exports = {};
+__export(devicePool_exports, {
+  __clearHostSessions: () => __clearHostSessions,
+  completeJob: () => completeJob,
+  deviceEgressAvailable: () => deviceEgressAvailable,
+  deviceEgressFetch: () => deviceEgressFetch,
+  deviceHarvestAvailable: () => deviceHarvestAvailable,
+  devicePoolHasOptedIn: () => devicePoolHasOptedIn,
+  devicePoolStatus: () => devicePoolStatus,
+  deviceRenderAvailable: () => deviceRenderAvailable,
+  deviceRenderFetch: () => deviceRenderFetch,
+  enqueueJob: () => enqueueJob,
+  forgetHostSession: () => forgetHostSession,
+  harvestRecipeId: () => harvestRecipeId,
+  harvestStatus: () => harvestStatus,
+  hostAllowed: () => hostAllowed,
+  loadHostSession: () => loadHostSession,
+  pollJob: () => pollJob,
+  registerDevice: () => registerDevice,
+  rememberHostSession: () => rememberHostSession,
+  requestDeviceHarvest: () => requestDeviceHarvest,
+  resetDevicePool: () => resetDevicePool,
+  sessionCookieHeader: () => sessionCookieHeader,
+  tokenFor: () => tokenFor,
+  verifyDeviceToken: () => verifyDeviceToken
+});
+function hostAllowed(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return ALLOWED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+function deviceId(deviceKey) {
+  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(String(deviceKey)).digest("hex").slice(0, 32);
+}
+function now() {
+  return Date.now();
+}
+function harvestStatus() {
+  return { banked: harvestBanked.slice(-20), capableHosts: [...devices.values()].filter((d) => d.optIn && d.webview).length };
+}
+function eligible(d, host, kind = "fetch") {
+  if (!d.optIn) return false;
+  if (kind === "render" || kind === "harvest") {
+    if (!d.webview) return false;
+    if (d.battery !== null && d.battery < RENDER_BATTERY_FLOOR) return false;
+    if (now() - d.hourStartedAt > 36e5) {
+      d.hourStartedAt = now();
+      d.rendersThisHour = 0;
+    }
+    if (d.rendersThisHour >= RENDER_HOURLY_CAP) return false;
+  }
+  if (now() - d.lastSeen > DEVICE_TTL_MS) return false;
+  if (!d.wifi) return false;
+  if (d.battery !== null && d.battery < 20) return false;
+  if (d.cooldownUntil > now()) return false;
+  if (now() - d.hourStartedAt > 36e5) {
+    d.hourStartedAt = now();
+    d.jobsThisHour = 0;
+  }
+  if (d.jobsThisHour >= DEVICE_HOURLY_CAP) return false;
+  if (d.lastHost === host && now() - d.lastJobAt < 3e4) return false;
+  return true;
+}
+function registerDevice(hello) {
+  const key = String(hello?.deviceKey || "").trim();
+  if (key.length < 8) throw new Error("deviceKey required");
+  const id = deviceId(key);
+  const prev = devices.get(id);
+  const rec = prev || {
+    id,
+    lastSeen: now(),
+    wifi: false,
+    battery: null,
+    appVersion: "",
+    optIn: false,
+    jobs: 0,
+    ok: 0,
+    fail: 0,
+    lastJobAt: 0,
+    lastHost: "",
+    cooldownUntil: 0,
+    jobsThisHour: 0,
+    hourStartedAt: now(),
+    webview: false,
+    renders: 0,
+    rendersThisHour: 0
+  };
+  rec.lastSeen = now();
+  rec.wifi = hello.wifi === true;
+  rec.battery = typeof hello.battery === "number" ? hello.battery : null;
+  rec.appVersion = String(hello.appVersion || rec.appVersion || "").slice(0, 24);
+  rec.optIn = hello.optIn === true;
+  rec.webview = hello.webview === true;
+  devices.set(id, rec);
+  return { deviceId: id, token: tokenFor(id), eligible: eligible(rec, ""), poolSize: devices.size };
+}
+function tokenFor(id) {
+  return (0, import_node_crypto.createHmac)("sha256", SECRET).update(`tok:${id}`).digest("hex").slice(0, 40);
+}
+function verifyDeviceToken(id, token) {
+  try {
+    const a = Buffer.from(tokenFor(id));
+    const b = Buffer.from(String(token || ""));
+    return a.length === b.length && (0, import_node_crypto.timingSafeEqual)(a, b);
+  } catch {
+    return false;
+  }
+}
+function enqueueJob(url, opts = {}) {
+  if (!hostAllowed(url)) return null;
+  if (jobs.size >= MAX_QUEUE) {
+    for (const [id, j] of jobs) if (j.state === "expired" || j.state === "done") {
+      jobs.delete(id);
+      break;
+    }
+    if (jobs.size >= MAX_QUEUE) return null;
+  }
+  const host = new URL(url).hostname.toLowerCase();
+  const kind = opts.kind === "render" ? "render" : opts.kind === "harvest" ? "harvest" : "fetch";
+  const job = {
+    id: (0, import_node_crypto.randomUUID)(),
+    kind,
+    ...kind === "render" || kind === "harvest" ? { waitMs: Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 15e3)) } : {},
+    ...kind === "harvest" ? { want: (opts.want || []).map((w) => String(w).toLowerCase()).slice(0, 8) } : {},
+    url,
+    host,
+    method: opts.method === "POST" ? "POST" : "GET",
+    headers: opts.headers || {},
+    body: opts.body,
+    createdAt: now(),
+    expiresAt: now() + JOB_TTL_MS,
+    claimedBy: null,
+    state: "queued"
+  };
+  jobs.set(job.id, job);
+  dispatch(job);
+  return job.id;
+}
+function dispatch(job) {
+  const candidates = [...devices.values()].filter((d) => eligible(d, job.host, job.kind));
+  if (!candidates.length) return;
+  candidates.sort((a, b) => {
+    const rateA = a.jobs ? a.ok / a.jobs : 1;
+    const rateB = b.jobs ? b.ok / b.jobs : 1;
+    if (Math.abs(rateA - rateB) > 0.25) return rateB - rateA;
+    return a.lastJobAt - b.lastJobAt;
+  });
+  const chosen = candidates[0];
+  job.state = "claimed";
+  job.claimedBy = chosen.id;
+  chosen.lastJobAt = now();
+  chosen.lastHost = job.host;
+  chosen.jobsThisHour += 1;
+  if (job.kind === "render" || job.kind === "harvest") {
+    chosen.rendersThisHour += 1;
+    chosen.renders += 1;
+  }
+  const waiting = waiters.get(chosen.id);
+  if (waiting && waiting.length) {
+    const resolve = waiting.shift();
+    waiters.set(chosen.id, waiting);
+    resolve(job);
+  }
+}
+function pollJob(id, maxWaitMs = 12e3) {
+  const rec = devices.get(id);
+  if (!rec || !rec.optIn) return Promise.resolve(null);
+  rec.lastSeen = now();
+  for (const job of jobs.values()) {
+    if (job.state === "claimed" && job.claimedBy === id && job.expiresAt > now()) return Promise.resolve(job);
+  }
+  return new Promise((resolve) => {
+    const list = waiters.get(id) || [];
+    const timer = setTimeout(() => {
+      const cur = waiters.get(id) || [];
+      waiters.set(id, cur.filter((fn) => fn !== done));
+      resolve(null);
+    }, Math.max(1e3, Math.min(maxWaitMs, 2e4)));
+    const done = (job) => {
+      clearTimeout(timer);
+      resolve(job);
+    };
+    list.push(done);
+    waiters.set(id, list);
+  });
+}
+function completeJob(id, jobId, out) {
+  const job = jobs.get(String(jobId));
+  if (!job || job.claimedBy !== id) return false;
+  job.state = "done";
+  jobs.delete(job.id);
+  const rec = devices.get(id);
+  if (rec) {
+    rec.lastSeen = now();
+    rec.jobs += 1;
+    const ok2 = !out.error && Number(out.status) > 0 && Number(out.status) < 500;
+    if (ok2) rec.ok += 1;
+    else {
+      rec.fail += 1;
+      rec.cooldownUntil = now() + 6e4;
+    }
+  }
+  if (job.kind === "harvest") {
+    const h = out.harvest || {};
+    const requests = (h.requests || []).filter((r) => r && typeof r.url === "string" && /^https:\/\//i.test(r.url));
+    if (requests.length) {
+      try {
+        putRecipe(harvestRecipeId(job.host), {
+          id: harvestRecipeId(job.host),
+          host: job.host,
+          pageUrl: job.url,
+          capturedAt: now(),
+          userAgent: h.userAgent,
+          cookies: h.cookies || {},
+          requests: requests.map((r) => ({
+            url: String(r.url),
+            method: String(r.method || "GET").toUpperCase(),
+            status: Number(r.status) || 200,
+            contentType: String(r.contentType || ""),
+            headers: r.headers || {},
+            postData: String(r.postData || ""),
+            bodyLen: String(r.body || "").length,
+            score: 0,
+            sample: "",
+            keys: r.keys || []
+          }))
+        });
+        harvestBanked.push({ host: job.host, at: now(), requests: requests.length });
+      } catch {
+      }
+    }
+    const harvestWaiter = results.get(job.id);
+    if (harvestWaiter) {
+      clearTimeout(harvestWaiter.timer);
+      results.delete(job.id);
+      harvestWaiter.resolve({ status: 200, body: "", contentType: "", tookMs: 0, headers: {} });
+    }
+    return true;
+  }
+  const waiter = results.get(job.id);
+  if (!waiter) return true;
+  clearTimeout(waiter.timer);
+  results.delete(job.id);
+  if (out.error || !out.body || Number(out.status) >= 500) {
+    waiter.resolve(null);
+    return true;
+  }
+  const body = String(out.body);
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES) {
+    waiter.resolve(null);
+    return true;
+  }
+  const headers = out.headers && typeof out.headers === "object" ? out.headers : {};
+  const setCookie = headers["set-cookie"] || headers["Set-Cookie"] || headers["cookie"] || headers["Cookie"];
+  if (setCookie) rememberHostSession(job.url, setCookie);
+  waiter.resolve({
+    status: Number(out.status),
+    body,
+    contentType: String(out.contentType || ""),
+    tookMs: Number(out.tookMs) || 0,
+    headers
+  });
+  return true;
+}
+function deviceEgressFetch(url, opts = {}) {
+  const timeoutMs = Math.max(3e3, Math.min(Number(opts.timeoutMs) || 12e3, 2e4));
+  if (!devices.size) return Promise.resolve(null);
+  const session = sessionCookieHeader(url);
+  const withSession = session ? { ...opts, headers: { ...opts.headers || {}, cookie: session } } : opts;
+  const jobId = enqueueJob(url, withSession);
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+  });
+}
+function deviceEgressAvailable(host) {
+  const h = String(host || "").toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, "fetch"));
+}
+function devicePoolHasOptedIn() {
+  return [...devices.values()].some((d) => d.optIn && now() - d.lastSeen <= DEVICE_TTL_MS);
+}
+function deviceRenderAvailable(host) {
+  const h = String(host || "").toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, "render"));
+}
+function deviceRenderFetch(url, opts = {}) {
+  const waitMs = Math.max(1500, Math.min(Number(opts.waitMs) || 6e3, 12e3));
+  const timeoutMs = Math.max(8e3, Math.min(Number(opts.timeoutMs) || waitMs + 1e4, 25e3));
+  const host = (() => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return "";
+    }
+  })();
+  if (!deviceRenderAvailable(host)) return Promise.resolve(null);
+  const jobId = enqueueJob(url, { kind: "render", waitMs, headers: opts.headers });
+  if (!jobId) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      results.delete(jobId);
+      jobs.delete(jobId);
+      resolve(null);
+    }, timeoutMs);
+    results.set(jobId, { resolve, timer });
+  });
+}
+function devicePoolStatus() {
+  const all = [...devices.values()];
+  const hosts = /* @__PURE__ */ new Map();
+  for (const d of all) if (d.lastHost) hosts.set(d.lastHost, (hosts.get(d.lastHost) || 0) + d.jobs);
+  const jobsTotal = all.reduce((s, d) => s + d.jobs, 0);
+  const okTotal = all.reduce((s, d) => s + d.ok, 0);
+  let queued = 0, claimed = 0;
+  for (const j of jobs.values()) {
+    if (j.state === "queued") queued += 1;
+    else if (j.state === "claimed") claimed += 1;
+  }
+  return {
+    devices: all.length,
+    eligible: all.filter((d) => eligible(d, "", "fetch")).length,
+    queued,
+    claimed,
+    jobsServed: jobsTotal,
+    okRate: jobsTotal ? Math.round(okTotal / jobsTotal * 100) / 100 : 0,
+    renderCapable: all.filter((d) => d.webview && d.optIn).length,
+    rendersServed: all.reduce((s, d) => s + d.renders, 0),
+    topHosts: [...hosts.entries()].map(([host, n]) => ({ host, jobs: n })).sort((a, b) => b.jobs - a.jobs).slice(0, 5)
+  };
+}
+function resetDevicePool() {
+  devices.clear();
+  jobs.clear();
+  waiters.clear();
+  for (const w of results.values()) clearTimeout(w.timer);
+  results.clear();
+}
+function deviceHarvestAvailable(host) {
+  const h = String(host || "").toLowerCase();
+  return [...devices.values()].some((d) => eligible(d, h, "harvest"));
+}
+async function requestDeviceHarvest(url, want, opts = {}) {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  const id = harvestRecipeId(host);
+  const maxAge = Math.max(6e4, Number(opts.maxAgeMs) || 45 * 6e4);
+  const existing = getRecipe(id);
+  if (existing && now() - Number(existing.capturedAt || 0) < maxAge) return existing;
+  if (!deviceHarvestAvailable(host)) return null;
+  const waitMs = Math.max(3e3, Math.min(Number(opts.waitMs) || 9e3, 15e3));
+  const timeoutMs = Math.max(1e4, Math.min(Number(opts.timeoutMs) || waitMs + 12e3, 3e4));
+  const jobId = enqueueJob(url, { kind: "harvest", waitMs, want });
+  if (!jobId) return null;
+  const started = now();
+  return await new Promise((resolve) => {
+    const tick = setInterval(() => {
+      const recipe = getRecipe(id);
+      if (recipe) {
+        clearInterval(tick);
+        resolve(recipe);
+        return;
+      }
+      if (now() - started > timeoutMs) {
+        clearInterval(tick);
+        jobs.delete(jobId);
+        resolve(null);
+      }
+    }, 500);
+  });
+}
+var import_node_crypto, ALLOWED_HOSTS, DEVICE_TTL_MS, JOB_TTL_MS, DEVICE_HOURLY_CAP, RENDER_HOURLY_CAP, RENDER_BATTERY_FLOOR, MAX_BODY_BYTES, MAX_QUEUE, devices, jobs, waiters, results, SECRET, harvestRecipeId, harvestBanked;
+var init_devicePool = __esm({
+  "server/egress/devicePool.ts"() {
+    import_node_crypto = require("node:crypto");
+    init_endpointRecipe();
+    init_hostSessions();
+    init_hostSessions();
+    init_hostSessions();
+    ALLOWED_HOSTS = [
+      "www.makemytrip.com",
+      "makemytrip.com",
+      "www.goibibo.com",
+      "goibibo.com",
+      "hermes.goibibo.com",
+      "m.goibibo.com",
+      "www.booking.com",
+      "booking.com",
+      "www.agoda.com",
+      "agoda.com",
+      "www.trip.com",
+      "trip.com",
+      "us.trip.com",
+      "www.dmart.in",
+      "digital.dmart.in",
+      "media.dmart.in",
+      "www.cleartrip.com",
+      "www.yatra.com",
+      "www.ixigo.com",
+      "www.easemytrip.com",
+      "www.oyorooms.com",
+      "www.airbnb.co.in",
+      "www.airbnb.com"
+    ];
+    DEVICE_TTL_MS = 9e4;
+    JOB_TTL_MS = 2e4;
+    DEVICE_HOURLY_CAP = 60;
+    RENDER_HOURLY_CAP = 12;
+    RENDER_BATTERY_FLOOR = 35;
+    MAX_BODY_BYTES = 3e6;
+    MAX_QUEUE = 40;
+    devices = /* @__PURE__ */ new Map();
+    jobs = /* @__PURE__ */ new Map();
+    waiters = /* @__PURE__ */ new Map();
+    results = /* @__PURE__ */ new Map();
+    SECRET = String(process.env.T1S_EGRESS_SECRET || "t1s-device-egress-v1");
+    harvestRecipeId = (host) => `devharvest:${String(host || "").toLowerCase()}`;
+    harvestBanked = [];
+  }
+});
+
+// server/types.ts
+var ALL_VERTICALS;
+var init_types = __esm({
+  "server/types.ts"() {
+    ALL_VERTICALS = [
+      "food",
+      "grocery",
+      "ecommerce",
+      "flights",
+      "hotels",
+      "cab",
+      "loans",
+      "insurance",
+      "movies",
+      "bus",
+      "creditcards",
+      "coupons",
+      "giftcards",
+      "banking"
+    ];
+  }
+});
+
+// server/seo/cityCorpus.ts
+var RAW, slugify, build, INDIAN_CITIES, CITY_STATE;
+var init_cityCorpus = __esm({
+  "server/seo/cityCorpus.ts"() {
+    RAW = [
+      ["andhra-pradesh", "Visakhapatnam", "Vijayawada", "Guntur", "Nellore", "Kurnool", "Rajahmundry", "Tirupati", "Kakinada", "Kadapa", "Anantapur", "Vizianagaram", "Eluru", "Ongole", "Chittoor", "Bhimavaram", "Machilipatnam", "Tenali", "Proddatur", "Hindupur"],
+      ["arunachal-pradesh", "Itanagar", "Naharlagun", "Pasighat", "Tawang", "Ziro", "Bomdila", "Tezu"],
+      ["assam", "Guwahati", "Silchar", "Dibrugarh", "Jorhat", "Tezpur", "Nagaon", "Bongaigaon", "Tinsukia", "Dhubri", "Diphu", "Goalpara"],
+      ["bihar", "Patna", "Gaya", "Bhagalpur", "Muzaffarpur", "Darbhanga", "Purnia", "Bihar Sharif", "Arrah", "Begusarai", "Katihar", "Chhapra", "Munger", "Saharsa", "Sasaram", "Hajipur", "Motihari", "Bettiah", "Siwan", "Jamalpur"],
+      ["chhattisgarh", "Raipur", "Bhilai", "Bilaspur", "Korba", "Durg", "Rajnandgaon", "Jagdalpur", "Ambikapur", "Raigarh", "Dhamtari", "Chirmiri"],
+      ["goa", "Goa", "Panaji", "Margao", "Vasco Da Gama", "Calangute", "Candolim", "Anjuna", "Ponda", "Mapusa"],
+      ["gujarat", "Ahmedabad", "Surat", "Vadodara", "Rajkot", "Bhavnagar", "Jamnagar", "Junagadh", "Gandhinagar", "Gandhidham", "Anand", "Navsari", "Morbi", "Vapi", "Veraval", "Porbandar", "Bhuj", "Mehsana", "Palanpur", "Valsad", "Bharuch", "Godhra", "Patan", "Dahod"],
+      ["haryana", "Gurugram", "Faridabad", "Panipat", "Ambala", "Yamunanagar", "Rohtak", "Hisar", "Karnal", "Sonipat", "Panchkula", "Bhiwani", "Sirsa", "Kurukshetra", "Rewari", "Palwal", "Jind", "Kaithal"],
+      ["himachal-pradesh", "Shimla", "Manali", "Dharamshala", "Solan", "Mandi", "Kullu", "Palampur", "Kangra", "Una", "Chamba", "Hamirpur", "Baddi", "Nahan", "Keylong"],
+      ["jharkhand", "Ranchi", "Jamshedpur", "Dhanbad", "Bokaro Steel City", "Deoghar", "Hazaribagh", "Giridih", "Ramgarh", "Medininagar", "Chaibasa", "Dumka", "Sahibganj"],
+      ["karnataka", "Bengaluru", "Mysuru", "Mangaluru", "Hubballi", "Dharwad", "Belagavi", "Kalaburagi", "Davanagere", "Ballari", "Vijayapura", "Shivamogga", "Tumakuru", "Udupi", "Hassan", "Mandya", "Chikkamagaluru", "Bidar", "Raichur", "Kolar", "Bagalkot", "Gadag", "Hospet", "Karwar", "Madikeri"],
+      ["kerala", "Kochi", "Thiruvananthapuram", "Kozhikode", "Thrissur", "Kollam", "Kannur", "Alappuzha", "Palakkad", "Malappuram", "Kottayam", "Munnar", "Varkala", "Kovalam", "Wayanad", "Idukki", "Pathanamthitta", "Kasaragod", "Kannur", "Thalassery", "Nilambur"],
+      ["madhya-pradesh", "Indore", "Bhopal", "Jabalpur", "Gwalior", "Ujjain", "Sagar", "Rewa", "Satna", "Ratlam", "Dewas", "Singrauli", "Katni", "Chhindwara", "Khandwa", "Morena", "Bhind", "Vidisha", "Hoshangabad", "Shivpuri", "Damoh", "Mandsaur", "Khargone", "Neemuch", "Betul", "Sehore", "Guna", "Shahdol", "Chhatarpur", "Pithampur", "Omkareshwar", "Maheshwar"],
+      ["maharashtra", "Mumbai", "Pune", "Nagpur", "Nashik", "Thane", "Navi Mumbai", "Aurangabad", "Solapur", "Amravati", "Kolhapur", "Sangli", "Jalgaon", "Akola", "Latur", "Dhule", "Ahmednagar", "Chandrapur", "Parbhani", "Nanded", "Satara", "Ratnagiri", "Alibaug", "Lonavala", "Mahabaleshwar", "Shirdi", "Panvel", "Vasai-Virar", "Bhiwandi", "Ichalkaranji", "Nandurbar", "Wardha", "Gondia", "Yavatmal", "Buldhana", "Osmanabad", "Jalna", "Beed", "Karad", "Baramati", "Palghar", "Badlapur", "Ambernath"],
+      ["manipur", "Imphal", "Thoubal", "Churachandpur", "Bishnupur", "Kakching"],
+      ["meghalaya", "Shillong", "Tura", "Cherrapunji", "Jowai", "Nongstoin", "Williamnagar"],
+      ["mizoram", "Aizawl", "Lunglei", "Champhai", "Serchhip", "Kolasib"],
+      ["nagaland", "Kohima", "Dimapur", "Mokokchung", "Tuensang", "Wokha", "Zunheboto"],
+      ["odisha", "Bhubaneswar", "Cuttack", "Rourkela", "Berhampur", "Sambalpur", "Puri", "Balasore", "Bhadrak", "Baripada", "Jharsuguda", "Angul", "Koraput", "Rayagada", "Bargarh", "Konark"],
+      ["punjab", "Ludhiana", "Amritsar", "Jalandhar", "Patiala", "Bathinda", "Mohali", "Hoshiarpur", "Batala", "Pathankot", "Moga", "Abohar", "Malerkotla", "Barnala", "Firozpur", "Kapurthala", "Sangrur", "Fazilka"],
+      ["rajasthan", "Jaipur", "Udaipur", "Jodhpur", "Kota", "Bikaner", "Ajmer", "Bhilwara", "Alwar", "Sikar", "Pali", "Sri Ganganagar", "Bharatpur", "Chittorgarh", "Mount Abu", "Pushkar", "Jaisalmer", "Sawai Madhopur", "Bundi", "Beawar", "Hanumangarh", "Nagaur", "Tonk", "Kishangarh", "Ranthambore"],
+      ["sikkim", "Gangtok", "Namchi", "Gyalshing", "Mangan", "Pelling", "Lachung"],
+      ["tamil-nadu", "Chennai", "Coimbatore", "Madurai", "Tiruchirappalli", "Salem", "Tirunelveli", "Tiruppur", "Erode", "Vellore", "Thoothukudi", "Thanjavur", "Dindigul", "Kanyakumari", "Ooty", "Kumbakonam", "Nagercoil", "Hosur", "Karur", "Cuddalore", "Kanchipuram", "Rameswaram", "Pollachi", "Namakkal", "Villupuram", "Ariyalur", "Nagapattinam", "Pudukkottai", "Yercaud", "Kodaikanal", "Mahabalipuram"],
+      ["telangana", "Hyderabad", "Warangal", "Nizamabad", "Karimnagar", "Khammam", "Ramagundam", "Secunderabad", "Mahbubnagar", "Nalgonda", "Adilabad", "Siddipet", "Medak", "Suryapet", "Miryalaguda", "Jagtial"],
+      ["tripura", "Agartala", "Dharmanagar", "Kailashahar", "Belonia", "Khowai", "Ambassa"],
+      ["uttar-pradesh", "Lucknow", "Noida", "Ghaziabad", "Agra", "Varanasi", "Kanpur", "Meerut", "Prayagraj", "Bareilly", "Aligarh", "Moradabad", "Saharanpur", "Gorakhpur", "Jhansi", "Muzaffarnagar", "Mathura", "Ayodhya", "Firozabad", "Budaun", "Rampur", "Shahjahanpur", "Farrukhabad", "Hapur", "Etawah", "Mirzapur", "Bulandshahr", "Amroha", "Hardoi", "Fatehpur", "Raebareli", "Orai", "Sitapur", "Bahraich", "Unnao", "Jaunpur", "Hathras", "Banda", "Pilibhit", "Barabanki", "Gonda", "Mainpuri", "Etah", "Deoria", "Ghazipur", "Sultanpur", "Azamgarh", "Basti", "Ballia", "Greater Noida", "Vrindavan", "Sarnath", "Naimisharanya"],
+      ["uttarakhand", "Dehradun", "Haridwar", "Rishikesh", "Roorkee", "Haldwani", "Rudrapur", "Kashipur", "Nainital", "Mussoorie", "Almora", "Pithoragarh", "Kotdwar", "Ramnagar", "Kedarnath", "Badrinath", "Joshimath", "Chamoli", "Tehri", "Bageshwar"],
+      ["west-bengal", "Kolkata", "Howrah", "Durgapur", "Asansol", "Siliguri", "Bardhaman", "Malda", "Kharagpur", "Haldia", "Darjeeling", "Jalpaiguri", "Kalyani", "Krishnanagar", "Barasat", "Barrackpore", "Hugli-Chinsurah", "Raiganj", "Medinipur", "Cooch Behar", "Bankura", "Purulia", "Bolpur", "Kalimpong", "Digha", "Mandarmani"],
+      ["andaman-and-nicobar-islands", "Port Blair", "Havelock Island", "Neil Island", "Diglipur"],
+      ["chandigarh", "Chandigarh"],
+      ["dadra-and-nagar-haveli-and-daman-and-diu", "Silvassa", "Daman", "Diu"],
+      ["delhi", "Delhi", "New Delhi", "Dwarka", "Rohini"],
+      ["jammu-and-kashmir", "Srinagar", "Jammu", "Anantnag", "Baramulla", "Udhampur", "Kathua", "Sopore", "Gulmarg", "Pahalgam", "Katra", "Sonamarg"],
+      ["ladakh", "Leh", "Kargil", "Nubra Valley", "Pangong"],
+      ["lakshadweep", "Kavaratti", "Agatti", "Minicoy"],
+      ["puducherry", "Puducherry", "Karaikal", "Mahe", "Yanam", "Auroville"]
+    ];
+    slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    build = () => {
+      const seen = /* @__PURE__ */ new Set();
+      const out = [];
+      for (const [state, ...names] of RAW) {
+        const inState = /* @__PURE__ */ new Set();
+        for (const name of names) {
+          const key = name.trim().toLowerCase();
+          if (inState.has(key)) continue;
+          inState.add(key);
+          let slug5 = slugify(name);
+          if (seen.has(slug5)) slug5 = `${slug5}-${state}`;
+          if (seen.has(slug5)) continue;
+          seen.add(slug5);
+          out.push({ slug: slug5, name, state });
+        }
+      }
+      return out;
+    };
+    INDIAN_CITIES = build();
+    CITY_STATE = Object.fromEntries(
+      INDIAN_CITIES.map((c) => [c.name.trim().toLowerCase(), c.state])
+    );
+  }
+});
+
+// server/lens/indicLexicon.ts
+function detectIndicScript(text2) {
+  for (const s of SCRIPT_RANGES) if (s.re.test(text2)) return s.script;
+  return null;
+}
+function translateIndic(text2) {
+  const script = detectIndicScript(text2);
+  let changed = false;
+  let out = String(text2 || "");
+  if (script) {
+    const dict = DICTS[script];
+    const keys = Object.keys(dict).sort((a, b) => b.length - a.length);
+    for (const k of keys) {
+      if (out.includes(k)) {
+        out = out.split(k).join(dict[k]);
+        changed = true;
+      }
+    }
+  }
+  out = out.replace(/\b[a-z]{2,10}\b/gi, (w) => {
+    const hit = ROMANISED[w.toLowerCase()];
+    if (!hit) return w;
+    changed = true;
+    return hit;
+  });
+  return { text: out, changed, script };
+}
+var SCRIPT_RANGES, HOTEL, BENGALI, GUJARATI, GURMUKHI, TAMIL, TELUGU, KANNADA, MALAYALAM, ODIA, URDU, DICTS, ROMANISED;
+var init_indicLexicon = __esm({
+  "server/lens/indicLexicon.ts"() {
+    SCRIPT_RANGES = [
+      { script: "bengali", re: /[\u0980-\u09FF]/ },
+      { script: "gurmukhi", re: /[\u0A00-\u0A7F]/ },
+      { script: "gujarati", re: /[\u0A80-\u0AFF]/ },
+      { script: "odia", re: /[\u0B00-\u0B7F]/ },
+      { script: "tamil", re: /[\u0B80-\u0BFF]/ },
+      { script: "telugu", re: /[\u0C00-\u0C7F]/ },
+      { script: "kannada", re: /[\u0C80-\u0CFF]/ },
+      { script: "malayalam", re: /[\u0D00-\u0D7F]/ },
+      { script: "urdu", re: /[\u0600-\u06FF]/ }
+    ];
+    HOTEL = {
+      "\u09B9\u09CB\u099F\u09C7\u09B2": "hotel",
+      "\u09B9\u09CB\u099F\u09C7\u09B2\u09C7\u09B0": "hotel",
+      "\u0AB9\u0ACB\u0A9F\u0AC7\u0AB2": "hotel",
+      "\u0A39\u0A4B\u0A1F\u0A32": "hotel",
+      "\u0BB9\u0BCB\u0B9F\u0BCD\u0B9F\u0BB2\u0BCD": "hotel",
+      "\u0C39\u0C4B\u0C1F\u0C32\u0C4D": "hotel",
+      "\u0CB9\u0CCB\u0C9F\u0CC6\u0CB2\u0CCD": "hotel",
+      "\u0D39\u0D4B\u0D1F\u0D4D\u0D1F\u0D7D": "hotel",
+      "\u0B39\u0B4B\u0B1F\u0B47\u0B32": "hotel",
+      "\u06C1\u0648\u0679\u0644": "hotel"
+    };
+    BENGALI = {
+      ...HOTEL,
+      "\u09AB\u09CD\u09B2\u09BE\u0987\u099F": "flight",
+      "\u0989\u09A1\u09BC\u09BE\u09A8": "flight",
+      "\u09AC\u09BE\u09B8": "bus",
+      "\u099F\u09CD\u09B0\u09C7\u09A8": "train",
+      "\u0995\u09CD\u09AF\u09BE\u09AC": "cab",
+      "\u099F\u09CD\u09AF\u09BE\u0995\u09CD\u09B8\u09BF": "taxi",
+      "\u09B8\u09BF\u09A8\u09C7\u09AE\u09BE": "movie",
+      "\u099B\u09AC\u09BF": "movie",
+      "\u099F\u09BF\u0995\u09BF\u099F": "ticket",
+      "\u09AE\u09C1\u09AD\u09BF": "movie",
+      "\u09A6\u09BE\u09AE": "price",
+      "\u09A6\u09BE\u09AE\u09C7": "price",
+      "\u0995\u09A4": "kitna",
+      "\u0995\u09A4\u099F\u09BE": "kitna",
+      "\u09B8\u09B8\u09CD\u09A4\u09BE": "sasta",
+      "\u09B8\u09B8\u09CD\u09A4\u09BE\u09AF\u09BC": "sasta",
+      "\u0995\u09CB\u09A5\u09BE\u09AF\u09BC": "kaha",
+      "\u0986\u099C": "aaj",
+      "\u0995\u09BE\u09B2": "kal",
+      "\u09AA\u09B0\u09B6\u09C1": "parso",
+      "\u0986\u0997\u09BE\u09AE\u09C0\u0995\u09BE\u09B2": "kal",
+      "\u09A6\u09C1\u09A7": "milk",
+      "\u0986\u099F\u09BE": "flour",
+      "\u099A\u09BE\u09B2": "rice",
+      "\u09A1\u09BE\u09B2": "dal",
+      "\u09AC\u09BF\u09B0\u09BF\u09AF\u09BC\u09BE\u09A8\u09BF": "biryani",
+      "\u09AE\u09C1\u09B0\u0997\u09BF": "chicken",
+      "\u09AA\u09BF\u099C\u09BE": "pizza",
+      "\u0995\u09B8\u09AE\u09C7\u099F\u09BF\u0995": "cosmetics",
+      "\u09AA\u09CD\u09B0\u09B8\u09BE\u09A7\u09A8\u09C0": "cosmetics",
+      "\u09AE\u09CB\u09AC\u09BE\u0987\u09B2": "mobile",
+      "\u09B2\u09CD\u09AF\u09BE\u09AA\u099F\u09AA": "laptop",
+      "\u099C\u09C1\u09A4\u09CB": "shoes",
+      "\u09B6\u09BE\u09B0\u09CD\u099F": "shirt",
+      "\u098B\u09A3": "loan",
+      "\u09AC\u09BF\u09AE\u09BE": "insurance",
+      "\u0995\u09CD\u09B0\u09C7\u09A1\u09BF\u099F": "credit",
+      "\u0995\u09BE\u09B0\u09CD\u09A1": "card",
+      "\u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F": "account",
+      "\u09AE\u09A7\u09CD\u09AF\u09C7": "me",
+      "\u09A5\u09C7\u0995\u09C7": "se",
+      "\u09AA\u09B0\u09CD\u09AF\u09A8\u09CD\u09A4": "tak",
+      "\u099A\u09BE\u0987": "chahiye",
+      "\u09AC\u09B2\u09C1\u09A8": "batao",
+      "\u09A6\u09C7\u0996\u09BE\u09A8": "dikhao",
+      "\u0995\u09B2\u0995\u09BE\u09A4\u09BE": "Kolkata",
+      "\u0995\u09CB\u09B2\u0995\u09BE\u09A4\u09BE": "Kolkata",
+      "\u09A6\u09BF\u09B2\u09CD\u09B2\u09BF": "Delhi",
+      "\u09AE\u09C1\u09AE\u09CD\u09AC\u0987": "Mumbai",
+      "\u09AE\u09C1\u09AE\u09CD\u09AC\u09BE\u0987": "Mumbai",
+      "\u099A\u09C7\u09A8\u09CD\u09A8\u09BE\u0987": "Chennai",
+      "\u09AC\u09C7\u0999\u09CD\u0997\u09BE\u09B2\u09C1\u09B0\u09C1": "Bangalore",
+      "\u09B9\u09BE\u09AF\u09BC\u09A6\u09B0\u09BE\u09AC\u09BE\u09A6": "Hyderabad",
+      "\u09AA\u09C1\u09A8\u09C7": "Pune",
+      "\u099C\u09AF\u09BC\u09AA\u09C1\u09B0": "Jaipur",
+      "\u09B2\u0996\u09A8\u0989": "Lucknow",
+      "\u09AA\u09BE\u099F\u09A8\u09BE": "Patna",
+      "\u0997\u09C1\u09AF\u09BC\u09BE\u09B9\u09BE\u099F\u09BF": "Guwahati",
+      "\u09AD\u09C1\u09AC\u09A8\u09C7\u09B6\u09CD\u09AC\u09B0": "Bhubaneswar",
+      "\u09B8\u09BF\u09B2\u09BF\u0997\u09C1\u09A1\u09BC\u09BF": "Siliguri",
+      "\u09A6\u09BE\u09B0\u09CD\u099C\u09BF\u09B2\u09BF\u0982": "Darjeeling",
+      "\u09B0\u09BE\u0981\u099A\u09BF": "Ranchi",
+      "\u0995\u099F\u0995": "Cuttack",
+      "\u0997\u09CB\u09AF\u09BC\u09BE": "Goa"
+    };
+    GUJARATI = {
+      ...HOTEL,
+      "\u0AAB\u0ACD\u0AB2\u0ABE\u0A87\u0A9F": "flight",
+      "\u0AAC\u0AB8": "bus",
+      "\u0A95\u0AC7\u0AAC": "cab",
+      "\u0A9F\u0AC7\u0A95\u0ACD\u0AB8\u0AC0": "taxi",
+      "\u0AB8\u0ABF\u0AA8\u0AC7\u0AAE\u0ABE": "movie",
+      "\u0AAE\u0AC2\u0AB5\u0AC0": "movie",
+      "\u0A9F\u0ABF\u0A95\u0ABF\u0A9F": "ticket",
+      "\u0AAD\u0ABE\u0AB5": "price",
+      "\u0A95\u0ABF\u0A82\u0AAE\u0AA4": "price",
+      "\u0A95\u0AC7\u0A9F\u0AB2\u0AC1\u0A82": "kitna",
+      "\u0A95\u0AC7\u0A9F\u0AB2\u0ABE": "kitna",
+      "\u0AB8\u0AB8\u0ACD\u0AA4\u0AC1\u0A82": "sasta",
+      "\u0AB8\u0AB8\u0ACD\u0AA4\u0ABE": "sasta",
+      "\u0A95\u0ACD\u0AAF\u0ABE\u0A82": "kaha",
+      "\u0A86\u0A9C\u0AC7": "aaj",
+      "\u0A95\u0ABE\u0AB2\u0AC7": "kal",
+      "\u0AAA\u0AB0\u0AAE\u0AA6\u0ABF\u0AB5\u0AB8\u0AC7": "parso",
+      "\u0AA6\u0AC2\u0AA7": "milk",
+      "\u0AB2\u0ACB\u0A9F": "flour",
+      "\u0A9A\u0ACB\u0A96\u0ABE": "rice",
+      "\u0AA6\u0ABE\u0AB3": "dal",
+      "\u0AAC\u0ABF\u0AB0\u0AAF\u0ABE\u0AA8\u0AC0": "biryani",
+      "\u0A9A\u0ABF\u0A95\u0AA8": "chicken",
+      "\u0A95\u0ACB\u0AB8\u0ACD\u0AAE\u0AC7\u0A9F\u0ABF\u0A95": "cosmetics",
+      "\u0A95\u0ACB\u0AB8\u0ACD\u0AAE\u0AC7\u0A9F\u0ABF\u0A95\u0ACD\u0AB8": "cosmetics",
+      "\u0AAE\u0AC7\u0A95\u0A85\u0AAA": "makeup",
+      "\u0AB8\u0ACC\u0A82\u0AA6\u0AB0\u0ACD\u0AAF": "beauty",
+      "\u0AAE\u0ACB\u0AAC\u0ABE\u0A87\u0AB2": "mobile",
+      "\u0AB2\u0AC7\u0AAA\u0A9F\u0ACB\u0AAA": "laptop",
+      "\u0AB2\u0ACB\u0AA8": "loan",
+      "\u0AB5\u0AC0\u0AAE\u0ACB": "insurance",
+      "\u0A95\u0ACD\u0AB0\u0AC7\u0AA1\u0ABF\u0A9F": "credit",
+      "\u0A95\u0ABE\u0AB0\u0ACD\u0AA1": "card",
+      "\u0A96\u0ABE\u0AA4\u0AC1\u0A82": "account",
+      "\u0AAE\u0ABE\u0A82": "me",
+      "\u0AA5\u0AC0": "se",
+      "\u0AB8\u0AC1\u0AA7\u0AC0": "tak",
+      "\u0A9C\u0ACB\u0A88\u0A8F": "chahiye",
+      "\u0A95\u0AB9\u0ACB": "batao",
+      "\u0AAC\u0AA4\u0ABE\u0AB5\u0ACB": "dikhao",
+      "\u0A85\u0AAE\u0AA6\u0ABE\u0AB5\u0ABE\u0AA6": "Ahmedabad",
+      "\u0AB8\u0AC1\u0AB0\u0AA4": "Surat",
+      "\u0AB5\u0AA1\u0ACB\u0AA6\u0AB0\u0ABE": "Vadodara",
+      "\u0AB0\u0ABE\u0A9C\u0A95\u0ACB\u0A9F": "Rajkot",
+      "\u0AAD\u0ABE\u0AB5\u0AA8\u0A97\u0AB0": "Bhavnagar",
+      "\u0A97\u0ABE\u0A82\u0AA7\u0AC0\u0AA8\u0A97\u0AB0": "Gandhinagar",
+      "\u0A9C\u0ABE\u0AAE\u0AA8\u0A97\u0AB0": "Jamnagar",
+      "\u0AAE\u0AC1\u0A82\u0AAC\u0A88": "Mumbai",
+      "\u0AA6\u0ABF\u0AB2\u0ACD\u0AB9\u0AC0": "Delhi",
+      "\u0A97\u0ACB\u0AB5\u0ABE": "Goa"
+    };
+    GURMUKHI = {
+      ...HOTEL,
+      "\u0A2B\u0A32\u0A3E\u0A08\u0A1F": "flight",
+      "\u0A2C\u0A71\u0A38": "bus",
+      "\u0A15\u0A48\u0A2C": "cab",
+      "\u0A1F\u0A48\u0A15\u0A38\u0A40": "taxi",
+      "\u0A2B\u0A3F\u0A32\u0A2E": "movie",
+      "\u0A1F\u0A3F\u0A15\u0A1F": "ticket",
+      "\u0A15\u0A40\u0A2E\u0A24": "price",
+      "\u0A15\u0A3F\u0A70\u0A28\u0A3E": "kitna",
+      "\u0A15\u0A3F\u0A70\u0A28\u0A47": "kitna",
+      "\u0A38\u0A38\u0A24\u0A3E": "sasta",
+      "\u0A38\u0A38\u0A24\u0A40": "sasta",
+      "\u0A15\u0A3F\u0A71\u0A25\u0A47": "kaha",
+      "\u0A05\u0A71\u0A1C": "aaj",
+      "\u0A15\u0A71\u0A32\u0A4D\u0A39": "kal",
+      "\u0A2A\u0A30\u0A38\u0A4B\u0A02": "parso",
+      "\u0A26\u0A41\u0A71\u0A27": "milk",
+      "\u0A06\u0A1F\u0A3E": "flour",
+      "\u0A1A\u0A3E\u0A35\u0A32": "rice",
+      "\u0A26\u0A3E\u0A32": "dal",
+      "\u0A2C\u0A3F\u0A30\u0A2F\u0A3E\u0A28\u0A40": "biryani",
+      "\u0A1A\u0A3F\u0A15\u0A28": "chicken",
+      "\u0A15\u0A3E\u0A38\u0A2E\u0A48\u0A1F\u0A3F\u0A15": "cosmetics",
+      "\u0A2E\u0A4B\u0A2C\u0A3E\u0A08\u0A32": "mobile",
+      "\u0A32\u0A48\u0A2A\u0A1F\u0A3E\u0A2A": "laptop",
+      "\u0A15\u0A30\u0A1C\u0A3C\u0A3E": "loan",
+      "\u0A2C\u0A40\u0A2E\u0A3E": "insurance",
+      "\u0A15\u0A4D\u0A30\u0A48\u0A21\u0A3F\u0A1F": "credit",
+      "\u0A15\u0A3E\u0A30\u0A21": "card",
+      "\u0A16\u0A3E\u0A24\u0A3E": "account",
+      "\u0A35\u0A3F\u0A71\u0A1A": "me",
+      "\u0A24\u0A4B\u0A02": "se",
+      "\u0A24\u0A71\u0A15": "tak",
+      "\u0A1A\u0A3E\u0A39\u0A40\u0A26\u0A3E": "chahiye",
+      "\u0A26\u0A71\u0A38\u0A4B": "batao",
+      "\u0A26\u0A3F\u0A16\u0A3E\u0A13": "dikhao",
+      "\u0A05\u0A70\u0A2E\u0A4D\u0A30\u0A3F\u0A24\u0A38\u0A30": "Amritsar",
+      "\u0A32\u0A41\u0A27\u0A3F\u0A06\u0A23\u0A3E": "Ludhiana",
+      "\u0A1C\u0A32\u0A70\u0A27\u0A30": "Jalandhar",
+      "\u0A1A\u0A70\u0A21\u0A40\u0A17\u0A5C\u0A4D\u0A39": "Chandigarh",
+      "\u0A2A\u0A1F\u0A3F\u0A06\u0A32\u0A3E": "Patiala",
+      "\u0A26\u0A3F\u0A71\u0A32\u0A40": "Delhi",
+      "\u0A2E\u0A41\u0A39\u0A3E\u0A32\u0A40": "Mohali",
+      "\u0A2C\u0A20\u0A3F\u0A70\u0A21\u0A3E": "Bathinda"
+    };
+    TAMIL = {
+      ...HOTEL,
+      "\u0BB9\u0BCB\u0B9F\u0BCD\u0B9F\u0BB2\u0BBF\u0BB2\u0BCD": "hotel",
+      "\u0BB5\u0BBF\u0BAE\u0BBE\u0BA9\u0BAE\u0BCD": "flight",
+      "\u0BAA\u0BB8\u0BCD": "bus",
+      "\u0BAA\u0BC7\u0BB0\u0BC1\u0BA8\u0BCD\u0BA4\u0BC1": "bus",
+      "\u0B95\u0BC7\u0BAA\u0BCD": "cab",
+      "\u0B9F\u0BBE\u0B95\u0BCD\u0BB8\u0BBF": "taxi",
+      "\u0B9A\u0BBF\u0BA9\u0BBF\u0BAE\u0BBE": "movie",
+      "\u0BAA\u0B9F\u0BAE\u0BCD": "movie",
+      "\u0B9F\u0BBF\u0B95\u0BCD\u0B95\u0BC6\u0B9F\u0BCD": "ticket",
+      "\u0BB5\u0BBF\u0BB2\u0BC8": "price",
+      "\u0B8E\u0BB5\u0BCD\u0BB5\u0BB3\u0BB5\u0BC1": "kitna",
+      "\u0BAE\u0BB2\u0BBF\u0BB5\u0BBE\u0BA9": "sasta",
+      "\u0BAE\u0BB2\u0BBF\u0BB5\u0BC1": "sasta",
+      "\u0B8E\u0B99\u0BCD\u0B95\u0BC7": "kaha",
+      "\u0B87\u0BA9\u0BCD\u0BB1\u0BC1": "aaj",
+      "\u0BA8\u0BBE\u0BB3\u0BC8": "kal",
+      "\u0BA8\u0BBE\u0BB3\u0BC8\u0B95\u0BCD\u0B95\u0BC1": "kal",
+      "\u0BAA\u0BBE\u0BB2\u0BCD": "milk",
+      "\u0BAE\u0BBE\u0BB5\u0BC1": "flour",
+      "\u0B85\u0BB0\u0BBF\u0B9A\u0BBF": "rice",
+      "\u0BAA\u0BB0\u0BC1\u0BAA\u0BCD\u0BAA\u0BC1": "dal",
+      "\u0BAA\u0BBF\u0BB0\u0BBF\u0BAF\u0BBE\u0BA3\u0BBF": "biryani",
+      "\u0B95\u0BCB\u0BB4\u0BBF": "chicken",
+      "\u0B85\u0BB4\u0B95\u0BC1": "beauty",
+      "\u0B95\u0BBE\u0BB8\u0BCD\u0BAE\u0BC6\u0B9F\u0BCD\u0B9F\u0BBF\u0B95\u0BCD": "cosmetics",
+      "\u0B95\u0BBE\u0BB8\u0BCD\u0BAE\u0BC6\u0B9F\u0BBF\u0B95\u0BCD": "cosmetics",
+      "\u0B85\u0BB4\u0B95\u0BC1\u0B9A\u0BBE\u0BA4\u0BA9\u0BAE\u0BCD": "cosmetics",
+      "\u0B9A\u0BC0\u0BAA\u0BCD": "sasta",
+      "\u0B95\u0BC1\u0BB1\u0BC8\u0BA8\u0BCD\u0BA4": "sasta",
+      "\u0B87\u0BA8\u0BCD\u0BA4\u0BCB\u0BB0\u0BCD": "Indore",
+      "\u0B87\u0BA8\u0BCD\u0BA4\u0BC2\u0BB0\u0BCD": "Indore",
+      "\u0BAE\u0BCA\u0BAA\u0BC8\u0BB2\u0BCD": "mobile",
+      "\u0BB2\u0BC7\u0BAA\u0BCD\u0B9F\u0BBE\u0BAA\u0BCD": "laptop",
+      "\u0B95\u0B9F\u0BA9\u0BCD": "loan",
+      "\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC0\u0B9F\u0BC1": "insurance",
+      "\u0B95\u0BBF\u0BB0\u0BC6\u0B9F\u0BBF\u0B9F\u0BCD": "credit",
+      "\u0B95\u0BBE\u0BB0\u0BCD\u0B9F\u0BC1": "card",
+      "\u0B95\u0BA3\u0B95\u0BCD\u0B95\u0BC1": "account",
+      "\u0B87\u0BB0\u0BC1\u0BA8\u0BCD\u0BA4\u0BC1": "se",
+      "\u0BB5\u0BB0\u0BC8": "tak",
+      "\u0BB5\u0BC7\u0BA3\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD": "chahiye",
+      "\u0BB5\u0BC7\u0BA3\u0BC1\u0BAE\u0BCD": "chahiye",
+      "\u0B9A\u0BCA\u0BB2\u0BCD\u0BB2\u0BC1\u0B99\u0BCD\u0B95": "batao",
+      "\u0B95\u0BBE\u0B9F\u0BCD\u0B9F\u0BC1": "dikhao",
+      "\u0B9A\u0BC6\u0BA9\u0BCD\u0BA9\u0BC8": "Chennai",
+      "\u0B95\u0BCB\u0BAF\u0BAE\u0BCD\u0BAA\u0BC1\u0BA4\u0BCD\u0BA4\u0BC2\u0BB0\u0BCD": "Coimbatore",
+      "\u0BAE\u0BA4\u0BC1\u0BB0\u0BC8": "Madurai",
+      "\u0BA4\u0BBF\u0BB0\u0BC1\u0B9A\u0BCD\u0B9A\u0BBF": "Trichy",
+      "\u0B9A\u0BC7\u0BB2\u0BAE\u0BCD": "Salem",
+      "\u0BA4\u0BBF\u0BB0\u0BC1\u0BA8\u0BC6\u0BB2\u0BCD\u0BB5\u0BC7\u0BB2\u0BBF": "Tirunelveli",
+      "\u0BB5\u0BC7\u0BB2\u0BC2\u0BB0\u0BCD": "Vellore",
+      "\u0BAA\u0BC6\u0B99\u0BCD\u0B95\u0BB3\u0BC2\u0BB0\u0BC1": "Bangalore",
+      "\u0BB9\u0BC8\u0BA4\u0BB0\u0BBE\u0BAA\u0BBE\u0BA4\u0BCD": "Hyderabad",
+      "\u0BAE\u0BC1\u0BAE\u0BCD\u0BAA\u0BC8": "Mumbai",
+      "\u0B9F\u0BC6\u0BB2\u0BCD\u0BB2\u0BBF": "Delhi",
+      "\u0BAA\u0BCB\u0BAA\u0BBE\u0BB2\u0BCD": "Bhopal",
+      "\u0B95\u0BCB\u0BAF\u0BBE": "Goa",
+      "\u0BAA\u0BC1\u0BA9\u0BC7": "Pune",
+      "\u0B9C\u0BC6\u0BAF\u0BCD\u0BAA\u0BCD\u0BAA\u0BC2\u0BB0\u0BCD": "Jaipur"
+    };
+    TELUGU = {
+      ...HOTEL,
+      "\u0C39\u0C4B\u0C1F\u0C32\u0C4D\u0C32\u0C4B": "hotel",
+      "\u0C35\u0C3F\u0C2E\u0C3E\u0C28\u0C02": "flight",
+      "\u0C2C\u0C38\u0C4D\u0C38\u0C41": "bus",
+      "\u0C15\u0C4D\u0C2F\u0C3E\u0C2C\u0C4D": "cab",
+      "\u0C1F\u0C3E\u0C15\u0C4D\u0C38\u0C40": "taxi",
+      "\u0C38\u0C3F\u0C28\u0C3F\u0C2E\u0C3E": "movie",
+      "\u0C1F\u0C3F\u0C15\u0C46\u0C1F\u0C4D": "ticket",
+      "\u0C27\u0C30": "price",
+      "\u0C0E\u0C02\u0C24": "kitna",
+      "\u0C1A\u0C35\u0C15\u0C48\u0C28": "sasta",
+      "\u0C0E\u0C15\u0C4D\u0C15\u0C21": "kaha",
+      "\u0C08\u0C30\u0C4B\u0C1C\u0C41": "aaj",
+      "\u0C30\u0C47\u0C2A\u0C41": "kal",
+      "\u0C0E\u0C30\u0C4D\u0C30\u0C1C\u0C41": "parso",
+      "\u0C2A\u0C3E\u0C32\u0C41": "milk",
+      "\u0C2A\u0C3F\u0C02\u0C21\u0C3F": "flour",
+      "\u0C2C\u0C3F\u0C2F\u0C4D\u0C2F\u0C02": "rice",
+      "\u0C2A\u0C2A\u0C4D\u0C2A\u0C41": "dal",
+      "\u0C2C\u0C3F\u0C30\u0C4D\u0C2F\u0C3E\u0C28\u0C40": "biryani",
+      "\u0C1A\u0C3F\u0C15\u0C46\u0C28\u0C4D": "chicken",
+      "\u0C15\u0C3E\u0C38\u0C4D\u0C2E\u0C46\u0C1F\u0C3F\u0C15\u0C4D": "cosmetics",
+      "\u0C2E\u0C4A\u0C2C\u0C48\u0C32\u0C4D": "mobile",
+      "\u0C32\u0C4D\u0C2F\u0C3E\u0C2A\u0C4D\u0C1F\u0C3E\u0C2A\u0C4D": "laptop",
+      "\u0C15\u0C3E\u0C38\u0C4D\u0C2E\u0C46\u0C1F\u0C3F\u0C15\u0C4D\u0C38\u0C4D": "cosmetics",
+      "\u0C05\u0C02\u0C26\u0C02": "beauty",
+      "\u0C1A\u0C40\u0C2A\u0C4D": "sasta",
+      "\u0C30\u0C41\u0C23\u0C02": "loan",
+      "\u0C2C\u0C40\u0C2E\u0C3E": "insurance",
+      "\u0C15\u0C4D\u0C30\u0C46\u0C21\u0C3F\u0C1F\u0C4D": "credit",
+      "\u0C15\u0C3E\u0C30\u0C4D\u0C21\u0C41": "card",
+      "\u0C16\u0C3E\u0C24\u0C3E": "account",
+      "\u0C32\u0C4B": "me",
+      "\u0C28\u0C41\u0C02\u0C21\u0C3F": "se",
+      "\u0C35\u0C30\u0C15\u0C41": "tak",
+      "\u0C15\u0C3E\u0C35\u0C3E\u0C32\u0C3F": "chahiye",
+      "\u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C02\u0C21\u0C3F": "batao",
+      "\u0C1A\u0C42\u0C2A\u0C3F\u0C02\u0C1A\u0C41": "dikhao",
+      "\u0C39\u0C48\u0C26\u0C30\u0C3E\u0C2C\u0C3E\u0C26\u0C4D": "Hyderabad",
+      "\u0C35\u0C3F\u0C1C\u0C2F\u0C35\u0C3E\u0C21": "Vijayawada",
+      "\u0C35\u0C3F\u0C36\u0C3E\u0C16\u0C2A\u0C1F\u0C4D\u0C28\u0C02": "Visakhapatnam",
+      "\u0C17\u0C41\u0C02\u0C1F\u0C42\u0C30\u0C41": "Guntur",
+      "\u0C35\u0C30\u0C02\u0C17\u0C32\u0C4D": "Warangal",
+      "\u0C24\u0C3F\u0C30\u0C41\u0C2A\u0C24\u0C3F": "Tirupati",
+      "\u0C2C\u0C46\u0C02\u0C17\u0C33\u0C42\u0C30\u0C41": "Bangalore",
+      "\u0C1A\u0C46\u0C28\u0C4D\u0C28\u0C48": "Chennai",
+      "\u0C2E\u0C41\u0C02\u0C2C\u0C48": "Mumbai",
+      "\u0C22\u0C3F\u0C32\u0C4D\u0C32\u0C40": "Delhi",
+      "\u0C07\u0C02\u0C21\u0C4B\u0C30\u0C4D": "Indore",
+      "\u0C2D\u0C4B\u0C2A\u0C3E\u0C32\u0C4D": "Bhopal",
+      "\u0C17\u0C4B\u0C35\u0C3E": "Goa",
+      "\u0C2A\u0C41\u0C23\u0C46": "Pune",
+      "\u0C1C\u0C48\u0C2A\u0C42\u0C30\u0C4D": "Jaipur"
+    };
+    KANNADA = {
+      ...HOTEL,
+      "\u0CB9\u0CCB\u0C9F\u0CC6\u0CB2\u0CCD\u0CA8\u0CB2\u0CCD\u0CB2\u0CBF": "hotel",
+      "\u0CB5\u0CBF\u0CAE\u0CBE\u0CA8": "flight",
+      "\u0CAC\u0CB8\u0CCD": "bus",
+      "\u0C95\u0CCD\u0CAF\u0CBE\u0CAC\u0CCD": "cab",
+      "\u0C9F\u0CCD\u0CAF\u0CBE\u0C95\u0CCD\u0CB8\u0CBF": "taxi",
+      "\u0CB8\u0CBF\u0CA8\u0CBF\u0CAE\u0CBE": "movie",
+      "\u0C9F\u0CBF\u0C95\u0CC6\u0C9F\u0CCD": "ticket",
+      "\u0CAC\u0CC6\u0CB2\u0CC6": "price",
+      "\u0CA6\u0CB0": "price",
+      "\u0C8E\u0CB7\u0CCD\u0C9F\u0CC1": "kitna",
+      "\u0C85\u0C97\u0CCD\u0C97\u0CA6": "sasta",
+      "\u0C8E\u0CB2\u0CCD\u0CB2\u0CBF": "kaha",
+      "\u0C87\u0C82\u0CA6\u0CC1": "aaj",
+      "\u0CA8\u0CBE\u0CB3\u0CC6": "kal",
+      "\u0CB9\u0CBE\u0CB2\u0CC1": "milk",
+      "\u0CB9\u0CBF\u0C9F\u0CCD\u0C9F\u0CC1": "flour",
+      "\u0C85\u0C95\u0CCD\u0C95\u0CBF": "rice",
+      "\u0CAC\u0CC7\u0CB3\u0CC6": "dal",
+      "\u0CAC\u0CBF\u0CB0\u0CBF\u0CAF\u0CBE\u0CA8\u0CBF": "biryani",
+      "\u0C9A\u0CBF\u0C95\u0CA8\u0CCD": "chicken",
+      "\u0C95\u0CBE\u0CB8\u0CCD\u0CAE\u0CC6\u0C9F\u0CBF\u0C95\u0CCD": "cosmetics",
+      "\u0CAE\u0CCA\u0CAC\u0CC8\u0CB2\u0CCD": "mobile",
+      "\u0CB2\u0CCD\u0CAF\u0CBE\u0CAA\u0CCD\u0C9F\u0CBE\u0CAA\u0CCD": "laptop",
+      "\u0C95\u0CBE\u0CB8\u0CCD\u0CAE\u0CC6\u0C9F\u0CBF\u0C95\u0CCD\u0CB8\u0CCD": "cosmetics",
+      "\u0C85\u0C82\u0CA6": "beauty",
+      "\u0C85\u0C97\u0CCD\u0C97": "sasta",
+      "\u0CB8\u0CBE\u0CB2": "loan",
+      "\u0CB5\u0CBF\u0CAE\u0CC6": "insurance",
+      "\u0C95\u0CCD\u0CB0\u0CC6\u0CA1\u0CBF\u0C9F\u0CCD": "credit",
+      "\u0C95\u0CBE\u0CB0\u0CCD\u0CA1\u0CCD": "card",
+      "\u0C96\u0CBE\u0CA4\u0CC6": "account",
+      "\u0CA8\u0CB2\u0CCD\u0CB2\u0CBF": "me",
+      "\u0C87\u0C82\u0CA6": "se",
+      "\u0CB5\u0CB0\u0CC6\u0C97\u0CC6": "tak",
+      "\u0CAC\u0CC7\u0C95\u0CC1": "chahiye",
+      "\u0CB9\u0CC7\u0CB3\u0CBF": "batao",
+      "\u0CA4\u0CCB\u0CB0\u0CBF\u0CB8\u0CBF": "dikhao",
+      "\u0CAC\u0CC6\u0C82\u0C97\u0CB3\u0CC2\u0CB0\u0CC1": "Bangalore",
+      "\u0CAE\u0CC8\u0CB8\u0CC2\u0CB0\u0CC1": "Mysore",
+      "\u0CAE\u0C82\u0C97\u0CB3\u0CC2\u0CB0\u0CC1": "Mangalore",
+      "\u0CB9\u0CC1\u0CAC\u0CCD\u0CAC\u0CB3\u0CCD\u0CB3\u0CBF": "Hubli",
+      "\u0CAC\u0CC6\u0CB3\u0C97\u0CBE\u0CB5\u0CBF": "Belgaum",
+      "\u0C9A\u0CC6\u0CA8\u0CCD\u0CA8\u0CC8": "Chennai",
+      "\u0CB9\u0CC8\u0CA6\u0CB0\u0CBE\u0CAC\u0CBE\u0CA6\u0CCD": "Hyderabad",
+      "\u0C87\u0C82\u0CA6\u0CCB\u0CB0\u0CCD": "Indore",
+      "\u0CAD\u0CCB\u0CAA\u0CBE\u0CB2\u0CCD": "Bhopal",
+      "\u0C97\u0CCB\u0CB5\u0CBE": "Goa",
+      "\u0CAA\u0CC1\u0CA3\u0CC6": "Pune",
+      "\u0C9C\u0CC8\u0CAA\u0CC1\u0CB0": "Jaipur"
+    };
+    MALAYALAM = {
+      ...HOTEL,
+      "\u0D39\u0D4B\u0D1F\u0D4D\u0D1F\u0D32\u0D3F\u0D7D": "hotel",
+      "\u0D35\u0D3F\u0D2E\u0D3E\u0D28\u0D02": "flight",
+      "\u0D2C\u0D38\u0D4D": "bus",
+      "\u0D15\u0D4D\u0D2F\u0D3E\u0D2C\u0D4D": "cab",
+      "\u0D1F\u0D3E\u0D15\u0D4D\u0D38\u0D3F": "taxi",
+      "\u0D38\u0D3F\u0D28\u0D3F\u0D2E": "movie",
+      "\u0D1F\u0D3F\u0D15\u0D4D\u0D15\u0D31\u0D4D\u0D31\u0D4D": "ticket",
+      "\u0D35\u0D3F\u0D32": "price",
+      "\u0D0E\u0D24\u0D4D\u0D30": "kitna",
+      "\u0D35\u0D3F\u0D32\u0D15\u0D41\u0D31\u0D1E\u0D4D\u0D1E": "sasta",
+      "\u0D0E\u0D35\u0D3F\u0D1F\u0D46": "kaha",
+      "\u0D07\u0D28\u0D4D\u0D28\u0D4D": "aaj",
+      "\u0D28\u0D3E\u0D33\u0D46": "kal",
+      "\u0D2A\u0D3E\u0D7D": "milk",
+      "\u0D2E\u0D3E\u0D35\u0D4D": "flour",
+      "\u0D05\u0D30\u0D3F": "rice",
+      "\u0D2A\u0D30\u0D3F\u0D2A\u0D4D\u0D2A\u0D4D": "dal",
+      "\u0D2C\u0D3F\u0D30\u0D3F\u0D2F\u0D3E\u0D23\u0D3F": "biryani",
+      "\u0D1A\u0D3F\u0D15\u0D4D\u0D15\u0D7B": "chicken",
+      "\u0D15\u0D4B\u0D38\u0D4D\u0D2E\u0D46\u0D31\u0D4D\u0D31\u0D3F\u0D15\u0D4D": "cosmetics",
+      "\u0D2E\u0D4A\u0D2C\u0D48\u0D7D": "mobile",
+      "\u0D32\u0D3E\u0D2A\u0D4D\u0D1F\u0D4B\u0D2A\u0D4D\u0D2A\u0D4D": "laptop",
+      "\u0D15\u0D4B\u0D38\u0D4D\u0D2E\u0D46\u0D31\u0D4D\u0D31\u0D3F\u0D15\u0D4D\u0D38\u0D4D": "cosmetics",
+      "\u0D38\u0D57\u0D28\u0D4D\u0D26\u0D30\u0D4D\u0D2F\u0D02": "beauty",
+      "\u0D35\u0D3F\u0D32\u0D15\u0D41\u0D31\u0D35": "sasta",
+      "\u0D35\u0D3E\u0D2F\u0D4D\u0D2A": "loan",
+      "\u0D07\u0D7B\u0D37\u0D41\u0D31\u0D7B\u0D38\u0D4D": "insurance",
+      "\u0D15\u0D4D\u0D30\u0D46\u0D21\u0D3F\u0D31\u0D4D\u0D31\u0D4D": "credit",
+      "\u0D15\u0D3E\u0D7C\u0D21\u0D4D": "card",
+      "\u0D05\u0D15\u0D4D\u0D15\u0D57\u0D23\u0D4D\u0D1F\u0D4D": "account",
+      "\u0D07\u0D7D": "me",
+      "\u0D28\u0D3F\u0D28\u0D4D\u0D28\u0D4D": "se",
+      "\u0D35\u0D30\u0D46": "tak",
+      "\u0D35\u0D47\u0D23\u0D02": "chahiye",
+      "\u0D2A\u0D31\u0D2F\u0D42": "batao",
+      "\u0D15\u0D3E\u0D23\u0D3F\u0D15\u0D4D\u0D15\u0D42": "dikhao",
+      "\u0D15\u0D4A\u0D1A\u0D4D\u0D1A\u0D3F": "Kochi",
+      "\u0D24\u0D3F\u0D30\u0D41\u0D35\u0D28\u0D28\u0D4D\u0D24\u0D2A\u0D41\u0D30\u0D02": "Thiruvananthapuram",
+      "\u0D15\u0D4B\u0D34\u0D3F\u0D15\u0D4D\u0D15\u0D4B\u0D1F\u0D4D": "Kozhikode",
+      "\u0D24\u0D43\u0D36\u0D42\u0D7C": "Thrissur",
+      "\u0D15\u0D4B\u0D1F\u0D4D\u0D1F\u0D2F\u0D02": "Kottayam",
+      "\u0D06\u0D32\u0D2A\u0D4D\u0D2A\u0D41\u0D34": "Alappuzha",
+      "\u0D1A\u0D46\u0D28\u0D4D\u0D28\u0D48": "Chennai",
+      "\u0D2C\u0D46\u0D02\u0D17\u0D33\u0D42\u0D30\u0D41": "Bangalore",
+      "\u0D07\u0D7B\u0D21\u0D4B\u0D7C": "Indore",
+      "\u0D2D\u0D4B\u0D2A\u0D4D\u0D2A\u0D3E\u0D7D": "Bhopal",
+      "\u0D17\u0D4B\u0D35": "Goa",
+      "\u0D2A\u0D41\u0D28\u0D46": "Pune",
+      "\u0D1C\u0D2F\u0D4D\u0D2A\u0D42\u0D7C": "Jaipur"
+    };
+    ODIA = {
+      ...HOTEL,
+      "\u0B2B\u0B4D\u0B32\u0B3E\u0B07\u0B1F": "flight",
+      "\u0B2C\u0B38": "bus",
+      "\u0B15\u0B4D\u0B5F\u0B3E\u0B2C": "cab",
+      "\u0B1F\u0B4D\u0B5F\u0B3E\u0B15\u0B4D\u0B38\u0B3F": "taxi",
+      "\u0B38\u0B3F\u0B28\u0B47\u0B2E\u0B3E": "movie",
+      "\u0B1F\u0B3F\u0B15\u0B47\u0B1F": "ticket",
+      "\u0B26\u0B3E\u0B2E": "price",
+      "\u0B15\u0B47\u0B24\u0B47": "kitna",
+      "\u0B36\u0B38\u0B4D\u0B24\u0B3E": "sasta",
+      "\u0B15\u0B47\u0B09\u0B01\u0B20\u0B3F": "kaha",
+      "\u0B06\u0B1C\u0B3F": "aaj",
+      "\u0B15\u0B3E\u0B32\u0B3F": "kal",
+      "\u0B2A\u0B30\u0B26\u0B3F\u0B28": "parso",
+      "\u0B26\u0B41\u0B27": "milk",
+      "\u0B05\u0B1F\u0B3E": "flour",
+      "\u0B1A\u0B3E\u0B09\u0B33": "rice",
+      "\u0B21\u0B3E\u0B32\u0B3F": "dal",
+      "\u0B2C\u0B3F\u0B30\u0B3F\u0B5F\u0B3E\u0B28\u0B3F": "biryani",
+      "\u0B1A\u0B3F\u0B15\u0B47\u0B28": "chicken",
+      "\u0B15\u0B38\u0B2E\u0B47\u0B1F\u0B3F\u0B15": "cosmetics",
+      "\u0B2E\u0B4B\u0B2C\u0B3E\u0B07\u0B32": "mobile",
+      "\u0B32\u0B3E\u0B2A\u0B1F\u0B2A": "laptop",
+      "\u0B0B\u0B23": "loan",
+      "\u0B2C\u0B40\u0B2E\u0B3E": "insurance",
+      "\u0B15\u0B4D\u0B30\u0B47\u0B21\u0B3F\u0B1F": "credit",
+      "\u0B15\u0B3E\u0B30\u0B4D\u0B21": "card",
+      "\u0B16\u0B3E\u0B24\u0B3E": "account",
+      "\u0B30\u0B47": "me",
+      "\u0B30\u0B41": "se",
+      "\u0B2A\u0B30\u0B4D\u0B2F\u0B4D\u0B5F\u0B28\u0B4D\u0B24": "tak",
+      "\u0B26\u0B30\u0B15\u0B3E\u0B30": "chahiye",
+      "\u0B15\u0B41\u0B39": "batao",
+      "\u0B26\u0B47\u0B16\u0B3E\u0B05": "dikhao",
+      "\u0B2D\u0B41\u0B2C\u0B28\u0B47\u0B36\u0B4D\u0B71\u0B30": "Bhubaneswar",
+      "\u0B15\u0B1F\u0B15": "Cuttack",
+      "\u0B30\u0B3E\u0B09\u0B30\u0B15\u0B47\u0B32\u0B3E": "Rourkela",
+      "\u0B2A\u0B41\u0B30\u0B40": "Puri",
+      "\u0B2C\u0B3E\u0B32\u0B47\u0B36\u0B4D\u0B71\u0B30": "Balasore",
+      "\u0B38\u0B2E\u0B4D\u0B2C\u0B32\u0B2A\u0B41\u0B30": "Sambalpur"
+    };
+    URDU = {
+      ...HOTEL,
+      "\u0641\u0644\u0627\u0626\u0679": "flight",
+      "\u0637\u06CC\u0627\u0631\u06C1": "flight",
+      "\u0628\u0633": "bus",
+      "\u0679\u06CC\u06A9\u0633\u06CC": "taxi",
+      "\u0641\u0644\u0645": "movie",
+      "\u0633\u0646\u06CC\u0645\u0627": "cinema",
+      "\u0679\u06A9\u0679": "ticket",
+      "\u0642\u06CC\u0645\u062A": "price",
+      "\u0631\u06CC\u0679": "rate",
+      "\u06A9\u062A\u0646\u0627": "kitna",
+      "\u06A9\u062A\u0646\u06CC": "kitna",
+      "\u0633\u0633\u062A\u0627": "sasta",
+      "\u06A9\u06C1\u0627\u06BA": "kaha",
+      "\u0622\u062C": "aaj",
+      "\u06A9\u0644": "kal",
+      "\u067E\u0631\u0633\u0648\u06BA": "parso",
+      "\u062F\u0648\u062F\u06BE": "milk",
+      "\u0622\u0679\u0627": "flour",
+      "\u0686\u0627\u0648\u0644": "rice",
+      "\u062F\u0627\u0644": "dal",
+      "\u0628\u0631\u06CC\u0627\u0646\u06CC": "biryani",
+      "\u0686\u06A9\u0646": "chicken",
+      "\u06A9\u0627\u0633\u0645\u06CC\u0679\u06A9": "cosmetics",
+      "\u0645\u06CC\u06A9 \u0627\u067E": "makeup",
+      "\u0645\u0648\u0628\u0627\u0626\u0644": "mobile",
+      "\u0644\u06CC\u067E \u0679\u0627\u067E": "laptop",
+      "\u0642\u0631\u0636": "loan",
+      "\u0628\u06CC\u0645\u06C1": "insurance",
+      "\u06A9\u0631\u06CC\u0688\u0679": "credit",
+      "\u06A9\u0627\u0631\u0688": "card",
+      "\u0627\u06A9\u0627\u0624\u0646\u0679": "account",
+      "\u0645\u06CC\u06BA": "me",
+      "\u0633\u06D2": "se",
+      "\u062A\u06A9": "tak",
+      "\u0686\u0627\u06C1\u06CC\u06D2": "chahiye",
+      "\u0628\u062A\u0627\u0626\u06CC\u06BA": "batao",
+      "\u062F\u06A9\u06BE\u0627\u0626\u06CC\u06BA": "dikhao",
+      "\u062F\u06C1\u0644\u06CC": "Delhi",
+      "\u0645\u0645\u0628\u0626\u06CC": "Mumbai",
+      "\u062D\u06CC\u062F\u0631\u0622\u0628\u0627\u062F": "Hyderabad",
+      "\u0644\u06A9\u06BE\u0646\u0624": "Lucknow",
+      "\u062C\u06D2 \u067E\u0648\u0631": "Jaipur",
+      "\u0628\u06BE\u0648\u067E\u0627\u0644": "Bhopal",
+      "\u067E\u0679\u0646\u06C1": "Patna",
+      "\u06A9\u0627\u0646\u067E\u0648\u0631": "Kanpur"
+    };
+    DICTS = {
+      bengali: BENGALI,
+      gujarati: GUJARATI,
+      gurmukhi: GURMUKHI,
+      tamil: TAMIL,
+      telugu: TELUGU,
+      kannada: KANNADA,
+      malayalam: MALAYALAM,
+      odia: ODIA,
+      urdu: URDU
+    };
+    ROMANISED = {
+      venum: "chahiye",
+      vendum: "chahiye",
+      venam: "chahiye",
+      beku: "chahiye",
+      kavali: "chahiye",
+      kavale: "chahiye",
+      lagbe: "chahiye",
+      dorkar: "chahiye",
+      darkar: "chahiye",
+      chahije: "chahiye",
+      chahida: "chahiye",
+      pahije: "chahiye",
+      evlo: "kitna",
+      evvalavu: "kitna",
+      ethra: "kitna",
+      estu: "kitna",
+      entha: "kitna",
+      koto: "kitna",
+      kemon: "kitna",
+      ketlu: "kitna",
+      kiti: "kitna",
+      kinnu: "kitna",
+      kete: "kitna",
+      kati: "kitna",
+      enni: "kitna",
+      enti: "kitna",
+      saste: "sasta",
+      kom: "sasta",
+      kammi: "sasta",
+      agga: "sasta",
+      olavala: "sasta",
+      sosta: "sasta",
+      sastha: "sasta",
+      la: "me",
+      le: "me",
+      te: "me",
+      "e": "me",
+      madhe: "me",
+      alli: "me",
+      lo: "me",
+      me: "me",
+      il: "me",
+      irundhu: "se",
+      nundi: "se",
+      theke: "se",
+      thi: "se",
+      inda: "se",
+      pasun: "se",
+      se: "se",
+      epdi: "kaise",
+      ekkada: "kaha",
+      kothay: "kaha",
+      elli: "kaha",
+      kuthe: "kaha",
+      kahan: "kaha"
+    };
+  }
+});
+
+// server/lens/verticalLexicon.ts
+function isProductWord(token) {
+  const w = String(token || "").toLowerCase().replace(/[^a-z]/g, "");
+  return w.length > 0 && PRODUCT_WORDS.has(w);
+}
+function toTermRegex(terms) {
+  const sorted = [...terms].sort((a, b) => b.length - a.length);
+  const escaped = sorted.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"));
+  return new RegExp(`(?:^|[^a-z])((?:${escaped.join("|")}))(?![a-z])`, "i");
+}
+function detectCategoryVertical(text2) {
+  const t = String(text2 || "").toLowerCase();
+  if (!t.trim()) return null;
+  if (BATTER_INTENT.test(t)) return "grocery";
+  const food = FOOD_RE.test(t);
+  const grocery = GROCERY_RE.test(t);
+  if (food && !grocery) return "food";
+  if (food && grocery) {
+    if (QUANTITY_RE.test(t) && !/\b(restaurant|cafe|dhaba|zomato|swiggy|menu|order)\b/i.test(t)) {
+      return "grocery";
+    }
+    return "food";
+  }
+  if (grocery) {
+    if (COOKED_INTENT.test(t) && /(?:^|[^a-z])(rice|chawal|poha|chicken|paneer|maggi|noodles)(?![a-z])/i.test(t)) {
+      return "food";
+    }
+    return "grocery";
+  }
+  return null;
+}
+var GROCERY_TERMS, FOOD_TERMS, PRODUCT_WORDS, BATTER_INTENT, COOKED_INTENT, GROCERY_RE, FOOD_RE, QUANTITY_RE;
+var init_verticalLexicon = __esm({
+  "server/lens/verticalLexicon.ts"() {
+    GROCERY_TERMS = [
+      // staples / grains / pulses
+      "aata",
+      "atta",
+      "aattha",
+      "flour",
+      "maida",
+      "sooji",
+      "rava",
+      "besan",
+      "chawal",
+      "rice",
+      "basmati",
+      "dal",
+      "daal",
+      "toor",
+      "arhar",
+      "moong",
+      "urad",
+      "chana",
+      "rajma",
+      "chole",
+      "poha",
+      "suji",
+      "daliya",
+      "oats",
+      "cornflakes",
+      // oils / dairy / eggs
+      "tel",
+      "oil",
+      "sarson",
+      "mustard oil",
+      "refined oil",
+      "ghee",
+      "butter",
+      "makhan",
+      "milk",
+      "doodh",
+      "curd",
+      "dahi",
+      "yogurt",
+      "paneer",
+      "cheese",
+      "cream",
+      "malai",
+      "egg",
+      "eggs",
+      "anda",
+      "ande",
+      "chicken",
+      "mutton",
+      "fish",
+      "soya",
+      // masala / condiments / sweeteners
+      "masala",
+      "haldi",
+      "mirch",
+      "mirchi",
+      "jeera",
+      "dhania",
+      "garam masala",
+      "namak",
+      "salt",
+      "cheeni",
+      "sugar",
+      "shakkar",
+      "gud",
+      "jaggery",
+      "honey",
+      "sauce",
+      "ketchup",
+      "mayonnaise",
+      "vinegar",
+      "baking powder",
+      // bakery / breakfast / snacks
+      "bread",
+      "bun",
+      "pav",
+      "rusk",
+      "biscuit",
+      "cookies",
+      "namkeen",
+      "chips",
+      "maggi",
+      "noodles",
+      "pasta",
+      "vermicelli",
+      "sevai",
+      "cereal",
+      "jam",
+      "peanut butter",
+      // beverages
+      "tea",
+      "chai",
+      "coffee",
+      "juice",
+      "cold drink",
+      "soft drink",
+      "water bottle",
+      // household / personal care
+      "soap",
+      "sabun",
+      "detergent",
+      "surf",
+      "shampoo",
+      "conditioner",
+      "toothpaste",
+      "toothbrush",
+      "tissue",
+      "toilet cleaner",
+      "phenyl",
+      "harpic",
+      "lizol",
+      "handwash",
+      "sanitizer",
+      "diaper",
+      "pads",
+      "razor",
+      "blade",
+      "bulb",
+      "battery",
+      "candle",
+      "matchbox",
+      "mosquito",
+      "repellent",
+      "agarbatti",
+      "garbage bag",
+      "dishwash",
+      "vim",
+      // produce
+      "sabzi",
+      "sabji",
+      "vegetables",
+      "onion",
+      "pyaz",
+      "potato",
+      "aloo",
+      "tomato",
+      "tamatar",
+      "ginger",
+      "adrak",
+      "garlic",
+      "lehsun",
+      "palak",
+      "spinach",
+      "gobhi",
+      "cabbage",
+      "carrot",
+      "gajar",
+      "cucumber",
+      "kheera",
+      "capsicum",
+      "shimla mirch",
+      "fruit",
+      "fruits",
+      "banana",
+      "kela",
+      "apple",
+      "seb",
+      "orange",
+      "santra",
+      "mango",
+      "aam",
+      "grapes",
+      "angur",
+      "pomegranate",
+      "anar",
+      "papaya",
+      "watermelon",
+      "coconut",
+      "nariyal",
+      "lemon",
+      "nimbu",
+      // brands people actually name
+      "amul",
+      "nestle",
+      "britannia",
+      "parle",
+      "haldiram",
+      "tata salt",
+      "fortune",
+      "aashirvaad",
+      "patanjali",
+      "dabur",
+      "colgate",
+      "dove",
+      "lifebuoy",
+      "colin",
+      "saffola",
+      "mdh",
+      "everest"
+    ];
+    FOOD_TERMS = [
+      // dishes
+      "biryani",
+      "briyani",
+      "biriyani",
+      "pulao",
+      "pizza",
+      "burger",
+      "momos",
+      "momo",
+      "dosa",
+      "idli",
+      "vada",
+      "uttapam",
+      "samosa",
+      "kachori",
+      "chowmein",
+      "chow mein",
+      "hakka noodles",
+      "manchurian",
+      "thali",
+      "curry",
+      "kebab",
+      "tikka",
+      "tandoori",
+      "roll",
+      "wrap",
+      "sandwich",
+      "paratha",
+      "naan",
+      "roti",
+      "chaat",
+      "panipuri",
+      "golgappa",
+      "pav bhaji",
+      "vada pav",
+      "butter chicken",
+      "dal makhani",
+      "paneer butter masala",
+      "fried rice",
+      "mutton curry",
+      "cake",
+      "pastry",
+      "ice cream",
+      "dessert",
+      "sweets",
+      "mithai",
+      "gulab jamun",
+      "rasgulla",
+      "cold coffee",
+      "milkshake",
+      "shake",
+      "smoothie",
+      "lassi",
+      "falooda",
+      // OWNER 20 Nov: a cooked RICE dish is a dish, not a bag of grain. The lexicon only knew
+      // 'fried rice', so 'curd rice', 'jeera rice', 'lemon rice', 'boiled rice' and 'sambar'
+      // were priced as grocery staples (or, for sambar/rasam/upma, fell through to shopping).
+      "curd rice",
+      "jeera rice",
+      "lemon rice",
+      "tamarind rice",
+      "boiled rice",
+      "steamed rice",
+      "plain rice",
+      "veg rice",
+      "ghee rice",
+      "bisi bele bath",
+      "sambar",
+      "sambhar",
+      "rasam",
+      "upma",
+      "uppuma",
+      "pongal",
+      "khichdi",
+      "khichadi",
+      "rajma chawal",
+      "dal chawal",
+      "chole bhature",
+      "chana bhatura",
+      "aloo paratha",
+      "paneer paratha",
+      "parotta",
+      "parotta",
+      "appam",
+      "puttu",
+      "shawarma",
+      "chicken 65",
+      "chilli chicken",
+      "chilli paneer",
+      "misal pav",
+      "puri",
+      "dahi vada",
+      "medu vada",
+      "idli sambar",
+      "pav bhajji",
+      "kheer",
+      "payasam",
+      "halwa",
+      "jalebi",
+      "kulfi",
+      "rasmalai",
+      "pakora",
+      "pakode",
+      "bhajji",
+      // how people ask for restaurant food
+      "restaurant",
+      "dhaba",
+      "cafe",
+      "menu",
+      "order food",
+      "food delivery",
+      "near me khana",
+      "khana",
+      "lunch",
+      "dinner",
+      "breakfast",
+      "nashta",
+      "tiffin",
+      // cuisines
+      "chinese",
+      "south indian",
+      "north indian",
+      "mughlai",
+      "punjabi food",
+      "fast food",
+      "street food",
+      "continental",
+      "italian food",
+      "mughlai food",
+      // brands / apps
+      "zomato",
+      "swiggy",
+      "dominos",
+      "domino",
+      "pizza hut",
+      "pizzahut",
+      "kfc",
+      "burger king",
+      "mcdonald",
+      "subway",
+      "starbucks",
+      "barbeque nation",
+      "bikanervala",
+      "eatsure",
+      "oven story",
+      "faasos",
+      "behrouz",
+      "third wave coffee"
+    ];
+    PRODUCT_WORDS = /* @__PURE__ */ new Set([
+      ...GROCERY_TERMS.flatMap((t) => t.split(" ")),
+      ...FOOD_TERMS.flatMap((t) => t.split(" "))
+    ]);
+    BATTER_INTENT = /\b(batter|batter\s*only|mix|instant\s*mix|ready\s*mix|powder)\b/i;
+    COOKED_INTENT = /\b(order|plate|hot|cooked|ready to eat|restaurant|cafe|dhaba|zomato|swiggy|delivery|tiffin|khana|nashta|lunch|dinner|breakfast|table)\b/i;
+    GROCERY_RE = toTermRegex(GROCERY_TERMS);
+    FOOD_RE = toTermRegex(FOOD_TERMS);
+    QUANTITY_RE = /\b\d+\s*(?:g|gm|gms|gram|grams|kg|kgs|ml|l|ltr|litre|liter|pack|packet|pcs|piece|dozen)\b/i;
+  }
+});
+
+// server/lens/questionNormalizer.ts
+function levenshtein(a, b) {
+  if (a === b) return 0;
+  if (!a.length || !b.length) return Math.max(a.length, b.length);
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function repairWord(word) {
+  const w = word.toLowerCase().replace(/[^a-z]/g, "");
+  const hit = TYPO_MAP[w];
+  if (!hit) return word;
+  return word.replace(new RegExp(word.replace(/[^A-Za-z0-9]/g, ""), "i"), hit);
+}
+function places() {
+  if (placeMap) return placeMap;
+  const m = /* @__PURE__ */ new Map();
+  const add = (name) => {
+    const k = name.toLowerCase();
+    if (k.length >= 4 && !m.has(k)) m.set(k, name);
+  };
+  try {
+    for (const c of INDIAN_CITIES) add(c.name);
+  } catch {
+  }
+  for (const pl of EXTRA_PLACES) add(pl);
+  placeMap = m;
+  return m;
+}
+function findPlaces(text2) {
+  const found = [];
+  for (const token of String(text2 || "").split(/\s+/)) {
+    const raw = token.replace(/[^A-Za-z]/g, "");
+    if (raw.length < 4) continue;
+    const known = places().get(raw.toLowerCase());
+    if (known && !found.includes(known)) found.push(known);
+  }
+  return found;
+}
+function repairPlace(token) {
+  const raw = token.replace(/[^A-Za-z]/g, "");
+  if (raw.length < 4) return token;
+  const lowerRaw = raw.toLowerCase();
+  if (NOT_A_PLACE.has(lowerRaw)) return token;
+  const known = places().get(lowerRaw);
+  if (known) return token.replace(raw, known);
+  if (isProductWord(lowerRaw)) return token;
+  const tol = raw.length >= 7 ? 2 : raw.length >= 5 ? 1 : 0;
+  if (!tol) return token;
+  for (const [key, canonical] of places()) {
+    if (Math.abs(key.length - raw.length) > tol) continue;
+    if (key[0] !== lowerRaw[0]) continue;
+    if (levenshtein(lowerRaw, key) <= tol) return token.replace(raw, canonical);
+  }
+  return token;
+}
+function transliterateHindi(text2) {
+  if (!DEVA_RE.test(text2)) return { text: text2, changed: false };
+  let changed = false;
+  const out = String(text2).split(/(\s+)/).map((chunk) => {
+    if (!DEVA_RE.test(chunk)) return chunk;
+    const lead = (chunk.match(/^[^\u0900-\u097F]+/) || [""])[0];
+    const tail = (chunk.match(/[^\u0900-\u097F]+$/) || [""])[0];
+    const core = chunk.slice(lead.length, chunk.length - tail.length);
+    const hit = DEVA_TO_LATIN[core];
+    if (hit) {
+      changed = true;
+      return lead + hit + tail;
+    }
+    return chunk;
+  }).join("");
+  return { text: out, changed };
+}
+function normalizeAssistantQuestion(raw) {
+  const original = String(raw || "").trim().slice(0, 300);
+  const indic = translateIndic(original);
+  const hindi = transliterateHindi(indic.text);
+  const language = indic.script || (hindi.changed ? "hindi" : void 0);
+  let text2 = hindi.text;
+  text2 = text2.replace(/[\u0900-\u0DFF\u0600-\u06FF]+/g, " ");
+  let budget;
+  const bm = text2.match(BUDGET_RE);
+  if (bm) {
+    const digits = Number(bm[1].replace(/,/g, ""));
+    if (Number.isFinite(digits) && digits > 0 && (bm[2] || String(bm[1]).replace(/,/g, "").length >= 2)) {
+      budget = bm[2] ? digits * 1e3 : digits;
+    }
+    text2 = text2.replace(BUDGET_RE, " ");
+  }
+  text2 = text2.replace(JUNK_PHRASES, " ");
+  text2 = text2.replace(/[₹]/g, " ").replace(/\brs\.?\b/gi, " ");
+  const repaired = [];
+  text2 = text2.split(/(\s+)/).map((chunk) => {
+    if (!chunk.trim()) return chunk;
+    const fixed = repairWord(chunk);
+    if (fixed !== chunk) repaired.push(`${chunk}->${fixed}`);
+    return fixed;
+  }).join("");
+  text2 = text2.split(/(\s+)/).map((chunk) => {
+    if (!chunk.trim()) return chunk;
+    const fixed = repairPlace(chunk);
+    if (fixed !== chunk) repaired.push(`${chunk}->${fixed}`);
+    return fixed;
+  }).join("");
+  let routeHint;
+  const tokens2 = text2.split(/\s+/).filter(Boolean);
+  for (let i = 0; i < tokens2.length - 1; i++) {
+    const a = places().get(tokens2[i].replace(/[^A-Za-z]/g, "").toLowerCase());
+    const b = places().get(tokens2[i + 1].replace(/[^A-Za-z]/g, "").toLowerCase());
+    if (a && b && a !== b) {
+      routeHint = `${a} to ${b}`;
+      break;
+    }
+  }
+  const lower = text2.toLowerCase();
+  let keywordVertical;
+  for (const group of VERTICAL_WORDS) {
+    if (group.words.some((w) => new RegExp(`(^|\\s)${w}(s|es)?(\\s|$)`, "i").test(lower))) {
+      keywordVertical = group.vertical;
+      break;
+    }
+  }
+  const unsupported = UNSUPPORTED.find((u) => u.re.test(text2))?.label;
+  return { text: text2.replace(/\s+/g, " ").trim(), original, transliterated: hindi.changed || indic.changed, ...language ? { language } : {}, budget, keywordVertical, repaired, ...routeHint ? { routeHint } : {}, ...unsupported ? { unsupported } : {} };
+}
+var DEVA_TO_LATIN, DEVA_RE, VERTICAL_WORDS, JUNK_PHRASES, BUDGET_RE, TYPO_MAP, UNSUPPORTED, EXTRA_PLACES, placeMap, NOT_A_PLACE;
+var init_questionNormalizer = __esm({
+  "server/lens/questionNormalizer.ts"() {
+    init_cityCorpus();
+    init_indicLexicon();
+    init_verticalLexicon();
+    DEVA_TO_LATIN = {
+      // verticals / nouns
+      "\u092B\u094D\u0932\u093E\u0907\u091F": "flight",
+      "\u092B\u094D\u0932\u093E\u0907\u091F\u094D\u0938": "flights",
+      "\u0909\u0921\u093C\u093E\u0928": "flight",
+      "\u0939\u0935\u093E\u0908": "flight",
+      "\u090F\u092F\u0930\u0932\u093E\u0907\u0902\u0938": "airline",
+      "\u092C\u0938": "bus",
+      "\u092C\u0938\u0947\u0902": "bus",
+      "\u0939\u094B\u091F\u0932": "hotel",
+      "\u0939\u094B\u091F\u0932\u094D\u0938": "hotels",
+      "\u0915\u092E\u0930\u093E": "room",
+      "\u0930\u0942\u092E": "room",
+      "\u091F\u093F\u0915\u091F": "ticket",
+      "\u091F\u093F\u0915\u091F\u0947\u0902": "tickets",
+      "\u092E\u0942\u0935\u0940": "movie",
+      "\u092B\u093F\u0932\u094D\u092E": "movie",
+      "\u0938\u093F\u0928\u0947\u092E\u093E": "cinema",
+      "\u0936\u094B": "show",
+      "\u0915\u0948\u092C": "cab",
+      "\u091F\u0948\u0915\u094D\u0938\u0940": "taxi",
+      "\u0911\u091F\u094B": "auto",
+      "\u0915\u093E\u0930": "car",
+      "\u0932\u094B\u0928": "loan",
+      "\u090B\u0923": "loan",
+      "\u092C\u094D\u092F\u093E\u091C": "interest",
+      "\u0908\u090F\u092E\u0906\u0908": "emi",
+      "\u092C\u0940\u092E\u093E": "insurance",
+      "\u0907\u0902\u0936\u094D\u092F\u094B\u0930\u0947\u0902\u0938": "insurance",
+      "\u092A\u0949\u0932\u093F\u0938\u0940": "policy",
+      "\u0915\u094D\u0930\u0947\u0921\u093F\u091F": "credit",
+      "\u0915\u093E\u0930\u094D\u0921": "card",
+      "\u0921\u0947\u092C\u093F\u091F": "debit",
+      "\u091F\u0930\u094D\u092E": "term",
+      "\u0905\u0915\u093E\u0909\u0902\u091F": "account",
+      "\u0916\u093E\u0924\u093E": "account",
+      "\u092C\u0948\u0902\u0915": "bank",
+      "\u092C\u091A\u0924": "savings",
+      "\u090F\u092B\u0921\u0940": "fd",
+      "\u0917\u094D\u0930\u0949\u0938\u0930\u0940": "grocery",
+      "\u0915\u093F\u0930\u093E\u0928\u093E": "grocery",
+      "\u0926\u0942\u0927": "milk",
+      "\u0906\u091F\u093E": "flour",
+      "\u091A\u093E\u0935\u0932": "rice",
+      "\u0916\u093E\u0928\u093E": "food",
+      "\u092D\u094B\u091C\u0928": "food",
+      "\u092C\u093F\u0930\u092F\u093E\u0928\u0940": "biryani",
+      "\u092A\u093F\u091C\u094D\u091C\u093E": "pizza",
+      "\u092C\u0930\u094D\u0917\u0930": "burger",
+      "\u092A\u094D\u0930\u094B\u0921\u0915\u094D\u091F": "product",
+      "\u092E\u094B\u092C\u093E\u0907\u0932": "mobile",
+      "\u092B\u094B\u0928": "phone",
+      "\u0932\u0948\u092A\u091F\u0949\u092A": "laptop",
+      "\u091F\u0940\u0935\u0940": "tv",
+      "\u0938\u0938\u094D\u0924\u093E": "sasta",
+      "\u0938\u0938\u094D\u0924\u0947": "sasta",
+      "\u0938\u0938\u094D\u0924\u0940": "sasta",
+      "\u092E\u0939\u0902\u0917\u093E": "mehnga",
+      "\u0915\u093F\u0924\u0928\u093E": "kitna",
+      "\u0915\u093F\u0924\u0928\u0947": "kitne",
+      "\u0915\u093F\u0924\u0928\u0940": "kitni",
+      "\u0915\u094D\u092F\u093E": "kya",
+      "\u0915\u0939\u093E\u0902": "kaha",
+      "\u0915\u0939\u093E\u0901": "kaha",
+      "\u0915\u094C\u0928": "kaun",
+      "\u0915\u094C\u0928\u0938\u093E": "kaunsa",
+      "\u091A\u093E\u0939\u093F\u090F": "chahiye",
+      "\u091A\u093E\u0939\u093F\u092F\u0947": "chahiye",
+      "\u092C\u0924\u093E\u0913": "batao",
+      "\u092C\u0924\u093E\u0907\u090F": "bataiye",
+      "\u0926\u093F\u0916\u093E\u0913": "dikhao",
+      "\u0922\u0942\u0902\u0922\u094B": "dhundo",
+      "\u0916\u094B\u091C\u094B": "dhundo",
+      "\u0924\u0941\u0932\u0928\u093E": "compare",
+      "\u092E\u0941\u091D\u0947": "mujhe",
+      "\u092E\u0947\u0930\u093E": "mera",
+      "\u092E\u0947\u0930\u0940": "meri",
+      "\u0939\u092E\u0947\u0902": "hume",
+      "\u0915\u093E": "ka",
+      "\u0915\u0940": "ki",
+      "\u0915\u0947": "ke",
+      "\u0915\u094B": "ko",
+      "\u0938\u0947": "se",
+      "\u0924\u0915": "tak",
+      "\u092E\u0947\u0902": "me",
+      "\u092E\u0947": "me",
+      "\u092A\u0930": "par",
+      "\u0914\u0930": "aur",
+      "\u092F\u093E": "ya",
+      "\u0939\u0948": "hai",
+      "\u0939\u0948\u0902": "hain",
+      "\u0925\u093E": "tha",
+      "\u0939\u094B\u0917\u093E": "hoga",
+      "\u0915\u093F\u0930\u093E\u092F\u093E": "kiraya",
+      "\u092D\u093E\u0921\u093C\u093E": "bhada",
+      "\u0930\u0947\u091F": "rate",
+      "\u0926\u093E\u092E": "daam",
+      "\u0915\u0940\u092E\u0924": "keemat",
+      "\u092A\u094D\u0930\u093E\u0907\u0938": "price",
+      "\u0915\u0932": "kal",
+      "\u092A\u0930\u0938\u094B\u0902": "parso",
+      "\u0906\u091C": "aaj",
+      "\u0905\u092D\u0940": "abhi",
+      "\u0905\u0917\u0932\u0947": "agle",
+      "\u0905\u0917\u0932\u0940": "agli",
+      "\u0939\u092B\u094D\u0924\u0947": "hafte",
+      "\u0930\u093E\u0924": "raat",
+      "\u0926\u093F\u0928": "din",
+      "\u0930\u093E\u0924\u0947\u0902": "raat",
+      "\u092C\u091C\u0947": "baje",
+      "\u0932\u093F\u090F": "liye",
+      "\u0932\u093F\u092F\u0947": "liye",
+      "\u0935\u093E\u0932\u093E": "wala",
+      "\u0935\u093E\u0932\u0947": "wale",
+      "\u0938\u092C\u0938\u0947": "sabse",
+      "\u092C\u0947\u0938\u094D\u091F": "best",
+      "\u0905\u091A\u094D\u091B\u093E": "accha",
+      "\u0928\u091C\u0926\u0940\u0915": "nazdeek",
+      "\u092A\u093E\u0938": "paas",
+      "\u090F\u092F\u0930\u092A\u094B\u0930\u094D\u091F": "airport",
+      "\u0938\u094D\u091F\u0947\u0936\u0928": "station",
+      "\u0925\u093E\u0928\u093E": "thana",
+      // brand names, because a question about a product almost always names one
+      "\u0906\u0908\u092B\u094B\u0928": "iphone",
+      "\u0938\u0948\u092E\u0938\u0902\u0917": "samsung",
+      "\u0935\u0928\u092A\u094D\u0932\u0938": "oneplus",
+      "\u0930\u0947\u0921\u092E\u0940": "redmi",
+      "\u0930\u093F\u092F\u0932\u092E\u0940": "realme",
+      "\u0913\u092A\u094D\u092A\u094B": "oppo",
+      "\u0935\u0940\u0935\u094B": "vivo",
+      "\u0936\u093E\u0913\u092E\u0940": "xiaomi",
+      "\u0938\u094B\u0928\u0940": "sony",
+      "\u092C\u094B\u091F": "boat",
+      "\u0905\u092E\u0947\u091C\u093C\u0928": "amazon",
+      "\u092B\u094D\u0932\u093F\u092A\u0915\u093E\u0930\u094D\u091F": "flipkart",
+      "\u092E\u093F\u0902\u0924\u094D\u0930\u093E": "myntra",
+      "\u0905\u091C\u093F\u092F\u094B": "ajio",
+      "\u092E\u0940\u0936\u094B": "meesho",
+      "\u092C\u093F\u0917\u092C\u093E\u0938\u094D\u0915\u0947\u091F": "bigbasket",
+      "\u092C\u094D\u0932\u093F\u0902\u0915\u093F\u091F": "blinkit",
+      "\u091C\u0947\u092A\u094D\u091F\u094B": "zepto",
+      "\u0907\u0902\u0938\u094D\u091F\u093E\u092E\u093E\u0930\u094D\u091F": "instamart",
+      "\u0938\u094D\u0935\u093F\u0917\u0940": "swiggy",
+      "\u091C\u094B\u092E\u0948\u091F\u094B": "zomato",
+      "\u0921\u094B\u092E\u093F\u0928\u094B\u091C": "dominos",
+      "\u0939\u0932\u094D\u0926\u0940\u0930\u093E\u092E": "haldiram",
+      "\u092C\u0941\u0915\u092E\u093E\u092F\u0936\u094B": "bookmyshow",
+      "\u092A\u0940\u0935\u0940\u0906\u0930": "pvr",
+      "\u0907\u0928\u0949\u0915\u094D\u0938": "inox",
+      "\u0913\u092F\u094B": "oyo",
+      "\u092E\u0947\u0915\u092E\u093E\u092F\u091F\u094D\u0930\u093F\u092A": "makemytrip",
+      "\u0917\u094B\u0907\u092C\u093F\u092C\u094B": "goibibo",
+      "\u0915\u094D\u0932\u093F\u092F\u0930\u091F\u094D\u0930\u093F\u092A": "cleartrip",
+      "\u092F\u093E\u0924\u094D\u0930\u093E": "yatra",
+      "\u0909\u092C\u0930": "uber",
+      "\u0913\u0932\u093E": "ola",
+      "\u0930\u0948\u092A\u093F\u0921\u094B": "rapido",
+      "\u0907\u0902\u0921\u093F\u0917\u094B": "indigo",
+      "\u090F\u092F\u0930\u0907\u0902\u0921\u093F\u092F\u093E": "air india",
+      "\u090F\u091A\u0921\u0940\u090F\u092B\u0938\u0940": "hdfc",
+      "\u0906\u0908\u0938\u0940\u0906\u0908\u0938\u0940\u0906\u0908": "icici",
+      "\u090F\u0938\u092C\u0940\u0906\u0908": "sbi",
+      "\u090F\u0915\u094D\u0938\u093F\u0938": "axis",
+      "\u0915\u094B\u091F\u0915": "kotak",
+      "\u092C\u091C\u093E\u091C": "bajaj",
+      "\u091F\u093E\u091F\u093E": "tata",
+      "\u0932\u093E\u0907\u0938\u0947\u0902\u0938": "licence",
+      "\u090F\u0932\u0906\u0908\u0938\u0940": "lic",
+      // cities / places people actually type in Hindi
+      "\u0926\u093F\u0932\u094D\u0932\u0940": "Delhi",
+      "\u092E\u0941\u0902\u092C\u0908": "Mumbai",
+      "\u0907\u0902\u0926\u094C\u0930": "Indore",
+      "\u092D\u094B\u092A\u093E\u0932": "Bhopal",
+      "\u0917\u094B\u0935\u093E": "Goa",
+      "\u092A\u0941\u0923\u0947": "Pune",
+      "\u091C\u092F\u092A\u0941\u0930": "Jaipur",
+      "\u0932\u0916\u0928\u090A": "Lucknow",
+      "\u091A\u0947\u0928\u094D\u0928\u0908": "Chennai",
+      "\u0915\u094B\u0932\u0915\u093E\u0924\u093E": "Kolkata",
+      "\u092C\u0947\u0902\u0917\u0932\u0941\u0930\u0941": "Bangalore",
+      "\u092C\u0948\u0902\u0917\u0932\u094B\u0930": "Bangalore",
+      "\u0939\u0948\u0926\u0930\u093E\u092C\u093E\u0926": "Hyderabad",
+      "\u0905\u0939\u092E\u0926\u093E\u092C\u093E\u0926": "Ahmedabad",
+      "\u0938\u0942\u0930\u0924": "Surat",
+      "\u0928\u093E\u0917\u092A\u0941\u0930": "Nagpur",
+      "\u0909\u091C\u094D\u091C\u0948\u0928": "Ujjain",
+      "\u091C\u092C\u0932\u092A\u0941\u0930": "Jabalpur",
+      "\u092A\u091F\u0928\u093E": "Patna",
+      "\u0915\u093E\u0928\u092A\u0941\u0930": "Kanpur",
+      "\u0932\u0941\u0927\u093F\u092F\u093E\u0928\u093E": "Ludhiana",
+      "\u0906\u0917\u0930\u093E": "Agra",
+      "\u0935\u093E\u0930\u093E\u0923\u0938\u0940": "Varanasi",
+      "\u0920\u093E\u0923\u0947": "Thane",
+      "\u0928\u094B\u090F\u0921\u093E": "Noida",
+      "\u0917\u0941\u0930\u0941\u0917\u094D\u0930\u093E\u092E": "Gurugram",
+      "\u0917\u0941\u0921\u093C\u0917\u093E\u0902\u0935": "Gurugram",
+      "\u092B\u0930\u0940\u0926\u093E\u092C\u093E\u0926": "Faridabad",
+      "\u0917\u093E\u091C\u093F\u092F\u093E\u092C\u093E\u0926": "Ghaziabad",
+      "\u0926\u0941\u092C\u0908": "Dubai",
+      "\u0926\u0947\u0939\u0930\u093E\u0926\u0942\u0928": "Dehradun",
+      "\u0930\u093E\u092F\u092A\u0941\u0930": "Raipur",
+      "\u0930\u093E\u0902\u091A\u0940": "Ranchi",
+      "\u092D\u0941\u0935\u0928\u0947\u0936\u094D\u0935\u0930": "Bhubaneswar",
+      "\u0917\u0941\u0935\u093E\u0939\u093E\u091F\u0940": "Guwahati",
+      "\u0915\u094B\u091A\u094D\u091A\u093F": "Kochi",
+      "\u0915\u094B\u092F\u0902\u092C\u091F\u0942\u0930": "Coimbatore",
+      "\u092E\u0926\u0941\u0930\u0948": "Madurai",
+      "\u0935\u093F\u0936\u093E\u0916\u093E\u092A\u0924\u094D\u0924\u0928\u092E": "Visakhapatnam",
+      "\u0914\u0930\u0902\u0917\u093E\u092C\u093E\u0926": "Aurangabad",
+      "\u0928\u093E\u0938\u093F\u0915": "Nashik",
+      "\u0935\u0921\u094B\u0926\u0930\u093E": "Vadodara",
+      "\u0930\u093E\u091C\u0915\u094B\u091F": "Rajkot",
+      "\u091C\u094B\u0927\u092A\u0941\u0930": "Jodhpur",
+      "\u0909\u0926\u092F\u092A\u0941\u0930": "Udaipur",
+      "\u0915\u094B\u091F\u093E": "Kota",
+      "\u0905\u091C\u092E\u0947\u0930": "Ajmer",
+      "\u0917\u094D\u0935\u093E\u0932\u093F\u092F\u0930": "Gwalior",
+      "\u092C\u0948\u0902\u0915\u0949\u0915": "Bangkok",
+      "\u0938\u093F\u0902\u0917\u093E\u092A\u0941\u0930": "Singapore",
+      "\u0932\u0902\u0926\u0928": "London",
+      "\u0928\u094D\u092F\u0942\u092F\u0949\u0930\u094D\u0915": "New York",
+      "\u0936\u094D\u0930\u0940\u0928\u0917\u0930": "Srinagar",
+      "\u091C\u092E\u094D\u092E\u0942": "Jammu",
+      "\u0905\u092E\u0943\u0924\u0938\u0930": "Amritsar",
+      "\u091A\u0902\u0921\u0940\u0917\u0922\u093C": "Chandigarh",
+      "\u0939\u0930\u093F\u0926\u094D\u0935\u093E\u0930": "Haridwar",
+      "\u090B\u0937\u093F\u0915\u0947\u0936": "Rishikesh",
+      "\u092E\u0938\u0942\u0930\u0940": "Mussoorie",
+      "\u0936\u093F\u092E\u0932\u093E": "Shimla",
+      "\u092E\u0928\u093E\u0932\u0940": "Manali",
+      "\u0927\u0930\u094D\u092E\u0936\u093E\u0932\u093E": "Dharamshala",
+      "\u0924\u093F\u0930\u0941\u092A\u0924\u093F": "Tirupati"
+    };
+    DEVA_RE = /[\u0900-\u097F]/;
+    VERTICAL_WORDS = [
+      { vertical: "flights", words: ["flight", "flights", "airfare", "airline", "airlines", "plane", "fly", "flightticket", "flite", "fligth", "flght", "fligths"] },
+      { vertical: "hotels", words: ["hotel", "hotels", "room", "rooms", "stay", "resort", "oyo", "homestay", "guesthouse", "hotal", "hotell", "hotles"] },
+      { vertical: "bus", words: ["bus", "buses", "busticket", "volvo", "sleeper", "seater", "buss"] },
+      { vertical: "cab", words: ["cab", "cabs", "taxi", "uber", "ola", "rapido", "auto", "airporttransfer", "taxii", "cabss"] },
+      { vertical: "movies", words: ["movie", "movies", "cinema", "pvr", "inox", "showtime", "show", "ticket", "bookmyshow"] },
+      { vertical: "grocery", words: ["grocery", "groceries", "kirana", "milk", "atta", "flour", "rice", "dal", "blinkit", "zepto", "instamart", "bigbasket", "dmart"] },
+      { vertical: "food", words: ["food", "biryani", "pizza", "burger", "swiggy", "zomato", "restaurant", "thali", "dosa", "chicken", "paneer"] },
+      { vertical: "loans", words: ["loan", "loans", "emi", "interest", "carloan", "homeloan", "personalloan", "creditline"] },
+      { vertical: "insurance", words: ["insurance", "policy", "termplan", "premium", "cover", "healthinsurance", "carinsurance", "bikeinsurance"] },
+      { vertical: "creditcards", words: ["creditcard", "card", "cards", "rewardcard", "cashbackcard", "rupay"] },
+      { vertical: "account", words: ["account", "savings", "currentaccount", "zerobalance", "fd", "fixeddeposit", "rd", "recurringdeposit", "nri"] },
+      // Only CATEGORY nouns here, never brand names: "boat airdopes" or "sony wh-1000xm5" name a product but
+      // not a category, so they must keep going through the honest assumed-shopping path (assumedVertical: true).
+      { vertical: "ecommerce", words: ["cosmetic", "cosmetics", "makeup", "make-up", "beauty", "skincare", "skin", "lipstick", "kajal", "eyeliner", "foundation", "compact", "sunscreen", "serum", "shampoo", "conditioner", "facewash", "bodywash", "moisturizer", "moisturiser", "perfume", "deodorant", "nailpolish", "nail", "haircare", "grooming", "trimmer", "mobile", "phone", "smartphone", "laptop", "tablet", "tv", "television", "fridge", "refrigerator", "washingmachine", "geyser", "cooler", "shoes", "shirt", "tshirt", "jeans", "kurta", "saree", "cosmetics", "perfume", "headphones", "earbuds", "airpods", "watch", "smartwatch", "camera", "product"] }
+    ];
+    JUNK_PHRASES = /\b(kam\s*price|kam\s*rate|kam\s*rate\s*me|low\s*price|range\s*available|available\s*range|items\s*for\s*range|price\s*range|within\s*range|rate\s*list|detail\s*chahiye)\b/gi;
+    BUDGET_RE = /(?:under|below|less\s+than|upto|up\s+to|within|max|maximum|budget\s*of|se\s+kam|ke\s+andar|ke\s+nice|tak\s+ka)\s*(?:rs\.?|₹|inr)?\s*([\d,]{1,9})(k\b)?/i;
+    TYPO_MAP = {
+      hotal: "hotel",
+      hotell: "hotel",
+      hotles: "hotel",
+      hoel: "hotel",
+      hotle: "hotel",
+      flite: "flight",
+      fligth: "flight",
+      flght: "flight",
+      fligths: "flight",
+      fligts: "flight",
+      buss: "bus",
+      bxus: "bus",
+      busticket: "bus ticket",
+      cabss: "cab",
+      taxi_: "taxi",
+      txi: "taxi",
+      muvie: "movie",
+      moive: "movie",
+      movi: "movie",
+      mvies: "movies",
+      grocerry: "grocery",
+      grocry: "grocery",
+      grosery: "grocery",
+      insurnce: "insurance",
+      insuranc: "insurance",
+      insurence: "insurance",
+      lona: "loan",
+      laon: "loan",
+      creidt: "credit",
+      crad: "card",
+      acount: "account",
+      accont: "account",
+      chennai_: "chennai",
+      banglore: "bangalore",
+      bengaluru_: "bengaluru",
+      hydrabad: "hyderabad",
+      mumbi: "mumbai",
+      delhii: "delhi",
+      indor: "indore",
+      bhopl: "bhopal",
+      jaipur_: "jaipur",
+      chandigrah: "chandigarh",
+      kolkatta: "kolkata",
+      ahmedbad: "ahmedabad",
+      lucknow_: "lucknow"
+    };
+    UNSUPPORTED = [
+      { label: "train tickets (IRCTC)", re: /\b(train|trains|irctc|railway|rail\s?ticket)\b/i },
+      { label: "metro cards", re: /\bmetro\s*(card|recharge|pass)?\b/i },
+      { label: "mobile or DTH recharge", re: /\b(recharge|dth|prepaid\s+plan|postpaid\s+plan)\b/i },
+      { label: "utility bills", re: /\b(electricity|water|gas|broadband|wifi)\s*bill\b/i },
+      { label: "LPG cylinder booking", re: /\b(lpg|gas\s*cylinder|cylinder)\b/i },
+      { label: "toll or FASTag", re: /\b(fastag|toll)\b/i }
+    ];
+    EXTRA_PLACES = ["Dubai", "Bangkok", "Singapore", "London", "New York", "Abu Dhabi", "Doha", "Kathmandu", "Colombo", "Male", "Sharjah", "Muscat", "Riyadh", "Jeddah", "Toronto", "Sydney", "Melbourne", "Tokyo", "Bali", "Phuket"];
+    placeMap = null;
+    NOT_A_PLACE = /* @__PURE__ */ new Set([
+      "kahan",
+      "kaha",
+      "kitna",
+      "kitne",
+      "kitni",
+      "kaun",
+      "kaunsa",
+      "kya",
+      "sasta",
+      "saste",
+      "sasti",
+      "sabse",
+      "milega",
+      "milegi",
+      "milta",
+      "milte",
+      "chahiye",
+      "chahie",
+      "batao",
+      "bata",
+      "dikhao",
+      "dikha",
+      "dhundo",
+      "compare",
+      "today",
+      "tomorrow",
+      "tonight",
+      "kal",
+      "aaj",
+      "parso",
+      "agle",
+      "next",
+      "best",
+      "cheapest",
+      "cheaper",
+      "price",
+      "prices",
+      "rate",
+      "rates",
+      "fare",
+      "fares",
+      "under",
+      "below",
+      "above",
+      "near",
+      "from",
+      "with",
+      "without",
+      "me",
+      "se",
+      "tak",
+      "aur",
+      "hai",
+      "hain",
+      "hoga",
+      "wala",
+      "wale",
+      "ticket",
+      "tickets",
+      "flight",
+      "flights",
+      "hotel",
+      "hotels",
+      "bus",
+      "buses",
+      "cab",
+      "cabs",
+      "taxi",
+      "movie",
+      "movies",
+      "loan",
+      "loans",
+      "insurance",
+      "policy",
+      "card",
+      "cards",
+      "credit",
+      "debit",
+      "account",
+      "savings",
+      "grocery",
+      "groceries",
+      "food",
+      "product",
+      "amul",
+      "atta",
+      "aata",
+      "chawal",
+      "dal",
+      "biryani",
+      "chicken",
+      "paneer",
+      "doodh",
+      "milk",
+      "pizza",
+      "burger",
+      "thali",
+      "dosa",
+      "rice",
+      "flour",
+      "iphone",
+      "samsung",
+      "mobile",
+      "phone",
+      "laptop",
+      "shoes",
+      "shirt",
+      "watch",
+      "earbuds",
+      "karna",
+      "karni",
+      "karne",
+      "karke",
+      "karo",
+      "kare",
+      "kar",
+      "lena",
+      "leni",
+      "dena",
+      "deni",
+      "jaana",
+      "jana",
+      "aana",
+      "ana",
+      "chalo",
+      "chal",
+      "dekhna",
+      "dekh",
+      "dekhni",
+      "batana",
+      "bataye",
+      "puchna",
+      "poochna",
+      "bhejo",
+      "bhej",
+      "order",
+      "orders",
+      "book",
+      "booking",
+      "buy",
+      "sell",
+      "khareed",
+      "khareedna",
+      "kharidna",
+      "khana",
+      "khane",
+      "peena",
+      "peene",
+      "jaldi",
+      "abhi",
+      "baad",
+      "pehle",
+      "sahi",
+      "theek",
+      "accha",
+      "acha",
+      "bhai",
+      "bro",
+      "please",
+      "pls",
+      "thanks",
+      "sir",
+      "madam",
+      "kuch",
+      "koi",
+      "bhi",
+      "nahi",
+      "nai",
+      "haan",
+      "hmm",
+      "kab",
+      "kaise",
+      "kyu",
+      "kyun",
+      "kyon",
+      "jitna",
+      "utna",
+      "itna",
+      "sirf",
+      "only",
+      "also",
+      "and",
+      "or",
+      "but",
+      "my",
+      "your",
+      "our",
+      "this",
+      "that",
+      "mujhe",
+      "hume",
+      "mera",
+      "meri",
+      "apna",
+      "apni",
+      "dijiye",
+      "kijiye",
+      "chaiye",
+      "chahta",
+      "chahti",
+      "chahte",
+      "lagta",
+      "mile",
+      "mil",
+      "paisa",
+      "paise",
+      "rupees",
+      "rupaye",
+      "thousand",
+      "hazar",
+      "hazaar",
+      "lakh",
+      "crore",
+      "cosmetic",
+      "cosmetics",
+      "makeup",
+      "beauty",
+      "skincare",
+      "lipstick",
+      "perfume",
+      "shampoo",
+      "cream"
+    ]);
+  }
+});
+
+// server/lens/quantityIntent.ts
+function canonicalUnit(token) {
+  const t = String(token || "").trim();
+  for (const [re, unit] of UNIT_WORDS) if (re.test(t)) return unit;
+  return null;
+}
+function displayOf(base, unit) {
+  const fam = UNIT_TO_BASE[unit].family;
+  if (fam === "mass" && base >= 1e3) return { unit: "kg", value: base / 1e3 };
+  if (fam === "volume" && base >= 1e3) return { unit: "l", value: base / 1e3 };
+  return { unit, value: base };
+}
+function labelOf(value, unit) {
+  const n = Number.isInteger(value) ? String(value) : String(value);
+  return `${n} ${unit === "g" ? "g" : unit === "kg" ? "kg" : unit === "ml" ? "ml" : unit === "l" ? "L" : unit === "pack" ? "pack" : "pcs"}`;
+}
+function parseRequestedQuantity(text2) {
+  const t = ` ${String(text2 || "").toLowerCase()} `;
+  const packOf = /\bpack\s*of\s*(\d{1,3})\b|\b(\d{1,3})\s*(?:ka\s*)?pack\b/.exec(t);
+  if (packOf) {
+    const n = Number(packOf[1] || packOf[2]);
+    if (n > 0 && n <= 500) return { base: n, unit: "pack", label: labelOf(n, "pack") };
+  }
+  if (/\bdozen\b/.test(t)) return { base: 12, unit: "pcs", label: "12 pcs" };
+  const m = /(\d{1,4}(?:\.\d{1,2})?)\s*(kilograms?|kilos?|kgs?|grams?|grammes?|gms?|gm|millilitres?|milliliters?|mls?|litres?|liters?|ltrs?|litre|liter|packs?|packets?|pcs?|pieces?|kg|g|ml|ltr|l|gm)\b/.exec(t);
+  if (m) {
+    const value = Number(m[1]);
+    const unit = canonicalUnit(m[2]);
+    if (unit && value > 0) {
+      const base = value * UNIT_TO_BASE[unit].factor;
+      const d = displayOf(base, unit);
+      return { base, unit: d.unit, label: labelOf(d.value, d.unit) };
+    }
+  }
+  const w = /\b(a|an|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|char|panch|paanch|das|dus|aadha|adha|half|quarter)\s+(kilograms?|kilos?|kgs?|grams?|gms?|litres?|liters?|ltrs?|litre|liter|packs?|packets?|pcs?|pieces?)\b/.exec(t);
+  if (w) {
+    const value = NUMBER_WORDS[w[1]];
+    const unit = canonicalUnit(w[2]);
+    if (value && unit) {
+      const base = value * UNIT_TO_BASE[unit].factor;
+      const d = displayOf(base, unit);
+      return { base, unit: d.unit, label: labelOf(d.value, d.unit) };
+    }
+  }
+  return null;
+}
+var UNIT_TO_BASE, UNIT_WORDS, NUMBER_WORDS;
+var init_quantityIntent = __esm({
+  "server/lens/quantityIntent.ts"() {
+    UNIT_TO_BASE = {
+      g: { family: "mass", factor: 1 },
+      kg: { family: "mass", factor: 1e3 },
+      ml: { family: "volume", factor: 1 },
+      l: { family: "volume", factor: 1e3 },
+      pack: { family: "count", factor: 1 },
+      pcs: { family: "count", factor: 1 }
+    };
+    UNIT_WORDS = [
+      [/^(kilograms?|kilo|kilos|kgs?|k\b|केजी|किलो)$/i, "kg"],
+      [/^(grams?|grammes?|gms?|gm|g\b|ग्राम)$/i, "g"],
+      [/^(millilitres?|milliliters?|mls?|ml\b|मिली)$/i, "ml"],
+      [/^(litres?|liters?|ltrs?|ltr|litre|liter|ls?|l\b|लीटर|लिटर)$/i, "l"],
+      [/^(packs?|packets?|pkts?|pk\b|pouch|पैकेट)$/i, "pack"],
+      [/^(pcs?|pieces?|piece|units?|नग)$/i, "pcs"]
+    ];
+    NUMBER_WORDS = {
+      a: 1,
+      an: 1,
+      one: 1,
+      two: 2,
+      three: 3,
+      four: 4,
+      five: 5,
+      six: 6,
+      seven: 7,
+      eight: 8,
+      nine: 9,
+      ten: 10,
+      ek: 1,
+      do: 2,
+      teen: 3,
+      char: 4,
+      panch: 5,
+      paanch: 5,
+      das: 10,
+      dus: 10,
+      aadha: 0.5,
+      adha: 0.5,
+      half: 0.5,
+      quarter: 0.25,
+      "\u0938\u0935\u093E": 1.25
+    };
+  }
+});
+
+// server/lens/assistantIntent.ts
+function isoDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function parseSpokenDate(text2, now2 = /* @__PURE__ */ new Date()) {
+  const t = text2.toLowerCase();
+  const base = new Date(now2.getFullYear(), now2.getMonth(), now2.getDate());
+  const add = (n) => {
+    const d = new Date(base);
+    d.setDate(d.getDate() + n);
+    return isoDate(d);
+  };
+  if (/\b(parso|day after tomorrow)\b/.test(t)) return add(2);
+  if (/\b(kal|tomorrow|tmrw)\b/.test(t)) return add(1);
+  if (/\b(aaj|today|tonight)\b/.test(t)) return add(0);
+  const m = t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/);
+  if (m) {
+    const day = Number(m[1]);
+    const mon = MONTHS.indexOf(m[2]);
+    let d = new Date(base.getFullYear(), mon, day);
+    if (d < base) d = new Date(base.getFullYear() + 1, mon, day);
+    if (d.getDate() === day) return isoDate(d);
+  }
+  return void 0;
+}
+var MONTHS;
+var init_assistantIntent = __esm({
+  "server/lens/assistantIntent.ts"() {
+    init_queryUnderstanding();
+    init_verticalLexicon();
+    init_questionNormalizer();
+    MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  }
+});
+
+// server/lens/ownBrain.ts
+var ownBrain_exports = {};
+__export(ownBrain_exports, {
+  isNearMe: () => isNearMe,
+  readBudget: () => readBudget,
+  readQuestion: () => readQuestion,
+  readRoute: () => readRoute,
+  refineParsedQuery: () => refineParsedQuery,
+  toEngineVertical: () => toEngineVertical
+});
+function multiplier(unit) {
+  const u = String(unit || "").toLowerCase();
+  if (!u) return 1;
+  if (u === "k" || u === "hazaar" || u === "hazar" || u === "thousand") return 1e3;
+  if (u === "lakh" || u === "lac" || u === "lakhs") return 1e5;
+  if (u === "cr" || u === "crore") return 1e7;
+  return 1;
+}
+function readBudget(text2) {
+  for (const re of [BUDGET_BEFORE, BUDGET_AFTER]) {
+    const m = text2.match(re);
+    if (m) {
+      const n = Number(String(m[1]).replace(/,/g, ""));
+      if (Number.isFinite(n) && n > 0) {
+        const value = Math.round(n * multiplier(m[2]));
+        if (value >= 1 && value <= 1e8) return value;
+      }
+    }
+  }
+  const scaled = text2.match(/\b([\d,]+(?:\.\d+)?)\s*(k|hazaar|hazar|lakh|lac|lakhs|cr|crore)\b/i);
+  if (scaled) {
+    const n = Number(String(scaled[1]).replace(/,/g, ""));
+    const value = Math.round(n * multiplier(scaled[2]));
+    if (Number.isFinite(value) && value > 0 && value <= 1e8) return value;
+  }
+  return void 0;
+}
+function readRoute(text2) {
+  const t = text2.toLowerCase().replace(/[?.!,]/g, " ");
+  const m = t.match(/\b([a-z][a-z .]{1,24}?)\s+(?:to|se|→|->|from)\s+([a-z][a-z .]{1,24}?)(?=\s+(?:flight|flights|bus|buses|cab|taxi|train|ka|ki|ke|rate|price|fare|kal|aaj|tomorrow|today|on|for|chahiye|tak)\b|\s*$)/i);
+  if (!m) return void 0;
+  const tidy = (s) => s.replace(/\b(bhai|bhaiya|please|pls|mujhe|me|mein|mai|chahiye|chahie|ka|ki|ke|rate|price|fare|ticket|tickets|booking|book|karo|kar|do|dena|want|need|a|an|the|for|on)\b/g, " ").replace(/\b(thanks|thank|thankyou|thnx|thx|shukriya|dhanyavad|dhanyawad|ab|abhi|aur|ok|okay|chalo|acha|accha|haan|ha|hmm|so|now|hi|hii|hello|hey|namaste|namaskar|salaam|bro)\b/g, " ").replace(/\b(aaj|ajj|kal|kall|parso|parson|tomorrow|today|tonight|day\s+after\s+tomorrow|subah|shaam|raat)\b/g, " ").replace(/\b(hazaar|hazar|hazar|thousand|lakh|lac|lakhs|crore|cr|k|kam|tak|andar|neeche|budget|under|below|max|upto)\b/g, " ").replace(/\b\d+\s*(?:g|kg|ml|l|pack|pcs|piece|pieces|nights?|days?|din|raat|log|people|persons?|passengers?)\b/g, " ").replace(/[\d,₹]+/g, " ").replace(/\s+/g, " ").trim();
+  const from = tidy(m[1]);
+  const to = tidy(m[2]);
+  const isPlace = (v) => v.length >= 2 && v.length <= 30 && !/\d/.test(v) && !/^(k|kg|g|l|ml|pcs|pack)$/i.test(v);
+  if (!isPlace(from) || !isPlace(to)) return void 0;
+  const knownPlace = (v) => findPlaces(v).length > 0 || SHORT_CITIES.has(v.toLowerCase());
+  if (!knownPlace(from) && !knownPlace(to)) return void 0;
+  const title = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  return { from: title(from), to: title(to) };
+}
+function isNearMe(text2) {
+  return /\b(near\s*me|nearby|near\s*by|paas\s*me|paas|aas\s*paas|nazdeek|najdeek|around\s*me|mera\s*aas)\b/i.test(text2);
+}
+function readPincode(text2) {
+  const m = text2.match(/\b(\d{6})\b/);
+  return m ? m[1] : void 0;
+}
+function readPassengers(text2) {
+  const m = text2.match(/\b(\d{1,2})\s*(log|people|persons?|passengers?|adults?|pax|banda|bande|bachche|kids?)\b/i);
+  if (!m) return void 0;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 && n <= 20 ? n : void 0;
+}
+function readIsoDate(text2) {
+  const m = text2.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  return m ? m[0] : void 0;
+}
+function readVertical(text2, normalizedKeyword) {
+  const evidence = [];
+  for (const { re, vertical } of VERTICAL_WORDS2) {
+    const hit = text2.match(re);
+    if (hit) return { vertical, evidence: [`word:${hit[0].toLowerCase()}`] };
+  }
+  for (const { re, vertical } of SHOP_VERTICAL) {
+    const hit = text2.match(re);
+    if (hit) return { vertical, evidence: [`shop:${hit[0].toLowerCase()}`] };
+  }
+  const category = detectCategoryVertical(text2);
+  if (category) return { vertical: category, evidence: [`lexicon:${category}`] };
+  const keyword = String(normalizedKeyword || "");
+  if (keyword && ["flights", "hotels", "bus", "ecommerce", "grocery", "food", "movies", "loans", "insurance", "cab", "creditcards", "account"].includes(keyword)) {
+    return { vertical: keyword, evidence: [`normalizer:${keyword}`] };
+  }
+  return { vertical: null, evidence };
+}
+function readQuestion(raw, now2 = /* @__PURE__ */ new Date()) {
+  const original = String(raw || "").trim().slice(0, 300);
+  if (original.replace(/\s/g, "").length < 2) {
+    return { vertical: null, query: "", evidence: ["too-short"] };
+  }
+  const norm5 = normalizeAssistantQuestion(original);
+  const text2 = norm5.text || original;
+  const evidence = [];
+  if (norm5.transliterated) evidence.push("transliterated");
+  const repaired = (norm5.repaired || []).slice(0, 6);
+  if (repaired.length) evidence.push(`repaired:${repaired.length}`);
+  const route2 = readRoute(text2);
+  const quantity = parseRequestedQuantity(text2) || void 0;
+  const budget = norm5.budget ?? readBudget(text2) ?? readBudget(original);
+  const pincode = readPincode(text2);
+  const passengers = readPassengers(text2);
+  const nearMe = isNearMe(text2);
+  const date = readIsoDate(text2) || parseSpokenDate(text2, now2);
+  if (route2) evidence.push("route");
+  if (quantity) evidence.push(`quantity:${quantity.label}`);
+  if (budget) evidence.push(`budget:${budget}`);
+  if (nearMe) evidence.push("near-me");
+  if (passengers) evidence.push(`passengers:${passengers}`);
+  const decided = readVertical(text2, norm5.keywordVertical);
+  let vertical = decided.vertical;
+  evidence.push(...decided.evidence);
+  if (!vertical && route2) {
+    vertical = "flights";
+    evidence.push("route-default:flights");
+  }
+  let city = String(norm5.city || "").trim() || void 0;
+  if (!city) {
+    const places2 = findPlaces(text2);
+    if (places2.length) city = places2[0];
+  }
+  if (!city) {
+    for (const token of text2.split(/\s+/)) {
+      const raw2 = token.replace(/[^A-Za-z]/g, "").toLowerCase();
+      if (raw2.length !== 3 || !SHORT_CITIES.has(raw2)) continue;
+      city = raw2.charAt(0).toUpperCase() + raw2.slice(1);
+      evidence.push(`short-city:${city}`);
+      break;
+    }
+  }
+  const subject = (() => {
+    if (quantity && vertical === "grocery") {
+      const pack = quantity.label;
+      const rest = text2.replace(/\b\d+(?:\.\d+)?\s*(g|kg|ml|l|pack|pcs|piece|pieces)\b/gi, " ").replace(/\b(ka|ki|ke|rate|price|kitna|kitne|hai|hain|batao|chahiye|chahie|please|pls|mujhe|bhai)\b/gi, " ").replace(/\s+/g, " ").trim();
+      return rest ? `${pack} ${rest}` : pack;
+    }
+    if (route2 && (vertical === "flights" || vertical === "bus" || vertical === "cab")) {
+      return `${route2.from} to ${route2.to}`;
+    }
+    return text2.replace(/\b(near\s*me|nearby|near\s*by|paas\s*me|aas\s*paas|nazdeek|najdeek|around\s*me|mera\s*aas)\b/gi, " ").replace(/\s+/g, " ").trim() || text2;
+  })();
+  if (!vertical) return { vertical: null, query: subject, city, date, budget, quantity, route: route2, pincode, passengers, nearMe, repaired, evidence };
+  return { vertical, query: subject, city, date, budget, quantity, route: route2, pincode, passengers, nearMe, repaired, evidence };
+}
+function toEngineVertical(vertical) {
+  if (!vertical) return null;
+  const mapped = vertical === "account" ? "banking" : vertical;
+  return ALL_VERTICALS.includes(mapped) ? mapped : null;
+}
+function refineParsedQuery(query) {
+  const brain = readQuestion(String(query.rawQuery || ""));
+  if (!brain.vertical && !brain.city && !brain.pincode && !brain.date) return query;
+  const refined = { ...query };
+  const engineVertical = toEngineVertical(brain.vertical);
+  if (!refined.vertical && engineVertical) {
+    refined.vertical = engineVertical;
+    refined.verticalConfidence = 0.7;
+  }
+  if (brain.city && !refined.location?.city) refined.location = { ...refined.location || {}, city: brain.city };
+  if (brain.pincode && !refined.location?.pincode) refined.location = { ...refined.location || {}, pincode: brain.pincode };
+  if (brain.date && !refined.travelDates?.depart) refined.travelDates = { ...refined.travelDates || {}, depart: brain.date };
+  if (brain.passengers && !refined.parties) refined.parties = { passengers: brain.passengers };
+  if (brain.route && !refined.entityName) refined.entityName = `${brain.route.from} to ${brain.route.to}`;
+  if (brain.quantity) {
+    refined.configuration = { ...refined.configuration || {} };
+    const key = "quantity";
+    if (!refined.configuration[key]) refined.configuration[key] = brain.quantity.label;
+  }
+  return refined;
+}
+var SHOP_VERTICAL, VERTICAL_WORDS2, BUDGET_BEFORE, BUDGET_AFTER, SHORT_CITIES;
+var init_ownBrain = __esm({
+  "server/lens/ownBrain.ts"() {
+    init_types();
+    init_questionNormalizer();
+    init_quantityIntent();
+    init_verticalLexicon();
+    init_assistantIntent();
+    SHOP_VERTICAL = [
+      { re: /\b(blinkit|zepto|instamart|dunzo|bigbasket|jiomart|dmart|reliance\s*fresh|licious|country\s*delight)\b/i, vertical: "grocery" },
+      { re: /\b(swiggy|zomato|eatsure|faasos|dominos|domino's|kfc|mcdonald'?s|burger\s*king)\b/i, vertical: "food" },
+      { re: /\b(pvr|inox|bookmyshow|book\s*my\s*show|cinepolis|miraj|cinema)\b/i, vertical: "movies" },
+      { re: /\b(ola|uber|rapido|namma\s*yatri|blusmart|meru|cab\s*service)\b/i, vertical: "cab" },
+      { re: /\b(irctc|redbus|abhibus|paytm\s*bus)\b/i, vertical: "bus" },
+      { re: /\b(make\s*my\s*trip|makemytrip|goibibo|ixigo|yatra|cleartrip|easemytrip|skyscanner|kayak)\b/i, vertical: "flights" },
+      { re: /\b(booking\.?com|agoda|airbnb|oyo|taj|marriott|novotel)\b/i, vertical: "hotels" },
+      { re: /\b(cred|policybazaar|bankbazaar|paisabazaar|acko|digit\s*insurance)\b/i, vertical: "creditcards" },
+      { re: /\b(amazon|flipkart|myntra|meesho|ajio|nykaa|tata\s*cliq|snapdeal)\b/i, vertical: "ecommerce" }
+    ];
+    VERTICAL_WORDS2 = [
+      { re: /\b(flight|flights|airfare|air\s*ticket|plane\s*ticket|udaan|hawai\s*jahaz)\b/i, vertical: "flights" },
+      { re: /\b(hotel|hotels|stay|stays|room|rooms|resort|resorts|homestay|guest\s*house|check\s*-?\s*in)\b/i, vertical: "hotels" },
+      { re: /\b(bus|buses|volvo|sleeper\s*bus|ac\s*bus)\b/i, vertical: "bus" },
+      { re: /\b(cab|cabs|taxi|ola|uber|auto\s*rickshaw|drop\s*me|airport\s*drop)\b/i, vertical: "cab" },
+      { re: /\b(movie|movies|film|films|show|shows|showtime|ticket\s*for\s*movie)\b/i, vertical: "movies" },
+      { re: /\b(loan|loans|personal\s*loan|home\s*loan|car\s*loan|emi)\b/i, vertical: "loans" },
+      { re: /\b(insurance|policy|policies|health\s*cover|term\s*plan|premium)\b/i, vertical: "insurance" },
+      { re: /\b(credit\s*card|credit\s*cards|cc\s*offer)\b/i, vertical: "creditcards" },
+      { re: /\b(savings\s*account|bank\s*account|current\s*account|fixed\s*deposit|fd\s*rate|account)\b/i, vertical: "account" },
+      { re: /\b(grocery|groceries|kirana|ration|atta|aata|milk|doodh|bread|eggs|anda|oil|tel|rice|chawal|sugar|cheeni|dal|daal|salt|namak)\b/i, vertical: "grocery" },
+      { re: /\b(biryani|pizza|burger|momos|noodles|thali|paneer|chicken|food|restaurant|khana|khaana|delivery)\b/i, vertical: "food" },
+      { re: /\b(product|products|shopping|buy|price\s*compare|online)\b/i, vertical: "ecommerce" }
+    ];
+    BUDGET_BEFORE = /\b(?:under|below|less\s*than|upto|up\s*to|max|maximum|within|budget(?:\s*is)?|kam\s*se\s*kam)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k|hazaar|hazar|thousand|lakh|lac|lakhs|cr|crore)?\b/i;
+    BUDGET_AFTER = /\b(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k|hazaar|hazar|thousand|lakh|lac|lakhs|cr|crore)?\s*(?:se\s*kam|se\s*neeche|ke\s*andar|tak|max|budget|under)\b/i;
+    SHORT_CITIES = /* @__PURE__ */ new Set(["goa", "leh", "ram", "taw"]);
+  }
+});
+
+// server/query/queryUnderstanding.ts
+function detectVertical(q5) {
+  const lower = ` ${q5.toLowerCase()} `;
+  const scores = [];
+  for (const v of ALL_VERTICALS) {
+    let s = 0;
+    for (const kw of VERTICAL_KEYWORDS[v]) {
+      if (lower.includes(` ${kw}`)) s += kw.split(" ").length;
+    }
+    if (s > 0) scores.push({ v, s });
+  }
+  scores.sort((a, b) => b.s - a.s);
+  if (scores.length === 0) return { vertical: null, confidence: 0 };
+  const top = scores[0];
+  const second = scores[1];
+  const conf = second ? Math.min(0.9, 0.5 + 0.2 * (top.s - second.s)) : 0.85;
+  return { vertical: top.v, confidence: conf };
+}
+function extractEntity(q5) {
+  const cleaned = q5.replace(/\b(under|below|less than)\s*₹?\s*\d+(\s*k)?\b/gi, "").replace(/₹\s*\d+(\.\d+)?/g, "").replace(/\bfrom\s+(amazon|flipkart|blinkit|zepto|swiggy|zomato|amazon)\b/gi, "").trim();
+  const tokens2 = cleaned.split(/\s+/).filter((t) => t && !STOPWORDS.has(t.toLowerCase()));
+  return tokens2.length > 0 ? tokens2.join(" ").slice(0, 160) : null;
+}
+function extractLocation(q5) {
+  const loc = {};
+  const pin = q5.match(PINCODE_RE);
+  if (pin) loc.pincode = pin[1];
+  const lower = q5.toLowerCase();
+  const city = MAJOR_CITIES.find((c) => lower.includes(c));
+  if (city) loc.city = city === "bengaluru" ? "Bengaluru" : city.charAt(0).toUpperCase() + city.slice(1);
+  return loc;
+}
+function extractMonthNameDate(q5) {
+  const lower = q5.toLowerCase();
+  let m = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b(?:\s+(20\d{2}))?/);
+  if (!m) m = lower.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:\s+(20\d{2}))?/);
+  if (!m) return null;
+  let day, mon, year;
+  if (/^(\d{1,2})/.test(m[1]) && !MONTH_NAMES[m[1]]) {
+    day = Number(m[1]);
+    mon = MONTH_NAMES[m[2]];
+    year = m[3] ? Number(m[3]) : void 0;
+  } else {
+    mon = MONTH_NAMES[m[1]];
+    day = Number(m[2]);
+    year = m[3] ? Number(m[3]) : void 0;
+  }
+  if (!(day >= 1 && day <= 31) || !mon) return null;
+  const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const [ty, tm] = today2.split("-").map(Number);
+  if (!year) year = mon < tm || mon === tm && day < Number(today2.slice(8, 10)) ? ty + 1 : ty;
+  const iso2 = `${year}-${String(mon).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const check = /* @__PURE__ */ new Date(`${iso2}T00:00:00Z`);
+  if (Number.isNaN(check.getTime()) || check.getUTCMonth() !== mon - 1 || check.getUTCDate() !== day) return null;
+  return iso2;
+}
+function extractDates(q5) {
+  const dateMatch = q5.match(/\b(20\d{2}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/);
+  const tomorrow = /\b(tomorrow|today|tonight)\b/i.test(q5);
+  const monthName = extractMonthNameDate(q5);
+  if (!dateMatch && !tomorrow && !monthName) return void 0;
+  if (tomorrow) return { depart: /today|tonight/i.test(q5) ? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) : new Date(Date.now() + 864e5).toISOString().slice(0, 10) };
+  return { depart: dateMatch?.[1] || monthName || void 0 };
+}
+function extractParties(q5) {
+  const pax = q5.match(/\b(\d+)\s*(?:passengers?|pax|guests?|people|adults?|seats?)\b/i);
+  if (!pax) return void 0;
+  const n = Number(pax[1]);
+  if (/\b(passenger|pax)\b/i.test(q5)) return { passengers: n };
+  return { guests: n };
+}
+function extractConfiguration(q5) {
+  const cfg = {};
+  const storage = q5.match(/\b(\d+)\s*(?:gb|tb)\b/i);
+  if (storage) cfg["storage"] = storage[0];
+  const color = q5.match(/\b(black|white|blue|red|green|gold|silver|grey|gray|graphite|midnight)\b/i);
+  if (color) cfg["color"] = color[1];
+  const size = q5.match(/\b(xl|xxl|large|medium|small|size \d+)\b/i);
+  if (size) cfg["size"] = size[1];
+  const room = q5.match(/\b(deluxe|luxury|suite|standard|ac room|non-ac)\b/i);
+  if (room) cfg["room_type"] = room[1];
+  const seat = q5.match(/\b(sleeper|seater|semi-sleeper|window seat)\b/i);
+  if (seat) cfg["seat_type"] = seat[1];
+  return Object.keys(cfg).length > 0 ? cfg : void 0;
+}
+function detectIntent(q5) {
+  const lower = q5.toLowerCase();
+  if (/\b(compare|vs\.?|versus|difference between)\b/.test(lower)) return "compare";
+  if (/\b(book|reserve|ticket)\b/.test(lower)) return "book";
+  if (/\b(buy|order|purchase)\b/.test(lower)) return "buy";
+  if (/\b(review|rating|worth it|should i)\b/.test(lower)) return "research";
+  return "browse";
+}
+function understandQuery(rawQuery, provided) {
+  const { vertical, confidence } = detectVertical(rawQuery);
+  const loc = { ...extractLocation(rawQuery) };
+  if (provided) {
+    if (provided.pincode) loc.pincode = provided.pincode;
+    if (provided.city) loc.city = provided.city;
+    if (typeof provided.lat === "number") loc.lat = provided.lat;
+    if (typeof provided.lng === "number") loc.lng = provided.lng;
+  }
+  return {
+    rawQuery,
+    vertical,
+    verticalConfidence: confidence,
+    entityName: extractEntity(rawQuery),
+    intent: detectIntent(rawQuery),
+    location: loc,
+    travelDates: extractDates(rawQuery),
+    parties: extractParties(rawQuery),
+    configuration: extractConfiguration(rawQuery)
+  };
+}
+async function aiAssistedUnderstanding(query) {
+  try {
+    const { refineParsedQuery: refineParsedQuery2 } = await Promise.resolve().then(() => (init_ownBrain(), ownBrain_exports));
+    return refineParsedQuery2(query);
+  } catch {
+    return query;
+  }
+}
+var VERTICAL_KEYWORDS, PINCODE_RE, MAJOR_CITIES, STOPWORDS, MONTH_NAMES;
+var init_queryUnderstanding = __esm({
+  "server/query/queryUnderstanding.ts"() {
+    init_types();
+    VERTICAL_KEYWORDS = {
+      food: ["pizza", "biryani", "order food", "swiggy", "zomato", "restaurant", "dosa", "burger", "meal", "thali", "combo", "sandwich", "pasta"],
+      grocery: ["grocery", "milk", "atta", "vegetable", "fruit", "zepto", "blinkit", "instamart", "insta mart", "quick commerce", "paneer", "curd", "bread", "egg", "rice", "dal", "oil", "ghee", "maggi", "chips", "cold drink", "snacks", "detergent", "shampoo", "soap"],
+      ecommerce: ["buy", "price of", "under", "shopping", "amazon", "flipkart", "myntra", "laptop", "phone", "mobile", "headphone", "earbud", "tv", "watch", "shoe", "shirt", "camera", "speaker", "power bank", "tablet"],
+      flights: ["flight", "flights", "air ticket", "fly to", "delhi to mumbai", "airline", "indigo", "air india", "airfare", "plane"],
+      hotels: ["hotel", "hotels", "stay in", "resort", "room in", "check in", "accommodation", "oyo", "night stay"],
+      cab: ["cab", "taxi", "uber", "ola", "rapido", "ride to", "auto", "drop to", "pick up", "pickup and drop"],
+      loans: ["loan", "personal loan", "home loan", "car loan", "credit line", "borrow", "lender", "interest rate", "emi"],
+      insurance: ["insurance", "policy", "premium", "term plan", "health cover", "bike insurance", "car insurance", "insurer"],
+      creditcards: ["credit card", "credit cards", "creditcard", "cc for", "best credit card", "lifetime free card", "travel card", "cashback card", "regalia", "millennia", "infinia", "amex", "rupay card", "annual fee card", "forex card"],
+      movies: ["movie", "cinema", "pvr", "showtime", "show", "ticket for", "film", "concert", "event", "bookmyshow"],
+      bus: ["bus", "buses", "volvo", "redbus", "sleeper bus", "bus ticket", "bus to"],
+      coupons: ["coupon", "coupons", "promo code", "voucher", "discount code", "offer code", "cashback offer", "deal"],
+      giftcards: ["gift card", "gift cards", "giftcard", "voucher card", "gift voucher"],
+      banking: ["credit card offer", "credit card offers", "credit card discount", "credit card emi", "debit card", "card offer", "bank offer", "hdfc offer", "sbi offer", "axis offer", "icici offer", "no cost emi", "card discount"]
+    };
+    PINCODE_RE = /\b(\d{6})\b/;
+    MAJOR_CITIES = [
+      "delhi",
+      "mumbai",
+      "bangalore",
+      "bengaluru",
+      "hyderabad",
+      "chennai",
+      "kolkata",
+      "pune",
+      "ahmedabad",
+      "jaipur",
+      "lucknow",
+      "goa",
+      "noida",
+      "gurgaon",
+      "gurugram",
+      "indore",
+      "chandigarh"
+    ];
+    STOPWORDS = /* @__PURE__ */ new Set(["price", "best", "cheap", "cheapest", "compare", "comparison", "for", "in", "the", "a", "an", "of", "to", "near", "me", "under", "buy", "order", "book", "find", "show", "on", "and", "with", "under", "rs", "rupees", "today", "now", "deals", "deal", "offer", "offers"]);
+    MONTH_NAMES = {
+      jan: 1,
+      january: 1,
+      feb: 2,
+      february: 2,
+      mar: 3,
+      march: 3,
+      apr: 4,
+      april: 4,
+      may: 5,
+      jun: 6,
+      june: 6,
+      jul: 7,
+      july: 7,
+      aug: 8,
+      august: 8,
+      sep: 9,
+      sept: 9,
+      september: 9,
+      oct: 10,
+      october: 10,
+      nov: 11,
+      november: 11,
+      dec: 12,
+      december: 12
+    };
+  }
+});
+
+// server/sources/health.ts
+function mandatedProbeDue(sourceId, now2 = Date.now()) {
+  const last = mandatedProbes.get(sourceId) ?? 0;
+  if (now2 - last < mandatedProbeMs()) return false;
+  mandatedProbes.set(sourceId, now2);
+  return true;
+}
+function blank(sourceId) {
+  return {
+    sourceId,
+    state: "UNVERIFIED",
+    consecutiveFailures: 0,
+    lastSuccessAt: null,
+    lastFailureAt: null,
+    lastFailureClass: null,
+    lastFailureMessage: null,
+    circuitOpenUntil: null,
+    totalAttempts: 0,
+    totalSuccesses: 0,
+    avgLatencyMs: null
+  };
+}
+function getHealth(sourceId) {
+  return health.get(sourceId) || blank(sourceId);
+}
+function canAttempt(sourceId, now2 = Date.now()) {
+  const h = getHealth(sourceId);
+  if (h.state === "CIRCUIT_OPEN" && h.circuitOpenUntil) {
+    if (now2 < new Date(h.circuitOpenUntil).getTime()) return false;
+    const updated = { ...h, state: "DEGRADED", circuitOpenUntil: null };
+    health.set(sourceId, updated);
+    log.info("Health", `Circuit half-open for ${sourceId}, probing`);
+    return true;
+  }
+  return true;
+}
+function recordAttempt(sourceId, latencyMs) {
+  const h = getHealth(sourceId);
+  h.totalAttempts += 1;
+  h.avgLatencyMs = h.avgLatencyMs === null ? latencyMs : Math.round(0.7 * h.avgLatencyMs + 0.3 * latencyMs);
+  health.set(sourceId, h);
+}
+function recordSuccess(sourceId, latencyMs) {
+  challengeOpenings.delete(sourceId);
+  openStreak.delete(sourceId);
+  const h = getHealth(sourceId);
+  h.totalAttempts += 1;
+  h.totalSuccesses += 1;
+  h.consecutiveFailures = 0;
+  h.lastSuccessAt = (/* @__PURE__ */ new Date()).toISOString();
+  h.circuitOpenUntil = null;
+  h.state = h.totalSuccesses >= 2 ? "HEALTHY" : "DEGRADED";
+  h.avgLatencyMs = h.avgLatencyMs === null ? latencyMs : Math.round(0.7 * h.avgLatencyMs + 0.3 * latencyMs);
+  health.set(sourceId, h);
+  void persist(h);
+}
+function recordFailure(sourceId, failureClass, error) {
+  const h = getHealth(sourceId);
+  h.totalAttempts += 1;
+  if (failureClass === "RATE_LIMITED" || failureClass === "EMPTY_RESPONSE") {
+    h.lastFailureAt = (/* @__PURE__ */ new Date()).toISOString();
+    h.lastFailureClass = failureClass;
+    h.state = h.state === "CIRCUIT_OPEN" ? h.state : "DEGRADED";
+    health.set(sourceId, h);
+    void persist(h);
+    return;
+  }
+  h.consecutiveFailures += 1;
+  h.lastFailureAt = (/* @__PURE__ */ new Date()).toISOString();
+  h.lastFailureClass = failureClass;
+  h.lastFailureMessage = String(error || "").slice(0, 300) || null;
+  const wasOpen = h.state === "CIRCUIT_OPEN";
+  h.state = h.consecutiveFailures >= CIRCUIT_THRESHOLD ? "CIRCUIT_OPEN" : "DEGRADED";
+  if (h.state === "CIRCUIT_OPEN" && !wasOpen) {
+    let cooldownMs = CIRCUIT_COOLDOWN_MS;
+    if (failureClass === "CAPABILITY_UNAVAILABLE") {
+      cooldownMs = CAPABILITY_COOLDOWN_MS;
+    } else if (failureClass === "ACCESS_CHALLENGE" || failureClass === "FORBIDDEN") {
+      const n = (challengeOpenings.get(sourceId) ?? 0) + 1;
+      challengeOpenings.set(sourceId, n);
+      cooldownMs = CHALLENGE_COOLDOWN_STEPS_MS[Math.min(n - 1, CHALLENGE_COOLDOWN_STEPS_MS.length - 1)];
+    } else {
+      const n = (openStreak.get(sourceId) ?? 0) + 1;
+      openStreak.set(sourceId, n);
+      cooldownMs = OPEN_STREAK_STEPS_MS[Math.min(n - 1, OPEN_STREAK_STEPS_MS.length - 1)];
+    }
+    h.circuitOpenUntil = new Date(Date.now() + cooldownMs).toISOString();
+    log.warn("Health", `Circuit OPEN for ${sourceId} after ${h.consecutiveFailures} failures (${failureClass}), cooldown ${Math.round(cooldownMs / 6e4)}min`);
+  }
+  health.set(sourceId, h);
+  void persist(h);
+}
+async function persist(h) {
+  try {
+    const { getStore: getStore2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+    const store2 = getStore2();
+    await store2.execute(
+      `INSERT INTO source_health (source_id, state, consecutive_failures, last_success_at, last_failure_at, last_failure_class, circuit_open_until, total_attempts, total_successes, avg_latency_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE state=VALUES(state), consecutive_failures=VALUES(consecutive_failures), last_success_at=VALUES(last_success_at), last_failure_at=VALUES(last_failure_at), last_failure_class=VALUES(last_failure_class), circuit_open_until=VALUES(circuit_open_until), total_attempts=VALUES(total_attempts), total_successes=VALUES(total_successes), avg_latency_ms=VALUES(avg_latency_ms)`,
+      [h.sourceId, h.state, h.consecutiveFailures, h.lastSuccessAt, h.lastFailureAt, h.lastFailureClass, h.circuitOpenUntil, h.totalAttempts, h.totalSuccesses, h.avgLatencyMs]
+    );
+  } catch (e2) {
+    log.debug("Health", "Persist failed (file store / no table)", { error: String(e2).slice(0, 120) });
+  }
+}
+var CIRCUIT_THRESHOLD, CIRCUIT_COOLDOWN_MS, CHALLENGE_COOLDOWN_STEPS_MS, OPEN_STREAK_STEPS_MS, CAPABILITY_COOLDOWN_MS, openStreak, challengeOpenings, mandatedProbes, mandatedProbeMs, health;
+var init_health = __esm({
+  "server/sources/health.ts"() {
+    init_logger();
+    CIRCUIT_THRESHOLD = 3;
+    CIRCUIT_COOLDOWN_MS = 6e4;
+    CHALLENGE_COOLDOWN_STEPS_MS = [6e4, 5 * 6e4, 25 * 6e4, 60 * 6e4];
+    OPEN_STREAK_STEPS_MS = [6e4, 5 * 6e4, 25 * 6e4, 60 * 6e4, 6 * 60 * 6e4];
+    CAPABILITY_COOLDOWN_MS = 6 * 60 * 6e4;
+    openStreak = /* @__PURE__ */ new Map();
+    challengeOpenings = /* @__PURE__ */ new Map();
+    mandatedProbes = /* @__PURE__ */ new Map();
+    mandatedProbeMs = () => {
+      const n = Number(process.env.T1S_MANDATED_PROBE_MS);
+      return Number.isFinite(n) && n > 0 ? n : 10 * 6e4;
+    };
+    health = /* @__PURE__ */ new Map();
   }
 });
 
@@ -1685,7 +5554,7 @@ function devFixturesEnabled() {
 }
 function buildDevFixtures(source, vertical, query) {
   if (!devFixturesEnabled()) return [];
-  const q3 = String(query || "sample query").slice(0, 60);
+  const q5 = String(query || "sample query").slice(0, 60);
   const mk = (title, price2) => newRawItem(source, {
     title,
     price: price2,
@@ -1698,9 +5567,9 @@ function buildDevFixtures(source, vertical, query) {
       data_note: "DEV FIXTURE \u2014 local development sample, not live data",
       image_url: "https://placehold.co/400x400/png?text=DEV+FIXTURE"
     },
-    evidence: { sourceUrl: "dev://fixture", sourceReference: `${vertical}:${q3}`, extractedFields: ["title"] }
+    evidence: { sourceUrl: "dev://fixture", sourceReference: `${vertical}:${q5}`, extractedFields: ["title"] }
   });
-  return [mk(`DEV FIXTURE \u2014 ${q3} (sample A)`, 199), mk(`DEV FIXTURE \u2014 ${q3} (sample B)`, 499)];
+  return [mk(`DEV FIXTURE \u2014 ${q5} (sample A)`, 199), mk(`DEV FIXTURE \u2014 ${q5} (sample B)`, 499)];
 }
 var init_devFixtures = __esm({
   "server/acquisition/devFixtures.ts"() {
@@ -1836,8 +5705,8 @@ async function probeOnce(platform, url) {
     saveProbeState();
     log.info("Bus", "Seat template probe", { platform, ok: differs, status: real.status });
     return differs;
-  } catch (e) {
-    probeCache.set(platform, { at: Date.now(), ok: false, status: 0, note: String(e?.message || e).slice(0, 120) });
+  } catch (e2) {
+    probeCache.set(platform, { at: Date.now(), ok: false, status: 0, note: String(e2?.message || e2).slice(0, 120) });
     saveProbeState();
     return false;
   }
@@ -1939,6 +5808,9 @@ function noteSourceOk(name) {
 function proxyLatencyBudget() {
   return Math.max(120, Number(process.env.T1S_PROXY_MAX_LATENCY_MS || 500));
 }
+function proxyWideBudget() {
+  return Math.max(proxyLatencyBudget(), Number(process.env.T1S_PROXY_WIDE_MS || 4e3));
+}
 function normalizeProxy(raw) {
   const t = raw.trim();
   if (!t) return "";
@@ -1964,16 +5836,16 @@ async function fetchList(source) {
       return [];
     }
     noteSourceOk(source.name);
-    const text = r.body;
+    const text2 = r.body;
     const out = [];
-    for (const m of text.matchAll(/(?:(?:https?|socks[45]):\/\/)?(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})/g)) {
+    for (const m of text2.matchAll(/(?:(?:https?|socks[45]):\/\/)?(\d{1,3}(?:\.\d{1,3}){3}:\d{2,5})/g)) {
       const url = normalizeProxy(m[0]);
       if (url) out.push({ url, source: source.name });
     }
     return out;
-  } catch (e) {
+  } catch (e2) {
     noteSourceFail(source.name);
-    log.debug("ProxyDiscovery", `${source.name} unreachable: ${String(e?.message || e).slice(0, 80)}`);
+    log.debug("ProxyDiscovery", `${source.name} unreachable: ${String(e2?.message || e2).slice(0, 80)}`);
     return [];
   }
 }
@@ -1991,8 +5863,8 @@ async function probeProxy(candidate, target) {
       ...target?.headers ? { headers: target.headers } : {},
       ...target?.body ? { body: target.body } : {}
     });
-  } catch (e) {
-    err = e;
+  } catch (e2) {
+    err = e2;
   }
   const ms = Date.now() - startedAt;
   const status = Number(res?.status || 0);
@@ -2017,6 +5889,32 @@ async function runProxyDiscovery(opts = {}) {
   });
   inFlightDiscovery = run;
   return run;
+}
+async function rescueSlowButAlive(slow, target, opts = {}) {
+  const wide = opts.wideMs ?? proxyWideBudget();
+  const probe = opts.probe || probeProxy;
+  const concurrency = Math.min(Math.max(opts.concurrency ?? 6, 1), 12);
+  const subset = slow.slice(0, 40);
+  const rescued = [];
+  let j = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, Math.max(subset.length, 1)) }, async () => {
+      while (j < subset.length) {
+        const c = subset[j++];
+        const r = await probe(c, target ? { ...target, maxMs: wide } : { url: PROBE_TARGET, maxMs: wide });
+        if (r.ok) rescued.push(r);
+      }
+    })
+  );
+  rescued.sort((a, b) => a.ms - b.ms);
+  const kept = rescued.slice(0, Math.max(opts.keep ?? 8, 1));
+  if (kept.length) {
+    log.info(
+      "ProxyDiscovery",
+      `strict budget found nothing; kept ${kept.length} verified exit(s) under the ${wide}ms wide budget (fastest ${kept[0].ms}ms, pool would otherwise be empty)`
+    );
+  }
+  return { kept, wideMs: kept.length ? wide : void 0, tried: subset.length };
 }
 async function runProxyDiscoveryInner(opts = {}) {
   const startedAt = /* @__PURE__ */ new Date();
@@ -2052,6 +5950,7 @@ async function runProxyDiscoveryInner(opts = {}) {
     if (candidates.length >= limit) break;
   }
   const kept = [];
+  const slowButAlive = [];
   let dropped = 0;
   let cursor2 = 0;
   const workers = Array.from({ length: Math.min(concurrency, Math.max(candidates.length, 1)) }, async () => {
@@ -2059,10 +5958,19 @@ async function runProxyDiscoveryInner(opts = {}) {
       const c = candidates[cursor2++];
       const r = await probeProxy(c, target);
       if (r.ok) kept.push(r);
-      else dropped++;
+      else {
+        dropped++;
+        if (r.status === 200 && /^slow /i.test(r.reason)) slowButAlive.push(c);
+      }
     }
   });
   await Promise.all(workers);
+  let wideFallbackMs;
+  if (!kept.length && slowButAlive.length) {
+    const rescued = await rescueSlowButAlive(slowButAlive, target, { concurrency });
+    kept.push(...rescued.kept);
+    wideFallbackMs = rescued.wideMs;
+  }
   kept.sort((a, b) => a.ms - b.ms);
   const payload = {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -2074,8 +5982,8 @@ async function runProxyDiscoveryInner(opts = {}) {
   try {
     import_fs4.default.mkdirSync(import_path4.default.dirname(poolFile), { recursive: true });
     import_fs4.default.writeFileSync(poolFile, JSON.stringify(payload, null, 2));
-  } catch (e) {
-    log.warn("ProxyDiscovery", `could not store pool: ${String(e?.message || e).slice(0, 80)}`);
+  } catch (e2) {
+    log.warn("ProxyDiscovery", `could not store pool: ${String(e2?.message || e2).slice(0, 80)}`);
   }
   const srcOf = (url) => candidates.find((c) => c.url === url)?.source || "sweep";
   const storedInDb = await storeValidatedProxies(kept, srcOf);
@@ -2090,13 +5998,17 @@ async function runProxyDiscoveryInner(opts = {}) {
     kept: kept.slice(0, 40),
     dropped,
     storedIn: poolFile,
-    durationMs: Date.now() - startedAt.getTime()
+    durationMs: Date.now() - startedAt.getTime(),
+    ...wideFallbackMs ? { wideFallbackMs } : {}
   };
   if (report.passed > 0) {
     if (zeroPassStreak) log.info("ProxyDiscovery", `pool recovered after ${zeroPassStreak} empty run(s)`);
     zeroPassStreak = 0;
     discoveryNotBefore = 0;
-    log.info("ProxyDiscovery", `probed ${report.probed}, passed ${report.passed} under ${budget}ms`);
+    log.info(
+      "ProxyDiscovery",
+      wideFallbackMs ? `probed ${report.probed}, kept ${report.passed} under a ${wideFallbackMs}ms wide budget (strict ${budget}ms found none)` : `probed ${report.probed}, passed ${report.passed} under ${budget}ms`
+    );
   } else {
     zeroPassStreak += 1;
     discoveryNotBefore = Date.now() + Math.min(30 * 6e4, 2 * 6e4 * 2 ** (zeroPassStreak - 1));
@@ -2124,8 +6036,8 @@ async function ensureProxyTable() {
        )`
     );
     return true;
-  } catch (e) {
-    log.warn("ProxyDiscovery", `proxy_pool table unavailable: ${String(e?.message || e).slice(0, 100)}`);
+  } catch (e2) {
+    log.warn("ProxyDiscovery", `proxy_pool table unavailable: ${String(e2?.message || e2).slice(0, 100)}`);
     return false;
   }
 }
@@ -2144,8 +6056,8 @@ async function storeValidatedProxies(rows, sourceOf) {
       );
     }
     return true;
-  } catch (e) {
-    log.warn("ProxyDiscovery", `proxy store failed: ${String(e?.message || e).slice(0, 100)}`);
+  } catch (e2) {
+    log.warn("ProxyDiscovery", `proxy store failed: ${String(e2?.message || e2).slice(0, 100)}`);
     return false;
   }
 }
@@ -2200,22 +6112,22 @@ function gateKeyFor(sourceId, message = "") {
 }
 function readState(file = STATE_FILE) {
   try {
-    return JSON.parse(import_node_fs3.default.readFileSync(file, "utf8")) || {};
+    return JSON.parse(import_node_fs4.default.readFileSync(file, "utf8")) || {};
   } catch {
     return {};
   }
 }
 function writeState(state, file = STATE_FILE) {
   try {
-    import_node_fs3.default.mkdirSync(import_node_path3.default.dirname(file), { recursive: true });
-    import_node_fs3.default.writeFileSync(file, JSON.stringify(state, null, 2));
-  } catch (e) {
-    log.warn("GateHeal", `state not written: ${String(e?.message || e).slice(0, 80)}`);
+    import_node_fs4.default.mkdirSync(import_node_path4.default.dirname(file), { recursive: true });
+    import_node_fs4.default.writeFileSync(file, JSON.stringify(state, null, 2));
+  } catch (e2) {
+    log.warn("GateHeal", `state not written: ${String(e2?.message || e2).slice(0, 80)}`);
   }
 }
 function readPoolUrls(file) {
   try {
-    const raw = JSON.parse(import_node_fs3.default.readFileSync(file, "utf8"));
+    const raw = JSON.parse(import_node_fs4.default.readFileSync(file, "utf8"));
     return (Array.isArray(raw?.proxies) ? raw.proxies : []).map((x) => String(x?.url || "")).filter(Boolean);
   } catch {
     return [];
@@ -2223,17 +6135,17 @@ function readPoolUrls(file) {
 }
 function mergePool(file, previous) {
   try {
-    const raw = JSON.parse(import_node_fs3.default.readFileSync(file, "utf8"));
+    const raw = JSON.parse(import_node_fs4.default.readFileSync(file, "utf8"));
     const rows = Array.isArray(raw?.proxies) ? raw.proxies : [];
     const have = new Set(rows.map((r) => String(r?.url || "")));
     for (const url of previous) if (!have.has(url)) rows.push({ url, ms: 0, carriedOver: true });
-    import_node_fs3.default.writeFileSync(file, JSON.stringify({ ...raw, proxies: rows }, null, 2));
+    import_node_fs4.default.writeFileSync(file, JSON.stringify({ ...raw, proxies: rows }, null, 2));
   } catch {
   }
 }
 function gatedPoolSize(file = GATED_POOL_FILE) {
   try {
-    const raw = JSON.parse(import_node_fs3.default.readFileSync(file, "utf8"));
+    const raw = JSON.parse(import_node_fs4.default.readFileSync(file, "utf8"));
     return Array.isArray(raw?.proxies) ? raw.proxies.length : 0;
   } catch {
     return 0;
@@ -2251,14 +6163,14 @@ function healGatedSource(key, opts = {}) {
 async function healGatedSourceInner(key, opts = {}) {
   const target = GATE_TARGETS[key];
   if (!target) return { source: key, ran: false, reason: "no heal target for this source", tried: 0, kept: 0 };
-  const now = (opts.now || Date.now)();
+  const now2 = (opts.now || Date.now)();
   const stateFile = opts.stateFile || STATE_FILE;
   const poolFile = opts.poolFile || GATED_POOL_FILE;
   const state = readState(stateFile);
   const last = state[key];
   const cooldown = cooldownFor(Number(last?.zeroStreak || 0));
-  if (!opts.force && last && now - last.at < cooldown) {
-    const left = Math.round((cooldown - (now - last.at)) / 6e4);
+  if (!opts.force && last && now2 - last.at < cooldown) {
+    const left = Math.round((cooldown - (now2 - last.at)) / 6e4);
     return {
       source: key,
       ran: false,
@@ -2273,7 +6185,7 @@ async function healGatedSourceInner(key, opts = {}) {
     const report = await discover({ target, poolFile, limit: opts.limit ?? 60, concurrency: 8 });
     if (before.length) mergePool(poolFile, before);
     const zeroStreak = report.kept.length ? 0 : Number(last?.zeroStreak || 0) + 1;
-    state[key] = { at: now, kept: report.kept.length, tried: report.probed ?? 0, zeroStreak };
+    state[key] = { at: now2, kept: report.kept.length, tried: report.probed ?? 0, zeroStreak };
     writeState(state, stateFile);
     const result = {
       source: key,
@@ -2285,8 +6197,8 @@ async function healGatedSourceInner(key, opts = {}) {
     };
     log.info("GateHeal", `${key}: ${result.reason} (tried ${result.tried})`);
     return result;
-  } catch (e) {
-    const msg = String(e?.message || e).slice(0, 120);
+  } catch (e2) {
+    const msg = String(e2?.message || e2).slice(0, 120);
     log.warn("GateHeal", `${key} sweep failed: ${msg}`);
     return { source: key, ran: true, reason: `sweep failed: ${msg}`, tried: 0, kept: gatedPoolSize() };
   }
@@ -2301,14 +6213,14 @@ function autoHealGatedSources(failures, deps = {}) {
   const heal = deps.heal || healGatedSource;
   return Promise.all(Array.from(keys).map((k) => heal(k).catch(() => ({ source: k, ran: false, reason: "failed", tried: 0, kept: 0 }))));
 }
-var import_node_fs3, import_node_path3, STATE_FILE, HEAL_COOLDOWN_MS, UA, HTML, JSONH, GATE_TARGETS, KEY_HINTS, healInFlight;
+var import_node_fs4, import_node_path4, STATE_FILE, HEAL_COOLDOWN_MS, UA, HTML, JSONH, GATE_TARGETS, KEY_HINTS, healInFlight;
 var init_gateHeal = __esm({
   "server/common/gateHeal.ts"() {
-    import_node_fs3 = __toESM(require("node:fs"), 1);
-    import_node_path3 = __toESM(require("node:path"), 1);
+    import_node_fs4 = __toESM(require("node:fs"), 1);
+    import_node_path4 = __toESM(require("node:path"), 1);
     init_logger();
     init_proxyDiscovery();
-    STATE_FILE = import_node_path3.default.join(process.cwd(), "data", "gate-heal.json");
+    STATE_FILE = import_node_path4.default.join(process.cwd(), "data", "gate-heal.json");
     HEAL_COOLDOWN_MS = Number(process.env.T1S_GATE_HEAL_COOLDOWN_MS || 30 * 6e4);
     UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
     HTML = { "User-Agent": UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-IN,en;q=0.9" };
@@ -2493,14 +6405,14 @@ async function runTask(worker, task, source, query) {
     if (worker.vertical === "bus") {
       try {
         const { enrichBusRows: enrichBusRows2 } = await Promise.resolve().then(() => (init_seatLink(), seatLink_exports));
-        const route = String(query?.travel?.route || query?.rawQuery || "");
-        const m = route.match(/(.{2,40}?)\s+(?:to|from|-)?\s*(.{2,40})$/i);
-        const isoDate2 = String(query?.travel?.date || "").slice(0, 10);
-        if (isoDate2) {
+        const route2 = String(query?.travel?.route || query?.rawQuery || "");
+        const m = route2.match(/(.{2,40}?)\s+(?:to|from|-)?\s*(.{2,40})$/i);
+        const isoDate3 = String(query?.travel?.date || "").slice(0, 10);
+        if (isoDate3) {
           items = await enrichBusRows2(rawItems, {
             from: String(m?.[1] || "").trim(),
             to: String(m?.[2] || "").trim(),
-            isoDate: isoDate2
+            isoDate: isoDate3
           });
         }
       } catch {
@@ -2508,18 +6420,18 @@ async function runTask(worker, task, source, query) {
       }
     }
     return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems: items, latencyMs: Date.now() - started, fetchedAt };
-  } catch (e) {
-    const fc = e instanceof AcquisitionError ? e.failureClass : "UNKNOWN";
-    log.debug("VerticalWorker", `${worker.vertical}/${task.sourceId} failed`, { fc, error: String(e?.message || e).slice(0, 140) });
+  } catch (e2) {
+    const fc = e2 instanceof AcquisitionError ? e2.failureClass : "UNKNOWN";
+    log.debug("VerticalWorker", `${worker.vertical}/${task.sourceId} failed`, { fc, error: String(e2?.message || e2).slice(0, 140) });
     if (fc === "ACCESS_CHALLENGE" || fc === "RATE_LIMITED" || fc === "SERVER_ERROR") {
-      void Promise.resolve().then(() => (init_gateHeal(), gateHeal_exports)).then((m) => m.autoHealGatedSources([{ source: task.sourceId, message: String(e?.message || fc) }])).catch(() => void 0);
+      void Promise.resolve().then(() => (init_gateHeal(), gateHeal_exports)).then((m) => m.autoHealGatedSources([{ source: task.sourceId, message: String(e2?.message || fc) }])).catch(() => void 0);
     }
     const fixtures = buildDevFixtures(source, worker.vertical, String(query.rawQuery || query.entityName || ""));
     if (fixtures.length) {
       log.warn("VerticalWorker", `Using DEV fixture for ${source.id} (dev-mode fallback for ${fc})`);
       return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems: fixtures, latencyMs: Date.now() - started, fetchedAt };
     }
-    return failedResult(source, fc, String(e?.message || e).slice(0, 200), Date.now() - started, e?.httpStatus);
+    return failedResult(source, fc, String(e2?.message || e2).slice(0, 200), Date.now() - started, e2?.httpStatus);
   }
 }
 function registerVerticalWorker(worker) {
@@ -2575,9 +6487,9 @@ var init_verticalWorker = __esm({
 });
 
 // server/workers/parsers/amazonIn.ts
-function parseInr(text) {
-  if (!text) return void 0;
-  const m = text.replace(/\s/g, "").match(/[\d,]+(?:\.\d+)?/);
+function parseInr(text2) {
+  if (!text2) return void 0;
+  const m = text2.replace(/\s/g, "").match(/[\d,]+(?:\.\d+)?/);
   if (!m) return void 0;
   const n = Number(m[0].replace(/,/g, ""));
   return Number.isFinite(n) && n > 0 ? n : void 0;
@@ -2644,6 +6556,407 @@ var init_amazonIn = __esm({
     cheerio = __toESM(require("cheerio"), 1);
     import_crypto3 = require("crypto");
     init_contract();
+  }
+});
+
+// server/sources/rescueFetch.ts
+var rescueFetch_exports = {};
+__export(rescueFetch_exports, {
+  CANONICAL_LADDER: () => CANONICAL_LADDER,
+  CF_ACCOUNT_ENV: () => CF_ACCOUNT_ENV,
+  CF_EMAIL_ENV: () => CF_EMAIL_ENV,
+  CF_GLOBAL_KEY_ENV: () => CF_GLOBAL_KEY_ENV,
+  CF_TOKEN_ENV: () => CF_TOKEN_ENV,
+  __clearDeviceCache: () => __clearDeviceCache,
+  __deviceCacheStats: () => __deviceCacheStats,
+  __throughDeviceCacheForTest: () => __throughDeviceCacheForTest,
+  cfRenderState: () => cfRenderState,
+  describeRescue: () => describeRescue,
+  learnedRescueOrder: () => learnedRescueOrder,
+  ownRenderAvailable: () => ownRenderAvailable,
+  ownRenderEnvNames: () => ownRenderEnvNames,
+  rescueFetch: () => rescueFetch,
+  rescueOrderFor: () => rescueOrderFor,
+  rescueRungs: () => rescueRungs
+});
+function scraperKey() {
+  return String(process.env.SCRAPER_API_KEY || "").trim();
+}
+function readerEnabled() {
+  return String(process.env.T1S_READER_RESCUE || "1").trim() !== "0";
+}
+function envFirst(names) {
+  for (const n of names) {
+    const v = String(process.env[n] || "").trim();
+    if (v) return v;
+  }
+  return "";
+}
+function cfAccountId() {
+  return envFirst(CF_ACCOUNT_ENV);
+}
+function cfBearer() {
+  return envFirst(CF_TOKEN_ENV);
+}
+function cfGlobalKey() {
+  const key = envFirst(CF_GLOBAL_KEY_ENV);
+  const email = envFirst(CF_EMAIL_ENV);
+  return key && email ? { email, key } : null;
+}
+function ownRenderEnvNames() {
+  if (String(process.env.T1S_RENDER_URL || "").trim()) {
+    return { account: null, token: process.env.T1S_RENDER_TOKEN ? "T1S_RENDER_TOKEN" : null, mode: "render-service" };
+  }
+  const account = CF_ACCOUNT_ENV.find((n) => String(process.env[n] || "").trim()) || null;
+  const token = CF_TOKEN_ENV.find((n) => String(process.env[n] || "").trim()) || null;
+  if (account && token) return { account, token, mode: "cloudflare-token" };
+  const gk = cfGlobalKey();
+  if (account && gk) return { account, token: CF_GLOBAL_KEY_ENV.find((n) => String(process.env[n] || "").trim()) || null, mode: "cloudflare-global-key" };
+  return { account, token, mode: "none" };
+}
+function cfDenyMs() {
+  return Math.min(CF_DENY_MAX_MS, CF_DENY_BASE_MS * 2 ** Math.min(cfDenyStreak, 5));
+}
+function cfDenied() {
+  return Date.now() < cfDeniedUntil;
+}
+function cfRenderState() {
+  const denied = cfDenied();
+  return {
+    denied,
+    until: denied ? new Date(cfDeniedUntil).toISOString() : null,
+    retryInMin: denied ? Math.max(1, Math.round((cfDeniedUntil - Date.now()) / 6e4)) : 0,
+    streak: cfDenyStreak,
+    lastRefusal: cfLastRefusal
+  };
+}
+function denyCfRender(code, detail) {
+  if (code !== 1e4 && code !== 10021) return;
+  const first = !cfDenied();
+  cfDenyStreak += 1;
+  const waitMs = cfDenyMs();
+  cfDeniedUntil = Date.now() + waitMs;
+  cfLastRefusal = { code, detail: detail.slice(0, 160), at: (/* @__PURE__ */ new Date()).toISOString() };
+  if (first) {
+    log.warn("Rescue", "Cloudflare Browser Rendering paused after a credential refusal", {
+      detail: detail.slice(0, 160),
+      code,
+      retryInMin: Math.round(waitMs / 6e4),
+      hint: code === 1e4 ? "CLOUDFLARE_API_TOKEN was rejected: check the token value in hPanel (Browser Rendering permission) and restart Node" : "Browser Rendering is not enabled for this Cloudflare account (error 10021): enable it in the dashboard, or set T1S_RENDER_URL"
+    });
+  }
+}
+function ownRenderConfigured() {
+  const mode = ownRenderEnvNames().mode;
+  if (mode === "none") return false;
+  if (mode !== "render-service" && cfDenied()) return false;
+  return true;
+}
+async function viaOwn(url, timeoutMs) {
+  const ownUrl = String(process.env.T1S_RENDER_URL || "").trim();
+  const budget = Math.max(timeoutMs, 3e4);
+  if (ownUrl) {
+    const token2 = String(process.env.T1S_RENDER_TOKEN || "").trim();
+    const res2 = await cffiFetch(`${ownUrl.replace(/\/+$/, "")}/render`, {
+      method: "POST",
+      impersonate: "chrome",
+      timeoutMs: budget,
+      headers: {
+        "Content-Type": "application/json",
+        ...token2 ? { Authorization: `Bearer ${token2}` } : {}
+      },
+      body: JSON.stringify({ url, timeoutMs: budget, waitUntil: "networkidle2" })
+    });
+    const body = String(res2.body || "");
+    const status = Number(res2.status || 0);
+    try {
+      const parsed = JSON.parse(body);
+      if (parsed && typeof parsed.html === "string") return { status: Number(parsed.status) || 200, body: parsed.html };
+      if (parsed && typeof parsed.content === "string") return { status: Number(parsed.status) || 200, body: parsed.content };
+    } catch {
+    }
+    return { status, body };
+  }
+  const account = cfAccountId();
+  const token = cfBearer();
+  const globalKey = cfGlobalKey();
+  if (!account || !token && !globalKey) throw new Error("own render not configured");
+  const authHeaders = token ? { Authorization: `Bearer ${token}` } : { "X-Auth-Email": globalKey.email, "X-Auth-Key": globalKey.key };
+  const res = await cffiFetch(`https://api.cloudflare.com/client/v4/accounts/${account}/browser-rendering/content`, {
+    method: "POST",
+    impersonate: "chrome",
+    timeoutMs: budget,
+    headers: { "Content-Type": "application/json", ...authHeaders },
+    body: JSON.stringify({ url, gotoOptions: { waitUntil: "networkidle0", timeout: budget } })
+  });
+  const raw = String(res.body || "");
+  try {
+    const parsed = JSON.parse(raw);
+    const html = parsed?.result;
+    if (typeof html === "string") return { status: 200, body: html };
+    if (parsed?.success === false) {
+      const detail = Array.isArray(parsed?.errors) ? parsed.errors.map((x) => `${x?.code ?? ""} ${x?.message ?? ""}`.trim()).join("; ") : "";
+      const code = Number(parsed?.errors?.[0]?.code);
+      denyCfRender(code, detail);
+      if (!cfDenied()) log.warn("Rescue", "Cloudflare Browser Rendering refused the request", { detail: detail.slice(0, 200) });
+      return { status: code === 10021 ? 403 : 502, body: detail || raw.slice(0, 300) };
+    }
+  } catch {
+  }
+  return { status: Number(res.status || 0), body: raw };
+}
+function pageKey(kind, url) {
+  return `${kind}|${url}`;
+}
+async function throughDeviceCache(kind, url, load8) {
+  const key = pageKey(kind, url);
+  const hit = pageCache.get(key);
+  if (hit) {
+    if (Date.now() - hit.at < PAGE_TTL_MS) return { status: hit.status, body: hit.body };
+    pageCache.delete(key);
+  }
+  const running = inflightPages.get(key);
+  if (running) return running;
+  const task = load8().then((res) => {
+    if (res && res.body && res.body.length <= PAGE_MAX_BYTES) {
+      if (pageCache.size >= PAGE_MAX_ENTRIES) pageCache.clear();
+      pageCache.set(key, { at: Date.now(), status: res.status, body: res.body });
+    }
+    return res;
+  }).finally(() => {
+    inflightPages.delete(key);
+  });
+  inflightPages.set(key, task);
+  return task;
+}
+function __deviceCacheStats() {
+  return { entries: pageCache.size, inflight: inflightPages.size, ttlMs: PAGE_TTL_MS };
+}
+function __clearDeviceCache() {
+  pageCache.clear();
+  inflightPages.clear();
+}
+function __throughDeviceCacheForTest(kind, url, load8) {
+  return throughDeviceCache(kind, url, load8);
+}
+async function viaDeviceRender(url, timeoutMs) {
+  const { deviceRenderFetch: deviceRenderFetch2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
+  if (!deviceRenderAvailable(hostOf4(url))) throw new Error("no WebView-capable phone online for this host");
+  return throughDeviceCache("render", url, async () => {
+    const res = await deviceRenderFetch2(url, { timeoutMs: Math.min(Math.max(timeoutMs, 8e3), 12e3) });
+    if (!res) throw new Error("device render did not answer in time");
+    return { status: res.status, body: res.body };
+  });
+}
+async function viaDevice(url, timeoutMs) {
+  const { deviceEgressFetch: deviceEgressFetch2, deviceEgressAvailable: deviceEgressAvailable2 } = await Promise.resolve().then(() => (init_devicePool(), devicePool_exports));
+  if (!deviceEgressAvailable2(hostOf4(url))) throw new Error("no opted-in device online for this host");
+  return throughDeviceCache("fetch", url, async () => {
+    const res = await deviceEgressFetch2(url, { timeoutMs: Math.min(timeoutMs, 8e3) });
+    if (!res) throw new Error("device pool did not answer in time");
+    return { status: res.status, body: res.body };
+  });
+}
+function ownRenderAvailable() {
+  return ownRenderConfigured();
+}
+function deviceEgressReady() {
+  try {
+    return deviceEgressAvailable("");
+  } catch {
+    return false;
+  }
+}
+function deviceRenderReady() {
+  try {
+    return deviceRenderAvailable("");
+  } catch {
+    return false;
+  }
+}
+function rescueRungs() {
+  const out = ["direct"];
+  if (relayConfigured()) out.push("relay");
+  if (deviceEgressReady()) out.push("device");
+  if (deviceRenderReady()) out.push("deviceRender");
+  if (ownRenderConfigured()) out.push("own");
+  if (scraperKey()) out.push("scraperapi");
+  if (readerEnabled()) out.push("reader");
+  return out;
+}
+function rescueOrderFor(host) {
+  const enabled = rescueRungs();
+  const learned = _order.get(host) || [];
+  const merged = [...learned.filter((v) => enabled.includes(v)), ...enabled.filter((v) => !learned.includes(v))];
+  return merged.length ? merged : ["direct"];
+}
+async function ensureScoreboard() {
+  if (schemaReady) return;
+  schemaReady = true;
+  try {
+    await getStore().execute(`
+      CREATE TABLE IF NOT EXISTS rescue_scoreboard (
+        host VARCHAR(190) NOT NULL,
+        via VARCHAR(20) NOT NULL,
+        wins INT NOT NULL DEFAULT 0,
+        failures INT NOT NULL DEFAULT 0,
+        last_ok_at DATETIME NULL,
+        PRIMARY KEY (host, via)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  } catch {
+    schemaReady = false;
+  }
+}
+async function learn(host, via, url = "") {
+  await ensureScoreboard();
+  const current = rescueOrderFor(host);
+  const next = [via, ...current.filter((v) => v !== via)];
+  _order.set(host, next);
+  try {
+    await getStore().execute(
+      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
+       VALUES (?, ?, 1, 0, NOW())
+       ON DUPLICATE KEY UPDATE wins = wins + 1, last_ok_at = NOW()`,
+      [host, via]
+    );
+  } catch {
+  }
+  try {
+    const { rememberLearnedRecipe: rememberLearnedRecipe2 } = await Promise.resolve().then(() => (init_learnedEndpoint(), learnedEndpoint_exports));
+    if (url) void rememberLearnedRecipe2(url, { impersonate: "chrome", via: String(via) });
+  } catch {
+  }
+}
+async function penalise(host, via) {
+  await ensureScoreboard();
+  try {
+    await getStore().execute(
+      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
+       VALUES (?, ?, 0, 1, NULL)
+       ON DUPLICATE KEY UPDATE failures = failures + 1`,
+      [host, via]
+    );
+  } catch {
+  }
+}
+function hostOf4(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+function cookieRecord(header) {
+  const out = {};
+  for (const part of String(header || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (k) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+async function viaDirect(url, timeoutMs) {
+  const cookies = cookieRecord(sessionCookieHeader(url));
+  const res = await cffiFetch(url, { impersonate: "chrome", timeoutMs, ...cookies ? { cookies } : {} });
+  return { status: Number(res.status || 0), body: String(res.body || "") };
+}
+async function viaRelay(url, timeoutMs) {
+  const cookie = sessionCookieHeader(url);
+  const r = await edgeRelayFetch(url, { timeoutMs, ...cookie ? { headers: { cookie } } : {} });
+  if (!r) throw new Error("relay unavailable");
+  return { status: Number(r.status || 0), body: String(r.body || "") };
+}
+async function viaScraperApi(url, timeoutMs, render = false) {
+  const key = scraperKey();
+  if (!key) throw new Error("SCRAPER_API_KEY missing");
+  const target = `https://api.scraperapi.com/?api_key=${encodeURIComponent(key)}&country_code=in${render ? "&render=true" : ""}&url=${encodeURIComponent(url)}`;
+  const res = await cffiFetch(target, { impersonate: "chrome", timeoutMs: Math.max(timeoutMs, 45e3) });
+  return { status: Number(res.status || 0), body: String(res.body || "") };
+}
+async function viaReader(url, timeoutMs, asHtml = false) {
+  const res = await cffiFetch(`https://r.jina.ai/${url}`, {
+    impersonate: "chrome",
+    timeoutMs: Math.max(timeoutMs, 3e4),
+    headers: asHtml ? { "x-respond-with": "html" } : void 0
+  });
+  return { status: Number(res.status || 0), body: String(res.body || "") };
+}
+function looksUsable(status, body, minHtmlBytes, validate) {
+  if (!status || status >= 400) return { ok: false, reason: `HTTP ${status}` };
+  if (status === 202) return { ok: false, reason: "HTTP 202 bot wall" };
+  if (!body.trim()) return { ok: false, reason: "empty body" };
+  if (isGatedResponse(status, body, { minHtmlBytes })) return { ok: false, reason: "gated/blocks page" };
+  if (body.length < minHtmlBytes) return { ok: false, reason: `short body (${body.length}b)` };
+  if (validate && !validate(body, status)) return { ok: false, reason: "validator rejected body" };
+  return { ok: true };
+}
+async function rescueFetch(url, opts = {}) {
+  const host = opts.host || hostOf4(url);
+  const minHtmlBytes = opts.minHtmlBytes ?? 2e3;
+  const timeoutMs = opts.timeoutMs ?? 25e3;
+  const maxRungs = Math.max(1, opts.maxRungs ?? 4);
+  const order = opts.rungs?.length ? [...opts.rungs] : rescueOrderFor(host).slice(0, maxRungs);
+  if (opts.render) {
+    const first = order.includes("own") ? "own" : order.includes("scraperapi") ? "scraperapi" : null;
+    if (first) order.sort((a, b) => a === first ? -1 : b === first ? 1 : 0);
+  }
+  const attempts = [];
+  let best = { status: 0, body: "" };
+  for (const via of order) {
+    const started = Date.now();
+    try {
+      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "device" ? await viaDevice(url, timeoutMs) : via === "deviceRender" ? await viaDeviceRender(url, timeoutMs) : via === "own" ? await viaOwn(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs, Boolean(opts.readerHtml));
+      const verdict = looksUsable(res.status, res.body, minHtmlBytes, opts.validate);
+      if (res.body.length > best.body.length) best = res;
+      attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started });
+      if (verdict.ok) {
+        if (via !== "direct") await learn(host, via, url);
+        log.info("Rescue", `${host} answered via ${via}`, { bytes: res.body.length, ms: Date.now() - started });
+        return { status: res.status, body: res.body, via, attempts, exhausted: false };
+      }
+      if (via !== "direct") await penalise(host, via);
+    } catch (e2) {
+      attempts.push({ via, ok: false, status: 0, bytes: 0, reason: String(e2?.message || e2).slice(0, 120), ms: Date.now() - started });
+      if (via !== "direct") await penalise(host, via);
+    }
+  }
+  return { status: best.status, body: best.body, via: "none", attempts, exhausted: true };
+}
+function describeRescue(r) {
+  const tried = r.attempts.map((a) => `${a.via}:${a.ok ? "ok" : a.reason || "fail"}`).join("; ");
+  return r.exhausted ? `all transports failed (${tried})` : `via ${r.via} (${tried})`;
+}
+function learnedRescueOrder(host) {
+  return rescueOrderFor(host.toLowerCase().replace(/^www\./, ""));
+}
+var CANONICAL, _order, CF_ACCOUNT_ENV, CF_TOKEN_ENV, CF_GLOBAL_KEY_ENV, CF_EMAIL_ENV, cfDeniedUntil, cfDenyStreak, cfLastRefusal, CF_DENY_BASE_MS, CF_DENY_MAX_MS, pageCache, inflightPages, PAGE_TTL_MS, PAGE_MAX_ENTRIES, PAGE_MAX_BYTES, schemaReady, CANONICAL_LADDER;
+var init_rescueFetch = __esm({
+  "server/sources/rescueFetch.ts"() {
+    init_curlCffiFetch();
+    init_devicePool();
+    init_edgeRelay();
+    init_db();
+    init_logger();
+    CANONICAL = ["direct", "relay", "own", "scraperapi", "reader"];
+    _order = /* @__PURE__ */ new Map();
+    CF_ACCOUNT_ENV = ["CF_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_TAG", "CF_ACCOUNT_TAG"];
+    CF_TOKEN_ENV = ["CF_BROWSER_TOKEN", "CLOUDFLARE_BROWSER_TOKEN", "CF_API_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_TOKEN"];
+    CF_GLOBAL_KEY_ENV = ["CLOUDFLARE_API_KEY", "CF_GLOBAL_API_KEY"];
+    CF_EMAIL_ENV = ["CLOUDFLARE_EMAIL", "CF_API_EMAIL"];
+    cfDeniedUntil = 0;
+    cfDenyStreak = 0;
+    cfLastRefusal = null;
+    CF_DENY_BASE_MS = 10 * 6e4;
+    CF_DENY_MAX_MS = 3 * 36e5;
+    pageCache = /* @__PURE__ */ new Map();
+    inflightPages = /* @__PURE__ */ new Map();
+    PAGE_TTL_MS = Math.max(3e4, Number(process.env.T1S_DEVICE_CACHE_MS || 10 * 6e4));
+    PAGE_MAX_ENTRIES = Math.max(20, Number(process.env.T1S_DEVICE_CACHE_ENTRIES || 300));
+    PAGE_MAX_BYTES = 15e5;
+    schemaReady = false;
+    CANONICAL_LADDER = CANONICAL;
   }
 });
 
@@ -2926,8 +7239,8 @@ function parseTataCliq(rawBody, source, pageUrl) {
   const items = [];
   const seen = /* @__PURE__ */ new Set();
   for (const grp of groups) {
-    const results = grp?.product_search_page?.search_result || [];
-    for (const p of results) {
+    const results2 = grp?.product_search_page?.search_result || [];
+    for (const p of results2) {
       const name = String(p.productname || p.productTitle || "").trim();
       const price2 = Number(p.price?.sellingPrice?.doubleValue);
       if (!name || !Number.isFinite(price2) || price2 <= 0) continue;
@@ -3237,9 +7550,9 @@ function lenovoHeaders(term) {
 function lenovoTitle(p) {
   const summary = String(p.summary || "").trim();
   if (summary && summary.length >= 3) return summary.slice(0, 200);
-  const slug4 = String(p.url || "").split("?")[0].split("/").filter(Boolean).slice(-2, -1)[0] || "";
-  if (slug4.includes("-")) {
-    return slug4.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 200);
+  const slug5 = String(p.url || "").split("?")[0].split("/").filter(Boolean).slice(-2, -1)[0] || "";
+  if (slug5.includes("-")) {
+    return slug5.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 200);
   }
   const alt = String(p?.media?.gallery?.[0]?.imageAlt || "").trim();
   if (alt && !/^(front|side|back|top|bottom|left|right|angle)/i.test(alt)) {
@@ -3619,8 +7932,8 @@ function parseJiomart(body, source, pageUrl) {
     const price2 = Number.isFinite(eff) && eff > 0 ? eff : marked;
     if (!Number.isFinite(price2) || price2 <= 0) continue;
     const brand = String(it.brand?.name || "").trim();
-    const slug4 = String(it.slug || "").trim();
-    const pdp = slug4 ? `https://www.jiomart.com/p/${slug4}` : "https://www.jiomart.com";
+    const slug5 = String(it.slug || "").trim();
+    const pdp = slug5 ? `https://www.jiomart.com/p/${slug5}` : "https://www.jiomart.com";
     const imgs = [...new Set(
       (it.medias || []).filter((m) => m?.type === "image" && typeof m.url === "string").map((m) => String(m.url).replace(/^http:/, "https:")).filter((u) => /^https:\/\//.test(u))
     )].slice(0, 6);
@@ -3704,9 +8017,9 @@ function parseRelianceDigital(html, source, pageUrl) {
     const price2 = Number(it?.price?.effective?.min);
     if (!name || !Number.isFinite(price2) || price2 <= 0) continue;
     if (it?.sellable === false) continue;
-    const slug4 = String(it?.slug || "").trim();
-    if (!slug4 || seen.has(slug4)) continue;
-    seen.add(slug4);
+    const slug5 = String(it?.slug || "").trim();
+    if (!slug5 || seen.has(slug5)) continue;
+    seen.add(slug5);
     const marked = Number(it?.price?.marked?.min);
     const mrp = Number.isFinite(marked) && marked > price2 ? marked : void 0;
     const brand = it?.brand?.name ? String(it.brand.name) : void 0;
@@ -3714,7 +8027,7 @@ function parseRelianceDigital(html, source, pageUrl) {
     const ean = Array.isArray(it?.attributes?.identifier?.ean) ? String(it.attributes.identifier.ean[0] || "") : "";
     const sku = Array.isArray(it?.attributes?.identifier?.sku_code) ? String(it.attributes.identifier.sku_code[0] || "") : "";
     const rating = Number(it?.rating);
-    const url = `${RELIANCE_WEB}/product/${slug4}`;
+    const url = `${RELIANCE_WEB}/product/${slug5}`;
     out.push(newRawItem(source, {
       title: name.slice(0, 200),
       brand,
@@ -3830,6 +8143,134 @@ var init_shopsy = __esm({
   }
 });
 
+// server/workers/parsers/digihaat.ts
+function digihaatSearchUrl(term) {
+  return `${SITE}/en/search?q=${encodeURIComponent(term)}`;
+}
+async function getGuestToken(force = false) {
+  if (!force && guestToken && Date.now() - guestTokenAt < GUEST_TTL_MS) return guestToken;
+  const r = await cffiFetch(`${SITE}/en`, {
+    impersonate: "chrome",
+    timeoutMs: 25e3,
+    returnCookies: true,
+    headers: { "Accept-Language": "en-IN,en;q=0.9" }
+  });
+  const tok = r.cookies?.guestToken || "";
+  if (r.status !== 200 || tok.length < 40) {
+    throw new Error(`DigiHaat guest session unavailable (HTTP ${r.status}, token ${tok ? "short" : "missing"})`);
+  }
+  guestToken = tok;
+  guestTokenAt = Date.now();
+  return tok;
+}
+function digihaatPlace(loc) {
+  const lat = Number(loc?.lat);
+  const lng = Number(loc?.lng);
+  const pin = String(loc?.pincode || "");
+  return {
+    lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : DEFAULT_PLACE.lat,
+    lng: Number.isFinite(lng) && Math.abs(lng) <= 180 ? lng : DEFAULT_PLACE.lng,
+    pincode: /^\d{6}$/.test(pin) ? pin : DEFAULT_PLACE.pincode
+  };
+}
+async function fetchDigihaat(term, place, limit = 20) {
+  const q5 = String(term || "").trim();
+  if (!q5) return '{"data":[]}';
+  const call = async (token) => {
+    const url = `${API}?latitude=${place.lat}&longitude=${place.lng}&pincode=${encodeURIComponent(place.pincode)}&name=${encodeURIComponent(q5)}&isManualSearch=true&pageNumber=1&limit=${Math.max(1, Math.min(40, limit))}`;
+    return cffiFetch(url, {
+      impersonate: "chrome",
+      timeoutMs: 2e4,
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        Origin: SITE,
+        Referer: `${SITE}/en/search?q=${encodeURIComponent(q5)}`,
+        "Accept-Language": "en-IN,en;q=0.9"
+      }
+    });
+  };
+  let r = await call(await getGuestToken());
+  if (r.status === 401) r = await call(await getGuestToken(true));
+  if (r.status !== 200) throw new Error(`DigiHaat search HTTP ${r.status}`);
+  return r.body;
+}
+function unitLabel(measure) {
+  const unit = String(measure?.unit || "").trim();
+  const value = String(measure?.value || "").trim();
+  if (!unit && !value) return "";
+  if (!value) return unit;
+  return `${value} ${unit}`.replace(/\s+/g, " ").trim();
+}
+function parseDigihaat(body, source, requestUrl) {
+  let root;
+  try {
+    root = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const rows = Array.isArray(root?.data) ? root.data : [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const row of rows) {
+    const item = row?.item_details || {};
+    const desc = item?.descriptor || {};
+    const name = String(desc.name || "").replace(/\s+/g, " ").trim();
+    const priceRaw = Number(item?.price?.value);
+    const currency = String(item?.price?.currency || "INR").toUpperCase();
+    if (!name || !Number.isFinite(priceRaw) || priceRaw <= 0) continue;
+    const seller = String(row?.provider_details?.descriptor?.name || "DigiHaat seller").replace(/\s+/g, " ").trim();
+    const sku = String(row?.id || item?.id || `${seller}-${name}`).slice(0, 120);
+    const key = `${sku}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const images = Array.isArray(desc.images) ? desc.images.filter((u) => typeof u === "string" && /^https?:\/\//.test(u)) : [];
+    const unit = unitLabel(item?.quantity?.unitized?.measure);
+    const maxValue = Number(item?.price?.maximum_value);
+    const city = String(row?.location_details?.address?.city || "").trim();
+    const available = Number(item?.quantity?.available?.count);
+    out.push(
+      newRawItem(source, {
+        title: (unit && name.toLowerCase().indexOf(unit.toLowerCase()) === -1 ? `${name} (${unit})` : name).slice(0, 200),
+        price: Math.round(priceRaw * 100) / 100,
+        listPrice: Number.isFinite(maxValue) && maxValue > priceRaw ? Math.round(maxValue * 100) / 100 : void 0,
+        currency: currency === "INR" ? "INR" : currency,
+        seller,
+        sellerUrl: digihaatSearchUrl(name),
+        identifiers: { vendorProductId: sku },
+        availability: Number.isFinite(available) ? available > 0 ? "in_stock" : "out_of_stock" : "unknown",
+        attributes: {
+          image: images[0] || "",
+          ...images.length > 1 ? { image_urls: images.slice(0, 6).join("|") } : {},
+          platform: "DigiHaat",
+          ...unit ? { pack_size: unit } : {},
+          ...city ? { seller_city: city } : {},
+          data_note: "Live DigiHaat (ONDC) listing \u2014 price and seller as published by the seller app."
+        },
+        evidence: {
+          sourceUrl: requestUrl,
+          extractedFields: ["title", "price", "seller", "image"],
+          sourceReference: "DigiHaat clientApis v3 global item search (guest session, public web app call)"
+        }
+      })
+    );
+  }
+  return out;
+}
+var SITE, API, guestToken, guestTokenAt, GUEST_TTL_MS, DEFAULT_PLACE;
+var init_digihaat = __esm({
+  "server/workers/parsers/digihaat.ts"() {
+    init_contract();
+    init_curlCffiFetch();
+    SITE = "https://digihaat.in";
+    API = "https://prod.digihaat.in/clientApis/v3/search/global/items";
+    guestToken = null;
+    guestTokenAt = 0;
+    GUEST_TTL_MS = 20 * 6e4;
+    DEFAULT_PLACE = { lat: 22.7203616, lng: 75.8681996, pincode: "452001" };
+  }
+});
+
 // server/workers/verticals/ecommerce.ts
 function jmCityForPin(pincode) {
   if (!/^\d{6}$/.test(pincode)) return void 0;
@@ -3856,11 +8297,24 @@ async function enrichAmazonGalleries(items, jar) {
   }
   return items;
 }
-var import_node_crypto, q, JM_PIN_CITY, ecommerceWorker;
+async function amazonViaReader(url, source) {
+  try {
+    const r = await rescueFetch(url, { rungs: ["reader"], readerHtml: true, timeoutMs: 25e3, minHtmlBytes: 2e4 });
+    if (!r.body || r.body.length < 2e4) return [];
+    const items = parseAmazonIn(r.body, source, url);
+    if (items.length) log.info("Ecom worker", "Amazon answered via reader", { bytes: r.body.length, items: items.length });
+    return items;
+  } catch {
+    return [];
+  }
+}
+var import_node_crypto2, q, JM_PIN_CITY, ecommerceWorker;
 var init_ecommerce = __esm({
   "server/workers/verticals/ecommerce.ts"() {
     init_verticalWorker();
     init_amazonIn();
+    init_rescueFetch();
+    init_logger();
     init_flipkart();
     init_myntra();
     init_ajio();
@@ -3874,7 +8328,8 @@ var init_ecommerce = __esm({
     init_jiomart();
     init_relianceDigital();
     init_shopsy();
-    import_node_crypto = require("node:crypto");
+    init_digihaat();
+    import_node_crypto2 = require("node:crypto");
     init_httpClient();
     init_curlCffiFetch();
     q = (ctx) => String(ctx.query.entityName || ctx.query.rawQuery || "").trim();
@@ -3960,8 +8415,10 @@ var init_ecommerce = __esm({
             }
             if (status === 403) throw new AcquisitionError("ACCESS_CHALLENGE", "Amazon.in HTTP 403 (edge denied)", 403);
             if (status !== 200) throw new AcquisitionError("SERVER_ERROR", `Amazon.in HTTP ${status}`, status);
-            const items = parseAmazonIn(body, ctx.source, url);
+            let items = parseAmazonIn(body, ctx.source, url);
             if (items.length) return enrichAmazonGalleries(items, jar);
+            const rescued = await amazonViaReader(url, ctx.source);
+            if (rescued.length) return rescued;
             if (body.includes("bm-verify") || looksLikeChallenge(body)) {
               throw new AcquisitionError("ACCESS_CHALLENGE", "Amazon.in presented a bm-verify challenge that did not clear");
             }
@@ -3970,6 +8427,9 @@ var init_ecommerce = __esm({
         },
         {
           sourceId: "w_ecom_flipkart",
+          // OWNER 9 Dec: Flipkart's search page needs a browser-grade session (plain cURL gets 'Access Denied'); the
+          // cffi fetch takes 4-8 s, so the adapter needs its own budget instead of inheriting a short default.
+          timeoutMs: 2e4,
           run: async (ctx) => {
             const term = q(ctx);
             if (!term) return [];
@@ -3987,8 +8447,8 @@ var init_ecommerce = __esm({
           run: async (ctx) => {
             const term = q(ctx);
             if (!term) return [];
-            const slug4 = term.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
-            const url = `https://www.myntra.com/${encodeURIComponent(slug4)}`;
+            const slug5 = term.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
+            const url = `https://www.myntra.com/${encodeURIComponent(slug5)}`;
             const r = await ctx.fetch(url);
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `Myntra HTTP ${r.status}`, r.status);
             const items = parseMyntra(r.body, ctx.source, url);
@@ -4072,7 +8532,7 @@ var init_ecommerce = __esm({
             const url = `https://searchbff.tatacliq.com/v2/products/mpl/search?searchText=${searchText}&${params}&originalSearchText=${encodeURIComponent(term)}`;
             const key = "Vwdu3LWvHSOhAusUG9xfFw==";
             const ts = String(Math.floor(Date.now() / 1e3));
-            const cipher = (0, import_node_crypto.createCipheriv)("aes-192-cbc", Buffer.from(key, "utf8"), Buffer.alloc(16, 0));
+            const cipher = (0, import_node_crypto2.createCipheriv)("aes-192-cbc", Buffer.from(key, "utf8"), Buffer.alloc(16, 0));
             const token = cipher.update(ts, "utf8", "base64") + cipher.final("base64");
             const r = await cffiFetch(url, {
               impersonate: "chrome",
@@ -4085,7 +8545,7 @@ var init_ecommerce = __esm({
               }
             });
             if (r.status === 401) throw new AcquisitionError("ACCESS_CHALLENGE", "Tata CLiQ search BFF rejected the x-auth token", r.status);
-            if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `Tata CLiQ search BFF HTTP ${r.status}`, r.status);
+            if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `Tata CLiQ search BFF HTTP ${r.status} \u2014 the client AES token rotated (re-extract from the current SPA bundle)`, r.status);
             const items = parseTataCliq(r.body, ctx.source, url);
             if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", "Tata CLiQ search BFF returned no parseable products");
             return items;
@@ -4385,7 +8845,7 @@ var init_ecommerce = __esm({
           priority: 18,
           run: async (ctx) => {
             const term = q(ctx) || "products";
-            const r = await cffiFetch(`https://www.snapdeal.com/search?keyword=${encodeURIComponent(term)}`, { impersonate: "chrome", timeoutMs: 12e3 });
+            const r = await cffiFetch(`https://www.snapdeal.com/search?keyword=${encodeURIComponent(term)}`, { impersonate: "chrome", timeoutMs: 6e3 });
             throw new AcquisitionError(
               "ACCESS_CHALLENGE",
               r.status === 403 ? "Snapdeal WAF denies datacenter/browserless fingerprints on all TLS profiles; mobile web is a client-rendered shell." : `Snapdeal acquisition failed (HTTP ${r.status}); no browserless product API known.`,
@@ -4403,6 +8863,31 @@ var init_ecommerce = __esm({
           run: async (_ctx) => {
             throw new AcquisitionError("EMPTY_RESPONSE", 'Tata Neu commerce is app-only (tataneu.com is a marketing shell with no web search/pricing); its web storefront arm Tata CLiQ is a live source. Tata Neu offers, when surfaced, will state "available only on app".');
           }
+        },
+        {
+          // DigiHaat (digihaat.in) — the owner's Cuelinks partner (17 Nov: "digihaat.in bhi add karo ecommerce,
+          // food aur others me"). An ONDC buyer app, so one query compares many seller apps' live prices.
+          // The storefront is client-rendered (no product data in the HTML), so this reads the same JSON API the
+          // public web app calls, using its own anonymous guest token (see parsers/digihaat.ts for the measurement).
+          sourceId: "w_ecom_digihaat",
+          name: "Ecom worker: DigiHaat (ONDC multi-seller live prices)",
+          priority: 9,
+          run: async (ctx) => {
+            const term = q(ctx);
+            if (!term) return [];
+            const place = digihaatPlace(ctx.query.location);
+            let body;
+            try {
+              body = await fetchDigihaat(term, place);
+            } catch (e2) {
+              const msg = String(e2?.message || e2);
+              const code = /HTTP 40[13]/.test(msg) ? "ACCESS_CHALLENGE" : /HTTP 429/.test(msg) ? "RATE_LIMITED" : "SERVER_ERROR";
+              throw new AcquisitionError(code, `DigiHaat: ${msg}`.slice(0, 300));
+            }
+            const items = parseDigihaat(body, ctx.source, digihaatSearchUrl(term));
+            if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `DigiHaat had no priced listing for "${term}"`);
+            return items;
+          }
         }
       ]
     };
@@ -4411,8 +8896,8 @@ var init_ecommerce = __esm({
 });
 
 // server/workers/parsers/bankbazaarLoans.ts
-function parseRateRange(text) {
-  const nums = [...text.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 60);
+function parseRateRange(text2) {
+  const nums = [...text2.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 60);
   if (!nums.length) return {};
   return { min: Math.min(...nums), max: Math.max(...nums) };
 }
@@ -4476,10 +8961,10 @@ var init_bankbazaarLoans = __esm({
 });
 
 // server/workers/parsers/publishedRates.ts
-function extractRateRange(text) {
-  const ranged = /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:to|–|-|—|till|upto|up to)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%/i.exec(text);
+function extractRateRange(text2) {
+  const ranged = /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:to|–|-|—|till|upto|up to)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%/i.exec(text2);
   if (ranged) return { min: Number(ranged[1]), max: Number(ranged[2]) };
-  const single = /(?:starting (?:at|from|as low as)|from|as low as|at)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:p\.?\s?a\.?|per annum)/i.exec(text) || /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*p\.?\s?a\.?/i.exec(text);
+  const single = /(?:starting (?:at|from|as low as)|from|as low as|at)\s*(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:p\.?\s?a\.?|per annum)/i.exec(text2) || /(\d{1,2}(?:\.\d{1,2})?)\s*%\s*p\.?\s?a\.?/i.exec(text2);
   if (single) {
     const v = Number(single[1]);
     return { min: v, max: v };
@@ -4493,16 +8978,16 @@ function extractOgImage(html) {
   if (url.startsWith("https://")) return url;
   return void 0;
 }
-function extractProcessingFee(text) {
-  const m = /processing fee[^<]{0,120}?((?:upto|up to)?\s*\d{1,2}(?:\.\d+)?\s*%[^<]{0,60})/i.exec(text);
+function extractProcessingFee(text2) {
+  const m = /processing fee[^<]{0,120}?((?:upto|up to)?\s*\d{1,2}(?:\.\d+)?\s*%[^<]{0,60})/i.exec(text2);
   return m ? m[1].trim() : void 0;
 }
-function extractLoanAmount(text) {
-  const m = /(?:loan amount[^<]{0,80}?)((?:₹|rs\.?\s?)?\d[\d,\.]{1,11}\s*(?:to|-|–|upto|up to)\s*(?:₹|rs\.?\s?)?[\d,\.]{1,11}\s*(?:lakh|lakhs|crore|cr)?)/i.exec(text);
+function extractLoanAmount(text2) {
+  const m = /(?:loan amount[^<]{0,80}?)((?:₹|rs\.?\s?)?\d[\d,\.]{1,11}\s*(?:to|-|–|upto|up to)\s*(?:₹|rs\.?\s?)?[\d,\.]{1,11}\s*(?:lakh|lakhs|crore|cr)?)/i.exec(text2);
   return m ? m[1].trim() : void 0;
 }
-function extractTenure(text) {
-  const m = /(?:tenure|repayment[^<]{0,40}?)((?:up to\s*)?\d{1,2}\s*(?:years?|months?)\s*(?:\(\d{1,3}\s*months?\))?)/i.exec(text);
+function extractTenure(text2) {
+  const m = /(?:tenure|repayment[^<]{0,40}?)((?:up to\s*)?\d{1,2}\s*(?:years?|months?)\s*(?:\(\d{1,3}\s*months?\))?)/i.exec(text2);
   return m ? m[1].trim() : void 0;
 }
 function buildRateOffer(source, opts) {
@@ -4563,15 +9048,15 @@ function lenderPageTask(cfg) {
     run: async (ctx) => {
       const r = await ctx.fetch(cfg.url);
       if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `${cfg.seller} HTTP ${r.status}`, r.status);
-      const text = r.body.replace(/<[^>]+>/g, " ");
-      const range = extractRateRange(text);
+      const text2 = r.body.replace(/<[^>]+>/g, " ");
+      const range = extractRateRange(text2);
       if (range.min === void 0) throw new AcquisitionError("EMPTY_RESPONSE", `${cfg.seller} page carried no publishable rate`);
       const facts = {
         rateMin: range.min,
         rateMax: range.max,
-        processingFee: extractProcessingFee(text),
-        loanAmount: extractLoanAmount(text),
-        tenure: extractTenure(text),
+        processingFee: extractProcessingFee(text2),
+        loanAmount: extractLoanAmount(text2),
+        tenure: extractTenure(text2),
         imageUrl: extractOgImage(r.body)
       };
       return [buildRateOffer(ctx.source, {
@@ -4617,8 +9102,8 @@ var init_loans = __esm({
           name: "Loans worker: BankBazaar lender-wise rate tables",
           priority: 10,
           run: async (ctx) => {
-            const text = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
-            const page = PAGES.find((p) => p.re.test(text)) || PAGES[PAGES.length - 1];
+            const text2 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
+            const page = PAGES.find((p) => p.re.test(text2)) || PAGES[PAGES.length - 1];
             const r = await ctx.fetch(page.url);
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `BankBazaar HTTP ${r.status}`, r.status);
             const items = parseBankBazaarLoans(r.body, ctx.source, page.url, page.type);
@@ -4644,8 +9129,20 @@ var init_loans = __esm({
 });
 
 // server/workers/parsers/osmTravel.ts
+async function osmFetch(url, init = {}, attempts = 3) {
+  let lastError;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e2) {
+      lastError = e2;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
+    }
+  }
+  throw lastError;
+}
 async function photonGeocode(name) {
-  const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
+  const res = await osmFetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(name)}&limit=5&lang=en`);
   if (!res.ok) return null;
   const json = await res.json();
   const features = json?.features || [];
@@ -4668,7 +9165,7 @@ async function cityForPlace(place) {
   if (!pin) return clean4 || null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+      const res = await osmFetch(`https://api.postalpincode.in/pincode/${pin}`);
       if (res.ok) {
         const j = await res.json();
         const po = j?.[0]?.PostOffice?.[0];
@@ -4706,30 +9203,30 @@ async function geocodePlace(name) {
 function parseOverpassHotels(json, source, city, bbox, queryUrl) {
   const els = Array.isArray(json?.elements) ? json.elements : [];
   const out = [];
-  for (const e of els) {
-    const name = e.tags?.name;
+  for (const e2 of els) {
+    const name = e2.tags?.name;
     if (!name) continue;
-    const coords = e.type === "node" ? { lat: e.lat, lon: e.lon } : e.center;
-    const kind = e.tags.tourism || "hotel";
-    const stars = e.tags.stars ? String(parseInt(e.tags.stars, 10) || "") : "";
+    const coords = e2.type === "node" ? { lat: e2.lat, lon: e2.lon } : e2.center;
+    const kind = e2.tags.tourism || "hotel";
+    const stars = e2.tags.stars ? String(parseInt(e2.tags.stars, 10) || "") : "";
     out.push(newRawItem(source, {
       title: name.slice(0, 200),
       seller: "OpenStreetMap (ODbL)",
-      sellerUrl: e.tags.website || e.tags["contact:website"] || `https://www.openstreetmap.org/${e.type}/${e.id}`,
+      sellerUrl: e2.tags.website || e2.tags["contact:website"] || `https://www.openstreetmap.org/${e2.type}/${e2.id}`,
       currency: "INR",
       location: { city },
       attributes: {
         property_type: kind,
         ...stars ? { stars } : {},
-        ...e.tags.phone || e.tags["contact:phone"] ? { phone: (e.tags.phone || e.tags["contact:phone"]).slice(0, 40) } : {},
-        ...e.tags["addr:street"] ? { address: e.tags["addr:street"].slice(0, 120) } : {},
+        ...e2.tags.phone || e2.tags["contact:phone"] ? { phone: (e2.tags.phone || e2.tags["contact:phone"]).slice(0, 40) } : {},
+        ...e2.tags["addr:street"] ? { address: e2.tags["addr:street"].slice(0, 120) } : {},
         ...coords ? { lat: coords.lat.toFixed(5), lon: coords.lon.toFixed(5) } : {},
         osm_license: "Data (c) OpenStreetMap contributors, ODbL"
       },
       evidence: {
         sourceUrl: queryUrl,
-        sourceReference: `osm:${e.type}/${e.id}`,
-        extractedFields: ["title", "location", ...stars ? ["stars"] : [], ...e.tags.phone ? ["phone"] : []]
+        sourceReference: `osm:${e2.type}/${e2.id}`,
+        extractedFields: ["title", "location", ...stars ? ["stars"] : [], ...e2.tags.phone ? ["phone"] : []]
       }
     }));
   }
@@ -4745,9 +9242,9 @@ var init_osmTravel = __esm({
 });
 
 // server/workers/parsers/booking.ts
-function parseInr2(text) {
-  if (!text) return { currency: "USD" };
-  const m = text.replace(/\s/g, "").match(/(₹|\$|€|£)?([\d,]+(?:\.\d+)?)/);
+function parseInr2(text2) {
+  if (!text2) return { currency: "USD" };
+  const m = text2.replace(/\s/g, "").match(/(₹|\$|€|£)?([\d,]+(?:\.\d+)?)/);
   if (!m) return { currency: "USD" };
   const n = Number(m[2].replace(/,/g, ""));
   if (!Number.isFinite(n) || n <= 0) return { currency: "USD" };
@@ -4828,15 +9325,15 @@ function parseExpediaGroup(body, source, site, checkin, checkout, fx) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  for (const L of listings.slice(0, 60)) {
-    if (L?.__typename !== "LodgingCard") continue;
-    const name = String(L?.headingSection?.heading || "").trim();
+  for (const L2 of listings.slice(0, 60)) {
+    if (L2?.__typename !== "LodgingCard") continue;
+    const name = String(L2?.headingSection?.heading || "").trim();
     if (!name || seen.has(name)) continue;
-    const { value: price2, currency } = parsePriceFormatted(String(L?.priceSection?.priceSummary?.options?.[0]?.displayPrice?.formatted || ""));
+    const { value: price2, currency } = parsePriceFormatted(String(L2?.priceSection?.priceSummary?.options?.[0]?.displayPrice?.formatted || ""));
     if (!price2) continue;
     seen.add(name);
-    const img = String(L?.mediaSection?.gallery?.media?.[0]?.media?.url || "").replace(/^http:/, "https:");
-    const rel = String(L?.cardLink?.resource?.relativePath || "");
+    const img = String(L2?.mediaSection?.gallery?.media?.[0]?.media?.url || "").replace(/^http:/, "https:");
+    const rel = String(L2?.cardLink?.resource?.relativePath || "");
     const url = rel ? `${origin}${rel.startsWith("/") ? rel : `/${rel}`}` : origin;
     const sellerUrl = `${url}${url.includes("?") ? "&" : "?"}chkin=${checkin}&chkout=${checkout}`;
     let finalPrice = price2, finalCurrency = currency;
@@ -4857,7 +9354,7 @@ function parseExpediaGroup(body, source, site, checkin, checkout, fx) {
         ...img ? { image_url: img } : {},
         data_note: note
       },
-      identifiers: L?.id ? { vendorProductId: String(L.id) } : void 0,
+      identifiers: L2?.id ? { vendorProductId: String(L2.id) } : void 0,
       evidence: { sourceUrl: sellerUrl, extractedFields: ["title", "price", "image", "url"] }
     }));
   }
@@ -4898,7 +9395,7 @@ async function fetchRateFrom(source) {
   }
 }
 async function usdToInrRate() {
-  if (cache2 && Date.now() - cache2.fetchedAt < TTL_MS) return { rate: cache2.rate, source: cache2.source };
+  if (cache3 && Date.now() - cache3.fetchedAt < TTL_MS3) return { rate: cache3.rate, source: cache3.source };
   const sources2 = [
     "https://open.er-api.com/v6/latest/USD",
     "https://api.exchangerate-api.com/v4/latest/USD"
@@ -4906,18 +9403,18 @@ async function usdToInrRate() {
   for (const src2 of sources2) {
     const rate = await fetchRateFrom(src2);
     if (rate) {
-      cache2 = { rate, source: new URL(src2).host, fetchedAt: Date.now() };
-      return { rate, source: cache2.source };
+      cache3 = { rate, source: new URL(src2).host, fetchedAt: Date.now() };
+      return { rate, source: cache3.source };
     }
   }
   return null;
 }
-var cache2, TTL_MS;
+var cache3, TTL_MS3;
 var init_fxRates = __esm({
   "server/common/fxRates.ts"() {
     init_curlCffiFetch();
-    cache2 = null;
-    TTL_MS = 60 * 60 * 1e3;
+    cache3 = null;
+    TTL_MS3 = 60 * 60 * 1e3;
   }
 });
 
@@ -5193,16 +9690,16 @@ function extractAirbnbSearchResults(deferred) {
     if (!Array.isArray(ncd)) return [];
     for (const entry of ncd) {
       if (!entry || typeof entry !== "object") continue;
-      const results = entry?.data?.presentation?.staysSearch?.results?.searchResults;
-      if (Array.isArray(results) && results.length) return results;
+      const results2 = entry?.data?.presentation?.staysSearch?.results?.searchResults;
+      if (Array.isArray(results2) && results2.length) return results2;
     }
   } catch {
   }
   return [];
 }
-function parseAirbnbStays(results) {
+function parseAirbnbStays(results2) {
   const stays = [];
-  for (const r of results) {
+  for (const r of results2) {
     if (!r || r.__typename !== "StaySearchResult") continue;
     const name = String(r.subtitle || r.nameLocalized?.localizedStringWithTranslationPreference || "").trim();
     if (!name) continue;
@@ -5288,8 +9785,8 @@ var init_airbnbHotels = __esm({
 // server/workers/parsers/ixigoHotels.ts
 function pickImages2(h) {
   const out = [];
-  for (const e of Array.isArray(h.imageInfoList) ? h.imageInfoList : []) {
-    const u = e?.imageUrl || e?.url || e?.thumbUrl || e?.mainImage || e?.image || e?.dynamicImageUrl || e?.cdnUrl;
+  for (const e2 of Array.isArray(h.imageInfoList) ? h.imageInfoList : []) {
+    const u = e2?.imageUrl || e2?.url || e2?.thumbUrl || e2?.mainImage || e2?.image || e2?.dynamicImageUrl || e2?.cdnUrl;
     if (typeof u === "string" && u && !out.includes(u)) out.push(u.replace(/^http:/, "https:"));
   }
   return out.slice(0, 8);
@@ -5297,10 +9794,10 @@ function pickImages2(h) {
 function pickImage2(h) {
   const list = h.imageInfoList;
   if (Array.isArray(list)) {
-    for (const e of list) {
-      const u = e?.imageUrl || e?.url || e?.thumbUrl || e?.mainImage || e?.image;
+    for (const e2 of list) {
+      const u = e2?.imageUrl || e2?.url || e2?.thumbUrl || e2?.mainImage || e2?.image;
       if (typeof u === "string" && u) return u.replace(/^http:/, "https:");
-      const dyn = e?.dynamicImageUrl || e?.cdnUrl;
+      const dyn = e2?.dynamicImageUrl || e2?.cdnUrl;
       if (typeof dyn === "string" && dyn) return dyn.replace(/^http:/, "https:");
     }
   }
@@ -5310,8 +9807,8 @@ function siteFor(name, city) {
   for (const [re, url] of CHAIN_SITES) {
     if (re.test(name)) return { url, chain: true };
   }
-  const q3 = encodeURIComponent(`${name} ${city} hotel official website booking`);
-  return { url: `https://www.google.com/search?q=${q3}`, chain: false };
+  const q5 = encodeURIComponent(`${name} ${city} hotel official website booking`);
+  return { url: `https://www.google.com/search?q=${q5}`, chain: false };
 }
 function parseIxigoHotels(html, source, pageUrl, city) {
   const m = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
@@ -5322,11 +9819,11 @@ function parseIxigoHotels(html, source, pageUrl, city) {
   } catch {
     return [];
   }
-  const results = root?.props?.pageProps?.hotelsData?.result?.searchResults;
-  if (!Array.isArray(results)) return [];
+  const results2 = root?.props?.pageProps?.hotelsData?.result?.searchResults;
+  if (!Array.isArray(results2)) return [];
   const items = [];
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  for (const h of results.slice(0, 60)) {
+  for (const h of results2.slice(0, 60)) {
     const name = String(h.name || "").trim();
     const fare = Number(h.fareDetail?.displayedBaseFare);
     if (!name || !Number.isFinite(fare) || fare <= 0) continue;
@@ -5480,8 +9977,8 @@ function parseGoibiboHotelsSsr(body) {
     let image = String(pickFirst(h.obj, IMG_KEYS) || "");
     if (image && image.startsWith("//")) image = "https:" + image;
     const locality = String(pickFirst(h.obj, ["locality", "area", "address", "location"]) || "");
-    const slug4 = String(pickFirst(h.obj, ["slug", "hotelUrl", "url", "link"]) || "");
-    out.push({ name, price: price2, rating, image: image || void 0, locality: locality || void 0, url: slug4 || void 0 });
+    const slug5 = String(pickFirst(h.obj, ["slug", "hotelUrl", "url", "link"]) || "");
+    out.push({ name, price: price2, rating, image: image || void 0, locality: locality || void 0, url: slug5 || void 0 });
     if (out.length >= 60) break;
   }
   return out;
@@ -5725,23 +10222,23 @@ async function resolveAirport(city, codeHint) {
   return cityToAirport(city);
 }
 async function loadAirports() {
-  if (cache3 && Date.now() - cache3.at < TTL_OK) return cache3.byCity;
+  if (cache4 && Date.now() - cache4.at < TTL_OK) return cache4.byCity;
   const res = await fetch(URL_DAT, { signal: AbortSignal.timeout(15e3) });
   if (!res.ok) throw new Error(`airports.dat HTTP ${res.status}`);
-  const text = await res.text();
+  const text2 = await res.text();
   const byCity = /* @__PURE__ */ new Map();
   const splitCsv = (line) => {
     const out = [];
     let cur = "";
-    let q3 = false;
+    let q5 = false;
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
       if (ch === '"') {
-        if (q3 && line[i + 1] === '"') {
+        if (q5 && line[i + 1] === '"') {
           cur += '"';
           i++;
-        } else q3 = !q3;
-      } else if (ch === "," && !q3) {
+        } else q5 = !q5;
+      } else if (ch === "," && !q5) {
         out.push(cur);
         cur = "";
       } else cur += ch;
@@ -5749,7 +10246,7 @@ async function loadAirports() {
     out.push(cur);
     return out;
   };
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     if (!line.trim()) continue;
     const f = splitCsv(line);
     const iata = (f[4] || "").trim();
@@ -5758,16 +10255,16 @@ async function loadAirports() {
     const country = (f[3] || "").trim();
     if (!city || !country) continue;
     const ap = { iata, city, country, name: (f[1] || "").trim() };
-    const key = norm(city);
+    const key = norm2(city);
     const bucket = byCity.get(key);
     if (bucket) bucket.push(ap);
     else byCity.set(key, [ap]);
   }
-  cache3 = { at: Date.now(), byCity };
+  cache4 = { at: Date.now(), byCity };
   return byCity;
 }
 async function cityToAirport(city) {
-  const key = norm(city);
+  const key = norm2(city);
   if (!key) return { code: null, city, country: "" };
   const missAt = missCache.get(key);
   if (missAt && Date.now() - missAt < TTL_MISS) return { code: null, city, country: "" };
@@ -5776,7 +10273,7 @@ async function cityToAirport(city) {
     let bucket = byCity.get(key);
     if (!bucket) {
       for (const [ck, aps] of byCity) {
-        if (aps.some((a) => norm(a.name).includes(key))) {
+        if (aps.some((a) => norm2(a.name).includes(key))) {
           bucket = aps;
           break;
         }
@@ -5789,12 +10286,12 @@ async function cityToAirport(city) {
     const ranked = bucket.map((a) => ({ a, rank: PREF_RANK.has(a.iata) ? PREF_RANK.get(a.iata) : 999 })).sort((x, y) => x.rank - y.rank);
     const preferred = ranked[0]?.a || bucket[0];
     return { code: preferred.iata, city: preferred.city, country: preferred.country };
-  } catch (e) {
-    log.warn("AirportLookup", `airports.dat unavailable: ${String(e?.message || e)}`);
+  } catch (e2) {
+    log.warn("AirportLookup", `airports.dat unavailable: ${String(e2?.message || e2)}`);
     return { code: null, city, country: "" };
   }
 }
-var URL_DAT, PREFERRED, PREF_RANK, IATA, TTL_OK, TTL_MISS, cache3, missCache, norm;
+var URL_DAT, PREFERRED, PREF_RANK, IATA, TTL_OK, TTL_MISS, cache4, missCache, norm2;
 var init_airportLookup = __esm({
   "server/common/airportLookup.ts"() {
     init_logger();
@@ -5944,9 +10441,9 @@ var init_airportLookup = __esm({
     };
     TTL_OK = 24 * 36e5;
     TTL_MISS = 10 * 6e4;
-    cache3 = null;
+    cache4 = null;
     missCache = /* @__PURE__ */ new Map();
-    norm = (s) => s.toLowerCase().replace(/[’'’.]/g, "").replace(/\s+/g, " ").trim();
+    norm2 = (s) => s.toLowerCase().replace(/[’'’.]/g, "").replace(/\s+/g, " ").trim();
   }
 });
 
@@ -6015,153 +10512,58 @@ var init_mmtListing = __esm({
   }
 });
 
-// server/sources/rescueFetch.ts
-function scraperKey() {
-  return String(process.env.SCRAPER_API_KEY || "").trim();
-}
-function readerEnabled() {
-  return String(process.env.T1S_READER_RESCUE || "1").trim() !== "0";
-}
-function rescueRungs() {
-  const out = ["direct"];
-  if (relayConfigured()) out.push("relay");
-  if (scraperKey()) out.push("scraperapi");
-  if (readerEnabled()) out.push("reader");
-  return out;
-}
-function rescueOrderFor(host) {
-  const enabled = rescueRungs();
-  const learned = _order.get(host) || [];
-  const merged = [...learned.filter((v) => enabled.includes(v)), ...enabled.filter((v) => !learned.includes(v))];
-  return merged.length ? merged : ["direct"];
-}
-async function ensureScoreboard() {
-  if (schemaReady) return;
-  schemaReady = true;
-  try {
-    await getStore().execute(`
-      CREATE TABLE IF NOT EXISTS rescue_scoreboard (
-        host VARCHAR(190) NOT NULL,
-        via VARCHAR(20) NOT NULL,
-        wins INT NOT NULL DEFAULT 0,
-        failures INT NOT NULL DEFAULT 0,
-        last_ok_at DATETIME NULL,
-        PRIMARY KEY (host, via)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
-  } catch {
-    schemaReady = false;
-  }
-}
-async function learn(host, via) {
-  await ensureScoreboard();
-  const current = rescueOrderFor(host);
-  const next = [via, ...current.filter((v) => v !== via)];
-  _order.set(host, next);
-  try {
-    await getStore().execute(
-      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
-       VALUES (?, ?, 1, 0, NOW())
-       ON DUPLICATE KEY UPDATE wins = wins + 1, last_ok_at = NOW()`,
-      [host, via]
-    );
-  } catch {
-  }
-}
-async function penalise(host, via) {
-  await ensureScoreboard();
-  try {
-    await getStore().execute(
-      `INSERT INTO rescue_scoreboard (host, via, wins, failures, last_ok_at)
-       VALUES (?, ?, 0, 1, NULL)
-       ON DUPLICATE KEY UPDATE failures = failures + 1`,
-      [host, via]
-    );
-  } catch {
-  }
-}
-function hostOf(url) {
-  try {
-    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-async function viaDirect(url, timeoutMs) {
-  const res = await cffiFetch(url, { impersonate: "chrome", timeoutMs });
-  return { status: Number(res.status || 0), body: String(res.body || "") };
-}
-async function viaRelay(url, timeoutMs) {
-  const r = await edgeRelayFetch(url, { timeoutMs });
-  if (!r) throw new Error("relay unavailable");
-  return { status: Number(r.status || 0), body: String(r.body || "") };
-}
-async function viaScraperApi(url, timeoutMs, render = false) {
-  const key = scraperKey();
-  if (!key) throw new Error("SCRAPER_API_KEY missing");
-  const target = `https://api.scraperapi.com/?api_key=${encodeURIComponent(key)}&country_code=in${render ? "&render=true" : ""}&url=${encodeURIComponent(url)}`;
-  const res = await cffiFetch(target, { impersonate: "chrome", timeoutMs: Math.max(timeoutMs, 45e3) });
-  return { status: Number(res.status || 0), body: String(res.body || "") };
-}
-async function viaReader(url, timeoutMs) {
-  const res = await cffiFetch(`https://r.jina.ai/${url}`, {
-    impersonate: "chrome",
-    timeoutMs: Math.max(timeoutMs, 3e4)
-  });
-  return { status: Number(res.status || 0), body: String(res.body || "") };
-}
-function looksUsable(status, body, minHtmlBytes, validate) {
-  if (!status || status >= 400) return { ok: false, reason: `HTTP ${status}` };
-  if (status === 202) return { ok: false, reason: "HTTP 202 bot wall" };
-  if (!body.trim()) return { ok: false, reason: "empty body" };
-  if (isGatedResponse(status, body, { minHtmlBytes })) return { ok: false, reason: "gated/blocks page" };
-  if (body.length < minHtmlBytes) return { ok: false, reason: `short body (${body.length}b)` };
-  if (validate && !validate(body, status)) return { ok: false, reason: "validator rejected body" };
-  return { ok: true };
-}
-async function rescueFetch(url, opts = {}) {
-  const host = opts.host || hostOf(url);
-  const minHtmlBytes = opts.minHtmlBytes ?? 2e3;
-  const timeoutMs = opts.timeoutMs ?? 25e3;
-  const maxRungs = Math.max(1, opts.maxRungs ?? 4);
-  const order = rescueOrderFor(host).slice(0, maxRungs);
-  if (opts.render && order.includes("scraperapi")) {
-    order.sort((a, b) => a === "scraperapi" ? -1 : b === "scraperapi" ? 1 : 0);
-  }
-  const attempts = [];
-  let best = { status: 0, body: "" };
-  for (const via of order) {
-    const started = Date.now();
-    try {
-      const res = via === "direct" ? await viaDirect(url, timeoutMs) : via === "relay" ? await viaRelay(url, timeoutMs) : via === "scraperapi" ? await viaScraperApi(url, timeoutMs, opts.render) : await viaReader(url, timeoutMs);
-      const verdict = looksUsable(res.status, res.body, minHtmlBytes, opts.validate);
-      if (res.body.length > best.body.length) best = res;
-      attempts.push({ via, ok: verdict.ok, status: res.status, bytes: res.body.length, reason: verdict.reason, ms: Date.now() - started });
-      if (verdict.ok) {
-        if (via !== "direct") await learn(host, via);
-        log.info("Rescue", `${host} answered via ${via}`, { bytes: res.body.length, ms: Date.now() - started });
-        return { status: res.status, body: res.body, via, attempts, exhausted: false };
-      }
-      if (via !== "direct") await penalise(host, via);
-    } catch (e) {
-      attempts.push({ via, ok: false, status: 0, bytes: 0, reason: String(e?.message || e).slice(0, 120), ms: Date.now() - started });
-      if (via !== "direct") await penalise(host, via);
-    }
-  }
-  return { status: best.status, body: best.body, via: "none", attempts, exhausted: true };
-}
-function describeRescue(r) {
-  const tried = r.attempts.map((a) => `${a.via}:${a.ok ? "ok" : a.reason || "fail"}`).join("; ");
-  return r.exhausted ? `all transports failed (${tried})` : `via ${r.via} (${tried})`;
-}
-var _order, schemaReady;
-var init_rescueFetch = __esm({
-  "server/sources/rescueFetch.ts"() {
+// server/nearby/webImages.ts
+var CACHE_TTL_MS, PROXY_TTL_MS;
+var init_webImages = __esm({
+  "server/nearby/webImages.ts"() {
     init_curlCffiFetch();
-    init_edgeRelay();
-    init_db();
     init_logger();
-    _order = /* @__PURE__ */ new Map();
-    schemaReady = false;
+    CACHE_TTL_MS = 12 * 60 * 6e4;
+    PROXY_TTL_MS = 30 * 24 * 60 * 60 * 1e3;
+  }
+});
+
+// server/nearby/photos.ts
+function photoPool(category) {
+  const cat = String(category || "all");
+  return PHOTO_POOL[cat] || PHOTO_POOL.all || [];
+}
+function poolHash(seed) {
+  let h = 2166136261;
+  const s = String(seed || "place");
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+var import_node_fs5, import_node_path5, CACHE_TTL_MS2, MISS_TTL_MS, ASSET_ORIGIN, PHOTO_POOL;
+var init_photos = __esm({
+  "server/nearby/photos.ts"() {
+    import_node_fs5 = __toESM(require("node:fs"), 1);
+    import_node_path5 = __toESM(require("node:path"), 1);
+    init_logger();
+    init_webImages();
+    CACHE_TTL_MS2 = 12 * 60 * 6e4;
+    MISS_TTL_MS = 20 * 6e4;
+    ASSET_ORIGIN = (process.env.PUBLIC_ORIGIN || process.env.SITE_ORIGIN || "https://www.try1second.com").replace(/\/+$/, "");
+    PHOTO_POOL = (() => {
+      const out = {};
+      const roots = [import_node_path5.default.resolve("public/nearby-photos"), import_node_path5.default.resolve("../public/nearby-photos")];
+      for (const root of roots) {
+        try {
+          if (!import_node_fs5.default.existsSync(root)) continue;
+          for (const entry of import_node_fs5.default.readdirSync(root, { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const files = import_node_fs5.default.readdirSync(import_node_path5.default.join(root, entry.name)).filter((f) => /\.jpe?g$/i.test(f)).sort();
+            if (files.length) out[entry.name] = files.map((f) => `${ASSET_ORIGIN}/nearby-photos/${entry.name}/${f}`);
+          }
+          break;
+        } catch {
+        }
+      }
+      return out;
+    })();
   }
 });
 
@@ -6308,9 +10710,9 @@ async function runActorSync(actorId, input, timeoutMs = 12e4) {
       body: JSON.stringify(input ?? {}),
       signal: ctrl.signal
     });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Apify ${res.status}: ${text.slice(0, 200)}`);
-    const parsed = JSON.parse(text);
+    const text2 = await res.text();
+    if (!res.ok) throw new Error(`Apify ${res.status}: ${text2.slice(0, 200)}`);
+    const parsed = JSON.parse(text2);
     return Array.isArray(parsed) ? parsed : [];
   } finally {
     clearTimeout(timer);
@@ -6318,349 +10720,6 @@ async function runActorSync(actorId, input, timeoutMs = 12e4) {
 }
 var init_apifySource = __esm({
   "server/workers/parsers/apifySource.ts"() {
-  }
-});
-
-// server/common/cityAlias.ts
-function cityVariants(city) {
-  const n = norm2(city);
-  const out = [n];
-  for (const g of ALIAS_GROUPS) if (g.includes(n)) {
-    for (const a of g) if (!out.includes(a)) out.push(a);
-  }
-  return out;
-}
-function titleCity(v) {
-  return v.split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
-function canonicalCity(raw) {
-  const n = norm2(raw || "");
-  if (!n) return "";
-  if (KNOWN_CITIES.has(n)) return titleCity(n);
-  const tokens2 = n.split(" ").filter((t) => t && !NOISE_TOKENS.has(t));
-  if (tokens2.length === 0) return "";
-  for (let len = Math.min(3, tokens2.length); len >= 1; len--) {
-    for (let i = 0; i + len <= tokens2.length; i++) {
-      const phrase = tokens2.slice(i, i + len).join(" ");
-      if (KNOWN_CITIES.has(phrase)) return titleCity(phrase);
-    }
-  }
-  return titleCity(tokens2[tokens2.length - 1]);
-}
-var ALIAS_GROUPS, norm2, slugOf, NOISE_TOKENS, KNOWN_CITIES;
-var init_cityAlias = __esm({
-  "server/common/cityAlias.ts"() {
-    ALIAS_GROUPS = [
-      ["bengaluru", "bangalore"],
-      ["delhi", "new delhi"],
-      ["gurugram", "gurgaon"],
-      ["mysuru", "mysore"],
-      ["puducherry", "pondicherry"],
-      ["prayagraj", "allahabad"],
-      ["kochi", "cochin"],
-      ["thiruvananthapuram", "trivandrum"],
-      ["mumbai", "bombay"],
-      ["kolkata", "calcutta"],
-      ["chennai", "madras"],
-      ["vadodara", "baroda"],
-      ["varanasi", "banaras", "benares"],
-      ["pune", "poona"],
-      ["mangaluru", "mangalore"],
-      ["visakhapatnam", "vizag"],
-      ["shimla", "simla"],
-      ["kozhikode", "calicut"],
-      ["panaji", "panjim", "goa"],
-      ["ayodhya", "faizabad"]
-    ];
-    norm2 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-    slugOf = (s) => norm2(s).replace(/\s+/g, "-");
-    NOISE_TOKENS = /* @__PURE__ */ new Set([
-      "tahsil",
-      "tehsil",
-      "taluka",
-      "taluk",
-      "district",
-      "dist",
-      "distt",
-      "subdistrict",
-      "sub",
-      "division",
-      "block",
-      "city",
-      "urban",
-      "rural",
-      "village",
-      "vill",
-      "gram",
-      "gaon",
-      "town",
-      "municipality",
-      "nagar",
-      "palika",
-      "nigam",
-      "panchayat",
-      "near",
-      "india",
-      "state",
-      "zone",
-      "area",
-      "region",
-      "hobli",
-      "firka",
-      "mandal",
-      "circle",
-      "ward",
-      "post",
-      "po",
-      "ps",
-      "thana",
-      "road"
-    ]);
-    KNOWN_CITIES = /* @__PURE__ */ new Set([
-      "agra",
-      "ahmedabad",
-      "aizawl",
-      "ajmer",
-      "akola",
-      "aligarh",
-      "allahabad",
-      "alwar",
-      "ambala",
-      "amravati",
-      "amritsar",
-      "anand",
-      "asansol",
-      "aurangabad",
-      "ayodhya",
-      "bareilly",
-      "belagavi",
-      "bengaluru",
-      "bhagalpur",
-      "bharuch",
-      "bhatinda",
-      "bhavnagar",
-      "bhilai",
-      "bhiwandi",
-      "bhopal",
-      "bhubaneswar",
-      "bhuj",
-      "bikaner",
-      "bilaspur",
-      "bokaro",
-      "chandigarh",
-      "chandrapur",
-      "chennai",
-      "chhatarpur",
-      "coimbatore",
-      "cuttack",
-      "daman",
-      "davangere",
-      "dehradun",
-      "delhi",
-      "dhanbad",
-      "dharamshala",
-      "durgapur",
-      "erode",
-      "faridabad",
-      "gandhinagar",
-      "gangtok",
-      "gaya",
-      "ghaziabad",
-      "goa",
-      "gondia",
-      "gorakhpur",
-      "guntur",
-      "gurugram",
-      "guwahati",
-      "gwalior",
-      "haldia",
-      "hamirpur",
-      "hisar",
-      "hubli",
-      "hyderabad",
-      "imphal",
-      "indore",
-      "itanagar",
-      "jabalpur",
-      "jaipur",
-      "jaisalmer",
-      "jalandhar",
-      "jalgaon",
-      "jammu",
-      "jamnagar",
-      "jamshedpur",
-      "jhansi",
-      "jodhpur",
-      "junagadh",
-      "kanpur",
-      "kanyakumari",
-      "kargil",
-      "karimnagar",
-      "karnal",
-      "kasaragod",
-      "kavaratti",
-      "kohima",
-      "kolhapur",
-      "kolkata",
-      "kollam",
-      "kochi",
-      "kottayam",
-      "kozhikode",
-      "kurnool",
-      "leh",
-      "lucknow",
-      "ludhiana",
-      "madurai",
-      "mangaluru",
-      "manali",
-      "mandi",
-      "mathura",
-      "meerut",
-      "mohali",
-      "moradabad",
-      "mumbai",
-      "mussoorie",
-      "mysuru",
-      "nagpur",
-      "nainital",
-      "nanded",
-      "nashik",
-      "navi mumbai",
-      "nellore",
-      "new delhi",
-      "noida",
-      "palanpur",
-      "palakkad",
-      "panaji",
-      "panipat",
-      "pathankot",
-      "patiala",
-      "patna",
-      "pimpri",
-      "pondicherry",
-      "port blair",
-      "prayagraj",
-      "puducherry",
-      "pune",
-      "raipur",
-      "rajahmundry",
-      "rajkot",
-      "ranchi",
-      "ratlam",
-      "rourkela",
-      "rourkee",
-      "roorkee",
-      "salem",
-      "satna",
-      "secunderabad",
-      "shillong",
-      "shimla",
-      "sikar",
-      "silchar",
-      "siliguri",
-      "solapur",
-      "srinagar",
-      "surat",
-      "thane",
-      "thanjavur",
-      "thiruvananthapuram",
-      "thrissur",
-      "tiruchirappalli",
-      "tirunelveli",
-      "tirupati",
-      "tirupur",
-      "udaipur",
-      "udupi",
-      "ujjain",
-      "vadodara",
-      "varanasi",
-      "vellore",
-      "vijayawada",
-      "visakhapatnam",
-      "warangal",
-      "wayanad",
-      "gandhidham",
-      "hospet",
-      "hampi",
-      "gokarna",
-      "varkala",
-      "alleppey",
-      "alappuzha",
-      "munnar",
-      "thekkady",
-      "coorg",
-      "madikeri",
-      "chikmagalur",
-      "lonavala",
-      "mahabaleshwar",
-      "panchgani",
-      "pushkar",
-      "mount abu",
-      "ranikhet",
-      "kasauli",
-      "dalhousie",
-      "khajjiar",
-      "palampur",
-      "kufri",
-      "chail",
-      "kanatal",
-      "auli",
-      "rudraprayag",
-      "haridwar",
-      "rishikesh",
-      "deoghar",
-      "puri",
-      "konark",
-      "gopalpur",
-      "digha",
-      "mandarmani",
-      "shirdi",
-      "nashik road",
-      "tirumala",
-      "gurgaon",
-      "bangalore",
-      "mysore",
-      "trivandrum",
-      "cochin",
-      "calicut",
-      "mangalore",
-      "belgaum",
-      "vizag",
-      "simla",
-      "bombay",
-      "calcutta",
-      "madras",
-      "baroda",
-      "poona",
-      "benares",
-      "banaras",
-      "pondy",
-      "ooty",
-      "udhagamandalam",
-      "kodaikanal",
-      "yercaud",
-      "tirupathi",
-      "bhubaneshwar",
-      "jajpur",
-      "sambalpur",
-      "berhampur",
-      "balasore",
-      "dhanbad",
-      "giridih",
-      "hazaribagh",
-      "deogarh",
-      "kota",
-      "bundi",
-      "chittorgarh",
-      "banswara",
-      "dungarpur",
-      "bhilwara",
-      "pali",
-      "bharatpur",
-      "alwar",
-      "sikar",
-      "jhunjhunu"
-    ]);
   }
 });
 
@@ -6680,9 +10739,9 @@ function parseOyoPreloadedState(html) {
   if (eq === -1) return null;
   let sub = html.slice(eq + 1).trim();
   if (sub.startsWith('JSON.parse("')) {
-    const q3 = sub.indexOf('"', "JSON.parse(".length);
-    const end = sub.indexOf('")', q3);
-    const inner = sub.slice(q3 + 1, end === -1 ? Math.min(sub.length, q3 + 3e6) : end);
+    const q5 = sub.indexOf('"', "JSON.parse(".length);
+    const end = sub.indexOf('")', q5);
+    const inner = sub.slice(q5 + 1, end === -1 ? Math.min(sub.length, q5 + 3e6) : end);
     try {
       sub = JSON.parse(`"${inner}"`);
     } catch {
@@ -6701,7 +10760,7 @@ function parseOyoPreloadedState(html) {
 function parseOyoHotels(state) {
   const raw = state?.listing?.hotels;
   if (!Array.isArray(raw)) return [];
-  const num12 = (x) => {
+  const num15 = (x) => {
     if (x == null || x === "") return null;
     const n = Number(x);
     return Number.isFinite(n) ? n : null;
@@ -6722,17 +10781,17 @@ function parseOyoHotels(state) {
       city: typeof h.city === "string" ? h.city : null,
       category: typeof h.category === "string" ? h.category : null,
       oneLiner: typeof h.oneLinerText === "string" ? h.oneLinerText : null,
-      rating: num12(rating.value),
-      ratingCount: num12(rating.count),
-      pricePerNight: num12(pricing.bookingPrice),
-      tax: num12(tax.total_tax),
-      priceInclusive: num12(tax.final_price_with_tax),
-      slashedPrice: num12(pricing.slashedPrice),
-      discountPercentage: num12(pricing.discountPercentage),
+      rating: num15(rating.value),
+      ratingCount: num15(rating.count),
+      pricePerNight: num15(pricing.bookingPrice),
+      tax: num15(tax.total_tax),
+      priceInclusive: num15(tax.final_price_with_tax),
+      slashedPrice: num15(pricing.slashedPrice),
+      discountPercentage: num15(pricing.discountPercentage),
       imageUrl: images[0] || null,
       images: images.slice(0, 6),
-      lat: num12(geo.lat ?? geo.latitude),
-      lon: num12(geo.lng ?? geo.long ?? geo.longitude),
+      lat: num15(geo.lat ?? geo.latitude),
+      lon: num15(geo.lng ?? geo.long ?? geo.longitude),
       soldOut: Boolean(h.isSoldOut) || h.status === "Soldout"
     });
   }
@@ -6757,6 +10816,8 @@ function parseOyoOffers(hotels, source, city, meta) {
       latitude: h.lat,
       longitude: h.lon,
       property_id: h.id,
+      price_exclusive: h.pricePerNight,
+      price_inclusive: h.priceInclusive,
       price_basis: h.priceInclusive != null ? `per night on OYO (\u20B9${Math.round(h.pricePerNight)} + \u20B9${Math.round(h.tax ?? 0)} tax; total \u20B9${Math.round(h.priceInclusive)})` : "per night on OYO (tax-exclusive booking price)",
       data_note: "Live per-night rates observed on OYO city listing"
     };
@@ -6836,7 +10897,7 @@ function yatraSrpUrl(city, checkin, checkout) {
   const ci = encodeURIComponent(ddmmyyyy2(checkin));
   const co = encodeURIComponent(ddmmyyyy2(checkout));
   const c = encodeURIComponent(city);
-  return `${YATRA_SRP}?checkoutDate=${co}&checkinDate=${ci}&source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${c}&city.code=${c}&state.name=${c}&state.code=${c}&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`;
+  return `${YATRA_SRP}?checkoutDate=${co}&checkinDate=${ci}&source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${c}&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`;
 }
 function parseYatraOffers(hotels, source, city, meta) {
   const out = [];
@@ -6853,6 +10914,8 @@ function parseYatraOffers(hotels, source, city, meta) {
       longitude: h.lon,
       property_id: h.id,
       room_type: h.roomName,
+      price_exclusive: h.basePrice,
+      price_inclusive: h.price,
       price_basis: h.basePrice != null && h.basePrice < h.price ? `per night on Yatra (\u20B9${Math.round(h.basePrice)} base + taxes; total \u20B9${Math.round(h.price)})` : "per night on Yatra (all-inclusive total)",
       data_note: "Live per-night rates observed on Yatra hotel search"
     };
@@ -7122,8 +11185,8 @@ var init_saffronStays = __esm({
 function agodaCitySlugs(city) {
   const out = [];
   for (const v of cityVariants(city)) {
-    const slug4 = `${slugOf(v)}-in`;
-    if (!out.includes(slug4)) out.push(slug4);
+    const slug5 = `${slugOf(v)}-in`;
+    if (!out.includes(slug5)) out.push(slug5);
   }
   return out.slice(0, 6);
 }
@@ -7169,14 +11232,14 @@ function buildAgodaCitySearchVars(cityId, checkin, checkout, pageNumber = 1) {
   const los = Number.isFinite(outMs) && outMs > inMs ? Math.max(1, Math.round((outMs - inMs) / 864e5)) : 1;
   const ci = `${checkin}T00:00:00.000Z`;
   const co = new Date(inMs + los * 864e5).toISOString().slice(0, 10) + "T00:00:00.000Z";
-  const now = nowIso();
+  const now2 = nowIso();
   const searchId = crypto.randomUUID();
   return {
     CitySearchRequest: {
       cityId,
       searchRequest: {
         searchCriteria: {
-          bookingDate: now,
+          bookingDate: now2,
           checkInDate: ci,
           los,
           rooms: 1,
@@ -7284,7 +11347,7 @@ function buildAgodaCitySearchVars(cityId, checkin, checkout, pageNumber = 1) {
         sessionInfo: { isLogin: false, memberId: 0, sessionId: 1 }
       },
       pricing: {
-        bookingDate: now,
+        bookingDate: now2,
         checkIn: ci,
         checkout: co,
         currency: "INR",
@@ -7440,15 +11503,13 @@ var init_agodaHotels = __esm({
 
 // server/workers/verticals/hotels.ts
 function cityFromQuery(ctx) {
-  const q3 = ctx.query;
-  const raw = String(q3.rawQuery || "").trim();
+  const q5 = ctx.query;
+  const raw = String(q5.rawQuery || "").trim();
   const strip = (x) => x.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?\b/g, " ").replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{0,4}\b/gi, " ").replace(/\b(under|below|above|upto|up to|max|min|budget)\s*\d+/gi, " ").replace(/\b\d{1,2}(st|nd|rd|th)?\b/g, " ").replace(/\b\d{3,6}\b/g, " ").replace(/\b(19|20)\d{2}\b/g, " ").replace(/\b(hotels?|rooms?|stay|stays|resorts?|in|near|at|for|book|booking|cheap|best|budget|luxury|check-?in:?|check-?out:?|tonight|night|nights|today|tomorrow|weekend|this|next|under|price|from|to|till|until|onwards|and|with|a|an|the|some|any|show|find|get|see|need|want|looking|search|compare)\b/gi, " ").replace(/,.*$/, "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
   const cleaned = strip(raw);
   if (cleaned.length >= 3 && cleaned.length <= 40) return canonicalCity(cleaned) || cleaned;
-  if (q3.location?.city) {
-    const loc = String(q3.location.city);
-    return canonicalCity(loc) || loc;
-  }
+  const picked = [q5.destination, q5.city, q5.destCity, q5.location?.destination, q5.location?.city].map((x) => String(x ?? "").trim()).find((x) => x.length >= 3 && x.length <= 40);
+  if (picked) return canonicalCity(picked) || picked;
   return null;
 }
 function stampStayDates(items, checkin, checkout) {
@@ -7469,9 +11530,9 @@ async function withBudget(p, ms, label) {
     clearTimeout(timer);
   }
 }
-function stayDates(q3) {
-  const dep = q3?.travelDates?.depart;
-  const ret = q3?.travelDates?.return;
+function stayDates(q5) {
+  const dep = q5?.travelDates?.depart;
+  const ret = q5?.travelDates?.return;
   const fmt = (d) => d.toISOString().slice(0, 10);
   const base = dep && /\d{4}-\d{2}-\d{2}/.test(dep) ? new Date(dep) : new Date(Date.now() + 7 * 864e5);
   const end = ret && /\d{4}-\d{2}-\d{2}/.test(ret) ? new Date(ret) : new Date(base.getTime() + 864e5);
@@ -7575,6 +11636,7 @@ var init_hotels = __esm({
     init_mmtListing();
     init_rescueFetch();
     init_curlCffiFetch();
+    init_photos();
     init_contract();
     init_httpClient();
     init_bookingDemand();
@@ -7662,11 +11724,11 @@ var init_hotels = __esm({
                   return offers;
                 }
                 renderErr = new AcquisitionError("EMPTY_RESPONSE", `MakeMyTrip rendered listing carried no priced cards for "${city}" (${String(res?.body || "").length}B via ${res?.via || "none"})`);
-              } catch (e) {
-                renderErr = new AcquisitionError("ACCESS_CHALLENGE", `MakeMyTrip rendered listing unavailable: ${String(e?.message || e).slice(0, 90)}`);
+              } catch (e2) {
+                renderErr = new AcquisitionError("ACCESS_CHALLENGE", `MakeMyTrip rendered listing unavailable: ${String(e2?.message || e2).slice(0, 90)}`);
               }
             }
-            const slug4 = city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
+            const slug5 = city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
             const mmtChromeHeaders = {
               "sec-ch-ua": '"Chromium";v="130", "Google Chrome";v="130", "Not?A_Brand";v="99"',
               "sec-ch-ua-mobile": "?0",
@@ -7682,15 +11744,15 @@ var init_hotels = __esm({
             };
             let lastErr = null;
             for (const url of [
-              `https://www.makemytrip.com/hotels-in-${slug4}/`,
-              `https://www.makemytrip.com/hotels/hotels-in-${slug4}/`
+              `https://www.makemytrip.com/hotels-in-${slug5}/`,
+              `https://www.makemytrip.com/hotels/hotels-in-${slug5}/`
             ]) {
               let bigBody = null;
               let r;
               try {
                 r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 25e3, headers: mmtChromeHeaders });
-              } catch (e) {
-                lastErr = new AcquisitionError("SERVER_ERROR", `MakeMyTrip hotels page unreachable: ${String(e?.message || e).slice(0, 70)}`);
+              } catch (e2) {
+                lastErr = new AcquisitionError("SERVER_ERROR", `MakeMyTrip hotels page unreachable: ${String(e2?.message || e2).slice(0, 70)}`);
                 continue;
               }
               if (r.status === 301 || r.status === 302) {
@@ -7749,11 +11811,55 @@ var init_hotels = __esm({
           // The parser is shape-tolerant (walks __NEXT_DATA__ for hotel-shaped rows).
           sourceId: "w_hotels_goibibo",
           priority: 15,
+          // OWNER 23 Nov: MEASURED production failure was TIMEOUT "worker task exceeded 30s" — the direct curl attempts
+          // (hermes + 2 slugs x 2 profiles x 8s) burned the whole budget and the browser rung never got its turn, so a
+          // mandated partner could not appear no matter how often it was probed. The browser rung now runs FIRST with a
+          // fixed 12s slice (it is the only transport that can beat Akamai), and the direct recipes are the fallback.
           timeoutMs: 3e4,
           run: async (ctx) => {
             const city = cityFromQuery(ctx);
             if (!city || city.length < 3) return [];
             const base = city.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
+            const { ownRenderAvailable: browserConfigured } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
+            const mayRescue = browserConfigured() || String(process.env.T1S_FORCE_RESCUE || "") === "1";
+            for (const slug5 of mayRescue ? [`hotels-in-${base}-ct`, `hotels-in-${base}`] : []) {
+              const pageUrl = `https://www.goibibo.com/hotels/${slug5}/`;
+              try {
+                const rr = await rescueFetch(pageUrl, {
+                  timeoutMs: 9e3,
+                  render: true,
+                  maxRungs: 2,
+                  minHtmlBytes: 1e5,
+                  validate: (body) => body.length >= 1e5 && /hotel|\u20b9|check-?in/i.test(body.slice(0, 4e4))
+                });
+                if (rr && rr.body && rr.body.length >= 1e5) {
+                  const st = parseGoibiboHotelSsrState(rr.body);
+                  let rows = st.rows;
+                  if (!rows.length) rows = parseGoibiboHotelsSsr(rr.body);
+                  if (rows.length) {
+                    log.info("Hotels", `Goibibo hotels via ${rr.via}`, { rows: rows.length, bytes: rr.body.length });
+                    rows.sort((a, b) => a.price - b.price);
+                    return rows.slice(0, 40).map((h) => newRawItem(ctx.source, {
+                      title: h.name,
+                      seller: "Goibibo",
+                      sellerUrl: h.url || pageUrl,
+                      currency: "INR",
+                      price: h.price,
+                      attributes: {
+                        image_url: h.image || "",
+                        rating: h.rating !== void 0 ? String(h.rating) : "",
+                        locality: h.locality || "",
+                        city,
+                        price_basis: "per night for 1 room (page's own service date)",
+                        data_note: "Live nightly rates from Goibibo hotel search results (rendered page)"
+                      },
+                      evidence: { sourceUrl: pageUrl, sourceReference: h.url, extractedFields: ["title", "price", "rating", "locality", "image_url"] }
+                    }));
+                  }
+                }
+              } catch {
+              }
+            }
             const tomorrow = new Date(Date.now() + 864e5);
             const dayAfter = new Date(Date.now() + 2 * 864e5);
             const fmt = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
@@ -7770,8 +11876,8 @@ var init_hotels = __esm({
               } else if (hr.status !== 200) {
                 lastHermesErr = new AcquisitionError(hr.status === 403 || hr.status === 429 ? "ACCESS_CHALLENGE" : "SERVER_ERROR", `Goibibo hermes HTTP ${hr.status}`);
               }
-            } catch (e) {
-              lastHermesErr = new AcquisitionError("TIMEOUT", `Goibibo hermes unreachable: ${String(e?.message || e).slice(0, 60)}`);
+            } catch (e2) {
+              lastHermesErr = new AcquisitionError("TIMEOUT", `Goibibo hermes unreachable: ${String(e2?.message || e2).slice(0, 60)}`);
             }
             const giChromeHeaders = {
               "sec-ch-ua": '"Chromium";v="130", "Google Chrome";v="130", "Not?A_Brand";v="99"',
@@ -7796,10 +11902,10 @@ var init_hotels = __esm({
             };
             let lastErr = null;
             const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-            const giDeadline = Date.now() + 7e3;
-            for (const slug4 of attempts) {
+            const giDeadline = Date.now() + 6e3;
+            for (const slug5 of attempts) {
               if (Date.now() > giDeadline) break;
-              const url = `https://www.goibibo.com/hotels/${slug4}/`;
+              const url = `https://www.goibibo.com/hotels/${slug5}/`;
               let bigBody = null;
               for (let attempt = 1; attempt <= 2; attempt++) {
                 if (Date.now() > giDeadline) break;
@@ -7808,8 +11914,8 @@ var init_hotels = __esm({
                 const imp = attempt === 2 ? "safari17_0" : "chrome";
                 try {
                   r = await cffiFetch(url, { impersonate: imp, timeoutMs: 8e3, headers });
-                } catch (e) {
-                  lastErr = new AcquisitionError("SERVER_ERROR", `Goibibo hotels page unreachable (attempt ${attempt}/2): ${String(e?.message || e).slice(0, 80)}`);
+                } catch (e2) {
+                  lastErr = new AcquisitionError("SERVER_ERROR", `Goibibo hotels page unreachable (attempt ${attempt}/2): ${String(e2?.message || e2).slice(0, 80)}`);
                   await sleep(900);
                   continue;
                 }
@@ -7826,6 +11932,22 @@ var init_hotels = __esm({
                 }
                 lastErr = new AcquisitionError("ACCESS_CHALLENGE", `Goibibo hotels Akamai-sampled a ${r.body.length}B stub (attempt ${attempt}/2); ladder retries next search`);
                 await sleep(900);
+              }
+              if (!bigBody && Date.now() < giDeadline + 3e3) {
+                try {
+                  const rr = await rescueFetch(url, {
+                    timeoutMs: 12e3,
+                    render: true,
+                    // a browser is what Akamai wants: put our own render rung first
+                    minHtmlBytes: 1e5,
+                    validate: (body) => body.length >= 1e5 && /hotel|₹|check-?in/i.test(body.slice(0, 4e4))
+                  });
+                  if (rr && rr.body && rr.body.length >= 1e5) {
+                    bigBody = rr.body;
+                    log.info("Hotels", `Goibibo hotels rescued via ${rr.via}`, { bytes: rr.body.length });
+                  }
+                } catch {
+                }
               }
               if (!bigBody) continue;
               const st = parseGoibiboHotelSsrState(bigBody);
@@ -7863,7 +11985,15 @@ var init_hotels = __esm({
               }
               return offers;
             }
-            throw lastErr || lastHermesErr || new AcquisitionError("NOT_FOUND", `Goibibo has no hotels page for "${city}"`, 404);
+            {
+              const { ownRenderEnvNames: ownRenderEnvNames2 } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
+              const mode = ownRenderEnvNames2().mode;
+              throw lastErr || lastHermesErr || new AcquisitionError(
+                "NOT_FOUND",
+                `Goibibo has no hotels page for "${city}" (browser transport: ${mode === "none" ? "NOT CONFIGURED \u2014 set T1S_RENDER_URL or CLOUDFLARE_ACCOUNT_ID+CLOUDFLARE_API_TOKEN" : mode})`,
+                404
+              );
+            }
           }
         },
         {
@@ -7945,24 +12075,45 @@ var init_hotels = __esm({
               const cachedDead = cleartripArtDeadUntil > Date.now();
               let live = false;
               if (!cachedDead) {
-                try {
-                  const ctl = new AbortController();
-                  const t = setTimeout(() => ctl.abort(), 4e3);
-                  const res = await fetch(firstImg, { signal: ctl.signal, redirect: "follow" });
-                  clearTimeout(t);
-                  live = res.status === 200 && String(res.headers.get("content-type") || "").startsWith("image/");
-                } catch {
-                  live = false;
+                const probes = Array.from(
+                  new Set(
+                    rows.map((r) => r.attributes?.image_url || (Array.isArray(r.attributes?.image_urls) ? r.attributes.image_urls[0] : "")).filter((u) => typeof u === "string" && /^https?:\/\//.test(u))
+                  )
+                ).slice(0, 3);
+                for (const probeUrl of probes.length ? probes : [firstImg]) {
+                  try {
+                    const ctl = new AbortController();
+                    const t = setTimeout(() => ctl.abort(), 2500);
+                    const res = await fetch(probeUrl, { signal: ctl.signal, redirect: "follow" });
+                    clearTimeout(t);
+                    if (res.status === 200 && String(res.headers.get("content-type") || "").startsWith("image/")) {
+                      live = true;
+                      break;
+                    }
+                  } catch {
+                  }
                 }
               }
               if (!live) {
                 if (!cachedDead) cleartripArtDeadUntil = Date.now() + 60 * 6e4;
+                const pool2 = photoPool("hotels");
+                const used = /* @__PURE__ */ new Set();
                 for (const r of rows) {
-                  if (r.attributes?.image_url) delete r.attributes.image_url;
-                  if (r.attributes?.image_urls) delete r.attributes.image_urls;
+                  if (!pool2.length) {
+                    if (r.attributes?.image_url) delete r.attributes.image_url;
+                    if (r.attributes?.image_urls) delete r.attributes.image_urls;
+                    continue;
+                  }
+                  const seed = String(r.title || r.attributes?.name || r.identifiers?.vendorProductId || "hotel");
+                  let pick3 = pool2[poolHash(seed) % pool2.length];
+                  for (let step = 1; used.has(pick3) && step <= pool2.length; step += 1) {
+                    pick3 = pool2[(poolHash(seed) + step) % pool2.length];
+                  }
+                  used.add(pick3);
+                  r.attributes = { ...r.attributes || {}, image_url: pick3, image_urls: pick3, image_source: "kind_pool" };
                 }
                 if (!cachedDead) {
-                  log.warn("Hotels worker", "Cleartrip CDN art dead \u2014 images stripped; hourly re-probe will re-arm art (self-healing)", { probe: String(firstImg).slice(0, 80) });
+                  log.warn("Hotels worker", "Cleartrip CDN art dead \u2014 keeping credited kind-pool photos so no card is blank; hourly re-probe re-arms real art", { probe: String(firstImg).slice(0, 80), pool: pool2.length });
                 }
               }
             }
@@ -7997,9 +12148,9 @@ var init_hotels = __esm({
             } catch {
               throw new AcquisitionError("MALFORMED_RESPONSE", "Airbnb deferred state not valid JSON");
             }
-            const results = extractAirbnbSearchResults(deferred);
-            if (results.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "Airbnb deferred state had no stays");
-            const stays = parseAirbnbStays(results);
+            const results2 = extractAirbnbSearchResults(deferred);
+            if (results2.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "Airbnb deferred state had no stays");
+            const stays = parseAirbnbStays(results2);
             if (stays.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "Airbnb results had no parseable stays");
             return stampStayDates(parseAirbnbOffers(stays, ctx.source, city), checkin, checkout);
           }
@@ -8020,10 +12171,10 @@ var init_hotels = __esm({
             if (!bookingDemandConfigured()) {
               throw new AcquisitionError("CAPABILITY_UNAVAILABLE", "Booking.com Demand API credentials missing: apply for Managed Affiliate Partner access, then set BOOKING_DEMAND_AFFILIATE_ID and BOOKING_DEMAND_TOKEN (X-Affiliate-Id + token per Booking.com docs).");
             }
-            const q3 = ctx.query || {};
-            const city = String(q3.cityName || q3.city || q3.destination || q3.rawQuery || "").trim();
-            const checkin = q3?.travelDates?.checkin || q3?.travelDates?.from || new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
-            const checkout = q3?.travelDates?.checkout || q3?.travelDates?.to || new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
+            const q5 = ctx.query || {};
+            const city = String(q5.cityName || q5.city || q5.destination || q5.rawQuery || "").trim();
+            const checkin = q5?.travelDates?.checkin || q5?.travelDates?.from || new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+            const checkout = q5?.travelDates?.checkout || q5?.travelDates?.to || new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
             const payload = await bookingDemandSearch({
               booker: { country: "in", platform: "desktop", travel_purpose: "leisure" },
               checkin,
@@ -8088,26 +12239,74 @@ var init_hotels = __esm({
           sourceId: "w_hotels_booking",
           name: "Hotels worker: Booking.com live rates (worldwide)",
           priority: 10,
+          timeoutMs: 28e3,
           run: async (ctx) => {
             const city = cityFromQuery(ctx);
             if (!city) return [];
             const { checkin, checkout } = stayDates(ctx.query);
             const url = `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(city)}&checkin=${checkin}&checkout=${checkout}&group_adults=2&no_rooms=1`;
             const UA5 = { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" };
-            let cookies = void 0;
-            for (let attempt = 1; attempt <= 3; attempt++) {
-              const r = await cffiFetch(url, { timeoutMs: 2e4, cookies, returnCookies: true, headers: { "Accept-Language": "en-IN,en;q=0.9" } });
-              cookies = r.cookies || cookies;
-              if (r.status !== 200 && r.status !== 202) throw new AcquisitionError("FORBIDDEN", `Booking.com HTTP ${r.status}`, r.status);
-              const items = parseBookingHotels(r.body, ctx.source, url, checkin, checkout);
-              if (items.length) return items;
-              if (looksLikeChallenge(r.body) && attempt < 3) {
-                await new Promise((res) => setTimeout(res, 2500 * attempt));
-                continue;
+            const { ownRenderAvailable: bookingBrowserConfigured } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
+            if (bookingBrowserConfigured() || String(process.env.T1S_FORCE_RESCUE || "") === "1") {
+              try {
+                const rr = await rescueFetch(url, {
+                  timeoutMs: 9e3,
+                  render: true,
+                  maxRungs: 2,
+                  minHtmlBytes: 5e4,
+                  validate: (body) => parseBookingHotels(body, ctx.source, url, checkin, checkout).length > 0
+                });
+                if (rr && rr.body) {
+                  const cards = parseBookingHotels(rr.body, ctx.source, url, checkin, checkout);
+                  if (cards.length) {
+                    log.info("Hotels", `Booking.com via ${rr.via}`, { cards: cards.length });
+                    return cards;
+                  }
+                }
+              } catch {
               }
-              throw new AcquisitionError("ACCESS_CHALLENGE", "Booking.com presented a challenge page (no parseable property cards)");
             }
-            throw new AcquisitionError("EMPTY_RESPONSE", "Booking.com returned no property cards");
+            let cookies = void 0;
+            let directErr = null;
+            try {
+              for (let attempt = 1; attempt <= 2; attempt++) {
+                const r = await cffiFetch(url, { timeoutMs: 6e3, cookies, returnCookies: true, headers: { "Accept-Language": "en-IN,en;q=0.9" } });
+                cookies = r.cookies || cookies;
+                if (r.status !== 200 && r.status !== 202) throw new AcquisitionError("FORBIDDEN", `Booking.com HTTP ${r.status}`, r.status);
+                const items = parseBookingHotels(r.body, ctx.source, url, checkin, checkout);
+                if (items.length) return items;
+                if (looksLikeChallenge(r.body) && attempt < 2) {
+                  await new Promise((res) => setTimeout(res, 1500 * attempt));
+                  continue;
+                }
+                throw new AcquisitionError("ACCESS_CHALLENGE", "Booking.com presented a challenge page (no parseable property cards)");
+              }
+            } catch (e2) {
+              directErr = e2 instanceof AcquisitionError ? e2 : new AcquisitionError("SERVER_ERROR", String(e2?.message || e2).slice(0, 120));
+            }
+            try {
+              const rr = await rescueFetch(url, {
+                timeoutMs: 15e3,
+                render: true,
+                // Booking's edge serves the listing only to a real browser session
+                minHtmlBytes: 5e4,
+                validate: (body) => parseBookingHotels(body, ctx.source, url, checkin, checkout).length > 0
+              });
+              if (rr && rr.body) {
+                const rescued = parseBookingHotels(rr.body, ctx.source, url, checkin, checkout);
+                if (rescued.length) {
+                  log.info("Hotels", `Booking.com rescued via ${rr.via}`, { cards: rescued.length });
+                  return rescued;
+                }
+              }
+            } catch {
+            }
+            {
+              const { ownRenderEnvNames: ownRenderEnvNames2 } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
+              const mode = ownRenderEnvNames2().mode;
+              const suffix = mode === "none" ? " (browser transport NOT CONFIGURED \u2014 set T1S_RENDER_URL or CLOUDFLARE_ACCOUNT_ID+CLOUDFLARE_API_TOKEN)" : ` (browser transport: ${mode})`;
+              throw directErr ? new AcquisitionError(directErr.failureClass, `${String(directErr.message).slice(0, 160)}${suffix}`, directErr.status) : new AcquisitionError("EMPTY_RESPONSE", `Booking.com returned no property cards${suffix}`);
+            }
           }
         },
         {
@@ -8146,17 +12345,17 @@ var init_hotels = __esm({
             }
             let items;
             let lastErr = null;
-            const hcDeadline = Date.now() + 7e3;
+            const hcDeadline = Date.now() + (Number(process.env.T1S_HOTELSCOM_BUDGET_MS) || 18e3);
             for (const imp of ["chrome", "chrome_android", "safari17_0"]) {
               const left = hcDeadline - Date.now();
               if (left < 2500) break;
               try {
                 items = await withBudget(expediaGroupSearch(ctx, "hotels.com", imp, city, checkin, checkout), left, "Hotels.com");
                 break;
-              } catch (e) {
-                lastErr = e;
-                const cls = String(e?.failureClass);
-                if (cls !== "ACCESS_CHALLENGE" && cls !== "RATE_LIMITED" && cls !== "TIMEOUT") throw e;
+              } catch (e2) {
+                lastErr = e2;
+                const cls = String(e2?.failureClass);
+                if (cls !== "ACCESS_CHALLENGE" && cls !== "RATE_LIMITED" && cls !== "TIMEOUT") throw e2;
               }
             }
             if (!items) {
@@ -8183,7 +12382,7 @@ var init_hotels = __esm({
             if (!geo) return [];
             const d = 0.06;
             const bbox = `${(geo.lat - d).toFixed(4)},${(geo.lon - d).toFixed(4)},${(geo.lat + d).toFixed(4)},${(geo.lon + d).toFixed(4)}`;
-            const q3 = overpassHotelQuery(bbox);
+            const q5 = overpassHotelQuery(bbox);
             const mirrors = [
               "https://overpass.osm.ch/api/interpreter",
               "https://overpass-api.de/api/interpreter",
@@ -8196,7 +12395,7 @@ var init_hotels = __esm({
               try {
                 const r = await ctx.fetch(mirror, {
                   method: "POST",
-                  body: `data=${encodeURIComponent(q3)}`,
+                  body: `data=${encodeURIComponent(q5)}`,
                   headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
                   expectJson: true,
                   timeoutMs: 12e3
@@ -8209,8 +12408,8 @@ var init_hotels = __esm({
                 json = JSON.parse(r.body);
                 usedUrl = mirror;
                 break;
-              } catch (e) {
-                lastErr = e;
+              } catch (e2) {
+                lastErr = e2;
               }
             }
             if (!json) throw lastErr || new AcquisitionError("SERVER_ERROR", "All Overpass mirrors failed");
@@ -8256,8 +12455,8 @@ var init_hotels = __esm({
             const { checkin, checkout } = stayDates(ctx.query);
             let cityId = agodaCityIdCache.get(city.toLowerCase());
             if (!cityId) {
-              for (const slug4 of agodaCitySlugs(city)) {
-                const r = await cffiFetch(`https://www.agoda.com/city/${slug4}.html`, {
+              for (const slug5 of agodaCitySlugs(city)) {
+                const r = await cffiFetch(`https://www.agoda.com/city/${slug5}.html`, {
                   impersonate: "chrome",
                   timeoutMs: 6e3,
                   headers: { Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" }
@@ -8387,8 +12586,8 @@ var init_hotels = __esm({
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
             let lastBody = "";
-            for (const path11 of oyoCityPaths(city)) {
-              const r = await cffiFetch(`${OYO_WEB_URL}/${path11}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
+            for (const path13 of oyoCityPaths(city)) {
+              const r = await cffiFetch(`${OYO_WEB_URL}/${path13}/?checkin=${ddmmyyyy3(checkin)}&checkout=${ddmmyyyy3(checkout)}&guests=2&rooms=1`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" }
@@ -8398,7 +12597,7 @@ var init_hotels = __esm({
               if (r.status !== 200) continue;
               const state = parseOyoPreloadedState(r.body);
               const hotels = parseOyoHotels(state || {});
-              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path11 });
+              if (hotels.length) return parseOyoOffers(hotels, ctx.source, city, { checkin, checkout, path: path13 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `OYO has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `OYO city page HTTP ${lastStatus}: ${lastBody}`, lastStatus);
@@ -8418,8 +12617,8 @@ var init_hotels = __esm({
             if (!city || city.length < 3) return [];
             const { checkin, checkout } = stayDates(ctx.query);
             let lastStatus = 0;
-            for (const path11 of emtCityPaths(city)) {
-              const r = await cffiFetch(`https://www.easemytrip.com/${path11}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
+            for (const path13 of emtCityPaths(city)) {
+              const r = await cffiFetch(`https://www.easemytrip.com/${path13}/?checkin=${ddmmyyyyDash(checkin)}&checkout=${ddmmyyyyDash(checkout)}&c=IN&num_rooms=1&adults=2`, {
                 impersonate: "chrome",
                 timeoutMs: 3e4,
                 headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" }
@@ -8430,7 +12629,7 @@ var init_hotels = __esm({
               if (!items.length) continue;
               const links = parseEmtHotelLinks(r.body);
               const hotels = parseEmtHotels(items, links);
-              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path11 });
+              if (hotels.length) return parseEmtOffers(hotels, ctx.source, city, { checkin, checkout, path: path13 });
             }
             if (lastStatus === 404) throw new AcquisitionError("EMPTY_RESPONSE", `EaseMyTrip has no city page for "${city}"`);
             if (lastStatus !== 0) throw new AcquisitionError("SERVER_ERROR", `EaseMyTrip city page HTTP ${lastStatus}`, lastStatus);
@@ -8498,13 +12697,13 @@ var init_hotels = __esm({
 // server/workers/parsers/ixigoFlights.ts
 function ixigoRouteTokens(from, to, fromCode, toCode, iata = {}) {
   const iataOf = (city, code) => code && /^[A-Z]{3}$/.test(code) ? code.toUpperCase() : iata[city.toLowerCase().trim()] || null;
-  const slug4 = (city) => city.toLowerCase().trim().replace(/\s+/g, "_");
-  const fromTok = iataOf(from, fromCode) || slug4(from);
-  const toTok = iataOf(to, toCode) || slug4(to);
+  const slug5 = (city) => city.toLowerCase().trim().replace(/\s+/g, "_");
+  const fromTok = iataOf(from, fromCode) || slug5(from);
+  const toTok = iataOf(to, toCode) || slug5(to);
   const alts = [];
   const altIata = iataOf(from, fromCode);
   if (altIata && altIata !== fromTok) alts.push(altIata);
-  if (altIata) alts.push(slug4(from));
+  if (altIata) alts.push(slug5(from));
   if (fromTok.includes("_")) alts.push(fromTok.replace(/_/g, "-"));
   return { fromTok, toTok, alts };
 }
@@ -8527,31 +12726,31 @@ function parseIxigoFlights(nextData2, fromCode, toCode) {
   const entries2 = nextData2?.props?.pageProps?.cheapFlightsData;
   if (!Array.isArray(entries2)) return [];
   const flights = [];
-  for (const e of entries2) {
-    const airline = String(e.airline || "").trim();
-    const fare = Number(e.fare);
+  for (const e2 of entries2) {
+    const airline = String(e2.airline || "").trim();
+    const fare = Number(e2.fare);
     if (!airline || !Number.isFinite(fare) || fare <= 0) continue;
-    const legs2 = ixigoLegs(String(e.flightNumber || ""));
+    const legs2 = ixigoLegs(String(e2.flightNumber || ""));
     if (!legs2.length) continue;
     if (fromCode && legs2[0].from !== fromCode.toUpperCase()) continue;
     if (toCode && legs2[legs2.length - 1].to !== toCode.toUpperCase()) continue;
     const fn = legs2.map((l) => l.flightNo).join("+");
     let duration = null;
-    const dur = parseInt(String(e.duration ?? ""), 10);
+    const dur = parseInt(String(e2.duration ?? ""), 10);
     if (Number.isFinite(dur) && dur > 0) duration = dur;
     flights.push({
       airline,
-      airlineCode: e.airlineCode ? String(e.airlineCode) : null,
+      airlineCode: e2.airlineCode ? String(e2.airlineCode) : null,
       flightNumber: fn,
       fare: Math.round(fare),
       // ISO dates (owner 24 Oct): the old DD-MM-YYYY strings broke the
       // flight-number+time compare grouping against other sellers' ISO dates.
-      departureDate: ixigoIsoDate(String(e.departure_date || e.date || "")),
-      departureTime: e.departure_time ? String(e.departure_time) : null,
-      arrivalDate: e.arrival_date ? ixigoIsoDate(String(e.arrival_date)) : null,
-      arrivalTime: e.arrival_time ? String(e.arrival_time) : null,
+      departureDate: ixigoIsoDate(String(e2.departure_date || e2.date || "")),
+      departureTime: e2.departure_time ? String(e2.departure_time) : null,
+      arrivalDate: e2.arrival_date ? ixigoIsoDate(String(e2.arrival_date)) : null,
+      arrivalTime: e2.arrival_time ? String(e2.arrival_time) : null,
       durationMinutes: duration,
-      stops: Number.isFinite(Number(e.numOfStops)) ? Number(e.numOfStops) : null,
+      stops: Number.isFinite(Number(e2.numOfStops)) ? Number(e2.numOfStops) : null,
       legs: legs2
     });
   }
@@ -8635,14 +12834,14 @@ function akasaConfigured() {
 function akasaMissingEnv() {
   return akasaConfigured() ? [] : ["AKASA_BEARER"];
 }
-function akasaLowFareUrl(q3) {
+function akasaLowFareUrl(q5) {
   const params = new URLSearchParams({
-    origin: q3.origin.toUpperCase(),
-    destination: q3.destination.toUpperCase(),
-    startDate: q3.startDate,
-    endDate: q3.endDate || q3.startDate,
+    origin: q5.origin.toUpperCase(),
+    destination: q5.destination.toUpperCase(),
+    startDate: q5.startDate,
+    endDate: q5.endDate || q5.startDate,
     numberOfPassengers: "1",
-    currencyCode: (q3.currency || "INR").toUpperCase()
+    currencyCode: (q5.currency || "INR").toUpperCase()
   });
   return `${AKASA_BASE}/api/ibe/availability/v2/search?${params.toString()}`;
 }
@@ -8662,10 +12861,10 @@ function akasaLowFares(payload) {
   }
   return out;
 }
-async function akasaFetchLowFares(q3, fetchImpl = fetch) {
+async function akasaFetchLowFares(q5, fetchImpl = fetch) {
   const token = (process.env.AKASA_BEARER || "").trim();
   if (!token) throw new Error("AKASA_BEARER_NOT_CONFIGURED");
-  const url = akasaLowFareUrl(q3);
+  const url = akasaLowFareUrl(q5);
   const res = await fetchImpl(url, {
     method: "GET",
     headers: {
@@ -8675,12 +12874,12 @@ async function akasaFetchLowFares(q3, fetchImpl = fetch) {
       Referer: "https://www.akasaair.com/"
     }
   });
-  const text = await res.text();
+  const text2 = await res.text();
   if (res.status === 403) throw new Error("AKASA_EDGE_403");
-  if (!res.ok) throw new Error(`AKASA_${res.status}: ${text.slice(0, 160)}`);
+  if (!res.ok) throw new Error(`AKASA_${res.status}: ${text2.slice(0, 160)}`);
   let parsed = null;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text2);
   } catch {
     throw new Error("AKASA_MALFORMED_RESPONSE");
   }
@@ -8695,10 +12894,10 @@ var init_akasaIbe = __esm({
 
 // server/workers/parsers/bookingProbe.ts
 function bookingGate(status, body) {
-  const text = String(body || "");
+  const text2 = String(body || "");
   if (status === 202 || status === 403 || status === 405 || status === 429) return "access_challenge";
-  if (/human verification|are you a robot|captcha|access denied|unusual traffic/i.test(text.slice(0, 4e3))) return "access_challenge";
-  if (text.trim().length < 500) return "empty";
+  if (/human verification|are you a robot|captcha|access denied|unusual traffic/i.test(text2.slice(0, 4e3))) return "access_challenge";
+  if (text2.trim().length < 500) return "empty";
   return "ok";
 }
 function bookingGateMessage(vertical, status, gate) {
@@ -8740,7 +12939,7 @@ function parseEmtFareCalendar(jsonText, wantDate) {
   }
   return fares;
 }
-function emtFareItems(fares, source, route, wantDate, fromCode = "", toCode = "") {
+function emtFareItems(fares, source, route2, wantDate, fromCode = "", toCode = "") {
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const airline = (code) => code && EMT_AIRLINES[code] ? EMT_AIRLINES[code] : null;
   const exact = fares.find((f) => f.date === wantDate && airline(f.airlineCode));
@@ -8748,9 +12947,9 @@ function emtFareItems(fares, source, route, wantDate, fromCode = "", toCode = ""
   const chosen = exact || upcoming[0];
   if (!chosen) return [];
   const al = airline(chosen.airlineCode);
-  const emtSearchUrl = `https://www.easemytrip.com/flight-search?searchParams=${encodeURIComponent(`${fromCode}-${route.from}|${toCode}-${route.to}|${chosen.date}`)}`;
+  const emtSearchUrl = `https://www.easemytrip.com/flight-search?searchParams=${encodeURIComponent(`${fromCode}-${route2.from}|${toCode}-${route2.to}|${chosen.date}`)}`;
   const isExact = exact ? chosen.date === exact.date : false;
-  const routeLabel = `${route.from} \u2192 ${route.to}`;
+  const routeLabel = `${route2.from} \u2192 ${route2.to}`;
   return [newRawItem(source, {
     title: `${al.name} ${routeLabel} ${isExact ? `on ${chosen.date}` : `(cheapest upcoming, ${chosen.date})`} from \u20B9${chosen.fare}`,
     brand: al.name,
@@ -8758,7 +12957,7 @@ function emtFareItems(fares, source, route, wantDate, fromCode = "", toCode = ""
     currency: "INR",
     seller: "EaseMyTrip",
     sellerUrl: emtSearchUrl,
-    travel: { route: `${route.from.toLowerCase()} to ${route.to.toLowerCase()}` },
+    travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}` },
     attributes: {
       route: routeLabel,
       travel_date: chosen.date,
@@ -8768,7 +12967,7 @@ function emtFareItems(fares, source, route, wantDate, fromCode = "", toCode = ""
       data_note: `Fare acquired via EaseMyTrip fare calendar on ${today2}; the ticket is SOLD by EaseMyTrip (seller). Cheapest carrier fare for this route/date; may change at checkout.`,
       image: ""
     },
-    identifiers: { sku: `emt-${chosen.airlineCode}-${route.from}-${route.to}-${chosen.date.replace(/\//g, "-")}` },
+    identifiers: { sku: `emt-${chosen.airlineCode}-${route2.from}-${route2.to}-${chosen.date.replace(/\//g, "-")}` },
     evidence: {
       sourceUrl: "https://flightservice-seo.easemytrip.com/EmtAppService/FareCalendar/FillCalendarDataByMonth",
       extractedFields: ["bookMsg (fare)", "AirlineCode", "fulDate"]
@@ -8912,10 +13111,10 @@ function parseEmtAirbus(jsonText) {
   }
   return out;
 }
-function emtAirbusItems(flights, source, route, fromCode, toCode, dateIso, fromCountry = "India", toCountry = "India", cap = 60) {
+function emtAirbusItems(flights, source, route2, fromCode, toCode, dateIso, fromCountry = "India", toCountry = "India", cap = 60) {
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const routeLabel = `${route.from} \u2192 ${route.to}`;
-  const emtListing = `https://www.easemytrip.com/flight-search/listing?srch=${fromCode}-${encodeURIComponent(route.from)}-${encodeURIComponent(fromCountry || "India")}%7C${toCode}-${encodeURIComponent(route.to)}-${encodeURIComponent(toCountry || "India")}%7C${dateIso.split("-").reverse().join("/")}&px=1-0-0&cbn=Economy&isow=true&isdm=true`;
+  const routeLabel = `${route2.from} \u2192 ${route2.to}`;
+  const emtListing = `https://www.easemytrip.com/flight-search/listing?srch=${fromCode}-${encodeURIComponent(route2.from)}-${encodeURIComponent(fromCountry || "India")}%7C${toCode}-${encodeURIComponent(route2.to)}-${encodeURIComponent(toCountry || "India")}%7C${dateIso.split("-").reverse().join("/")}&px=1-0-0&cbn=Economy&isow=true&isdm=true`;
   const seen = /* @__PURE__ */ new Set();
   const items = [];
   for (const f of flights.sort((a, b) => a.fare - b.fare)) {
@@ -8932,7 +13131,7 @@ function emtAirbusItems(flights, source, route, fromCode, toCode, dateIso, fromC
       currency: "INR",
       seller: "EaseMyTrip",
       sellerUrl: emtListing,
-      travel: { route: `${route.from.toLowerCase()} to ${route.to.toLowerCase()}`, date: dateIso },
+      travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}`, date: dateIso },
       attributes: {
         route: routeLabel,
         airline: alName,
@@ -9002,7 +13201,7 @@ async function kiwiSearch(fromIata, toIata, dateIso) {
   const itineraries = root.itineraries || [];
   return { itineraries, total: root.metadata?.itinerariesCount ?? itineraries.length };
 }
-function kiwiItems(itineraries, source, route, fromCode, toCode, dateIso, cap = 60) {
+function kiwiItems(itineraries, source, route2, fromCode, toCode, dateIso, cap = 60) {
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const out = [];
   const seen = /* @__PURE__ */ new Set();
@@ -9026,7 +13225,7 @@ function kiwiItems(itineraries, source, route, fromCode, toCode, dateIso, cap = 
     if (!fare || fare <= 0) continue;
     const rawUrl = it.bookingOptions?.edges?.[0]?.node?.bookingUrl || "";
     const bookingUrl = rawUrl.startsWith("http") ? rawUrl : rawUrl ? `https://www.kiwi.com${rawUrl}` : "";
-    const routeLabel = `${route.from} \u2192 ${route.to}`;
+    const routeLabel = `${route2.from} \u2192 ${route2.to}`;
     const alNames = [...new Set((it.sector?.carriers || []).map((c) => c.name))].join(" + ");
     out.push(newRawItem(source, {
       title: `${alNames || al0.name} ${flightNoKey} \xB7 ${routeLabel}`.slice(0, 200),
@@ -9035,7 +13234,7 @@ function kiwiItems(itineraries, source, route, fromCode, toCode, dateIso, cap = 
       currency: it.price?.currency?.code || "INR",
       seller: "Kiwi.com",
       sellerUrl: bookingUrl || `https://www.kiwi.com/en/search/results/${fromCode.toLowerCase()}/${toCode.toLowerCase()}/${dateIso}`,
-      travel: { route: `${route.from.toLowerCase()} to ${route.to.toLowerCase()}`, date: dateIso, seatType: "economy" },
+      travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}`, date: dateIso, seatType: "economy" },
       attributes: {
         route: routeLabel,
         travel_date: dateIso,
@@ -9212,7 +13411,7 @@ function indigoItems(flights, source, fromCity, toCity, fromCode, toCode, depart
     const key = `${f.flightNo}|${f.depTime || ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const route = `${fromCity} to ${toCity}`.toLowerCase();
+    const route2 = `${fromCity} to ${toCity}`.toLowerCase();
     const dep = f.depTime ? `, departs ${f.depTime}` : "";
     const arr = f.arrTime ? `, arrives ${f.arrTime}` : "";
     const deeplink = `https://www.goindigo.in/flight-booking/booking?journeyType=One%20Way&from=${fromCode}&to=${toCode}&depart=${departIso}&pax=A1`;
@@ -9223,9 +13422,9 @@ function indigoItems(flights, source, fromCity, toCity, fromCode, toCode, depart
       currency: f.fareCurrency === "USD" ? "USD" : "INR",
       seller: "IndiGo",
       sellerUrl: deeplink,
-      travel: { route, seatType: f.cabin || "Economy", date: departIso },
+      travel: { route: route2, seatType: f.cabin || "Economy", date: departIso },
       attributes: {
-        route,
+        route: route2,
         flight_no: f.flightNo || "",
         from_iata: fromCode,
         to_iata: toCode,
@@ -9236,7 +13435,7 @@ function indigoItems(flights, source, fromCity, toCity, fromCode, toCode, depart
         seats_left: f.seatsLeft !== void 0 ? String(f.seatsLeft) : "",
         price_basis: `fare returned by IndiGo's own flight-search API for ${departIso}`
       },
-      identifiers: { sku: `indigo-${f.flightNo}-${route.replace(/\s+/g, "-")}-${departIso}` },
+      identifiers: { sku: `indigo-${f.flightNo}-${route2.replace(/\s+/g, "-")}-${departIso}` },
       evidence: {
         sourceUrl: "https://api-prod-mobile-skyplus6e.goindigo.in/flightsearch/v1/flight/search",
         extractedFields: ["flightNumber", "totalFare", "departureTime", "arrivalTime"]
@@ -9303,10 +13502,10 @@ async function indigoWebFareCalendar(cffiFetch2, fromCode, toCode, depIso) {
     const d = JSON.parse(r.body);
     const low = d?.data?.lowFares;
     if (!Array.isArray(low)) return [];
-    return low.filter((e) => e?.date && Number(e?.price) > 0).map((e) => ({
-      date: String(e.date).slice(0, 10),
-      price: Math.round(Number(e.price)),
-      category: String(e.category || "")
+    return low.filter((e2) => e2?.date && Number(e2?.price) > 0).map((e2) => ({
+      date: String(e2.date).slice(0, 10),
+      price: Math.round(Number(e2.price)),
+      category: String(e2.category || "")
     }));
   } catch {
     return [];
@@ -9316,7 +13515,7 @@ function indigoDayFareItems(fares, source, fromCity, toCity, fromCode, toCode, d
   const exact = fares.find((f) => f.date === depIso);
   if (!exact || exact.price <= 0) return [];
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const route = `${fromCity} to ${toCity}`.toLowerCase();
+  const route2 = `${fromCity} to ${toCity}`.toLowerCase();
   const deeplink = `https://www.goindigo.in/flight-booking/booking?journeyType=One%20Way&from=${fromCode}&to=${toCode}&depart=${depIso}&pax=A1`;
   return [newRawItem(source, {
     title: `IndiGo ${fromCode} to ${toCode} on ${depIso} from \u20B9${exact.price}`,
@@ -9325,7 +13524,7 @@ function indigoDayFareItems(fares, source, fromCity, toCity, fromCode, toCode, d
     currency: "INR",
     seller: "IndiGo",
     sellerUrl: deeplink,
-    travel: { route, seatType: "Economy", date: depIso },
+    travel: { route: route2, seatType: "Economy", date: depIso },
     attributes: {
       route: `${fromCity} \u2192 ${toCity}`,
       travel_date: depIso,
@@ -9374,7 +13573,7 @@ function aertripDepartParam(depIso) {
 }
 function aertripSearchUrl(fromCode, toCode, depIso, cabin = "economy") {
   const depart = aertripDepartParam(depIso);
-  const q3 = new URLSearchParams({
+  const q5 = new URLSearchParams({
     trip_type: "single",
     adult: "1",
     child: "0",
@@ -9385,11 +13584,11 @@ function aertripSearchUrl(fromCode, toCode, depIso, cabin = "economy") {
     depart,
     pType: "flight"
   });
-  return `${AERTRIP_API}/search?${q3.toString()}`;
+  return `${AERTRIP_API}/search?${q5.toString()}`;
 }
 function aertripResultsUrl(sid, group, displayGroupId = 1) {
-  const q3 = new URLSearchParams({ sid: String(sid), display_group_id: String(displayGroupId), vcodes_grp: String(group) });
-  return `${AERTRIP_API}/results?${q3.toString()}`;
+  const q5 = new URLSearchParams({ sid: String(sid), display_group_id: String(displayGroupId), vcodes_grp: String(group) });
+  return `${AERTRIP_API}/results?${q5.toString()}`;
 }
 function aertripDeeplink(fromCode, toCode, depIso, cabin = "economy") {
   const depart = aertripDepartParam(depIso);
@@ -9568,18 +13767,18 @@ var init_akasaFlights = __esm({
 
 // server/workers/parsers/budgetAirFlights.ts
 function budgetAirCalendarUrl(fromCode, toCode, currency = "INR") {
-  const q3 = new URLSearchParams({ departureCode: fromCode, arrivalCode: toCode, currency });
-  return `${BUDGETAIR_CALENDAR_URL}?${q3.toString()}`;
+  const q5 = new URLSearchParams({ departureCode: fromCode, arrivalCode: toCode, currency });
+  return `${BUDGETAIR_CALENDAR_URL}?${q5.toString()}`;
 }
 function parseBudgetAirCalendar(body) {
   const root = body ?? {};
   const list = Array.isArray(root.response) ? root.response : Array.isArray(body) ? body : [];
   const out = [];
-  for (const e of list) {
-    if (!e || typeof e !== "object") continue;
-    const date = String(e.date ?? "");
+  for (const e2 of list) {
+    if (!e2 || typeof e2 !== "object") continue;
+    const date = String(e2.date ?? "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-    const raw = e.totalPrice;
+    const raw = e2.totalPrice;
     const price2 = typeof raw === "number" ? raw : parseFloat(String(raw ?? ""));
     if (!Number.isFinite(price2) || price2 <= 0) continue;
     out.push({ date, price: price2 });
@@ -9633,7 +13832,7 @@ function monOf(dateIso) {
   if (!m) return null;
   const mm = Number(m[2]);
   if (mm < 1 || mm > 12) return null;
-  return { dd: m[3], mon: MONTHS[mm - 1], yy: m[1].slice(2) };
+  return { dd: m[3], mon: MONTHS2[mm - 1], yy: m[1].slice(2) };
 }
 function esc(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -9645,7 +13844,7 @@ function repairEtraveliDeeplink(shareableUrl, opts) {
   if (!want) return raw;
   const from = String(opts.fromCode || "").toUpperCase();
   const to = String(opts.toCode || "").toUpperCase();
-  const pathRe = new RegExp(`/${esc(from)}${esc(to)}(\\d{2})(${MONTHS.join("|")})`, "i");
+  const pathRe = new RegExp(`/${esc(from)}${esc(to)}(\\d{2})(${MONTHS2.join("|")})`, "i");
   const pathHit = pathRe.exec(raw);
   let out = raw;
   if (pathHit) {
@@ -9667,10 +13866,10 @@ function repairEtraveliDeeplink(shareableUrl, opts) {
   }
   return raw;
 }
-var MONTHS;
+var MONTHS2;
 var init_deeplinkDate = __esm({
   "server/affiliate/deeplinkDate.ts"() {
-    MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+    MONTHS2 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   }
 });
 
@@ -9712,9 +13911,9 @@ function etraveliFlightFare(f) {
   if (!Number.isFinite(value) || value <= 0) return { fare: NaN, currency };
   return { fare: value / 100, currency };
 }
-function etraveliFlightsItems(flights, brand, source, route, fromCode, toCode, dateIso, searchPath, cap = 40) {
+function etraveliFlightsItems(flights, brand, source, route2, fromCode, toCode, dateIso, searchPath, cap = 40) {
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const routeLabel = `${route.from} \u2192 ${route.to}`;
+  const routeLabel = `${route2.from} \u2192 ${route2.to}`;
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const f of flights) {
@@ -9733,8 +13932,8 @@ function etraveliFlightsItems(flights, brand, source, route, fromCode, toCode, d
     const carrier = String(segs[0].marketingCarrier?.name || carrierCode || brand.brand);
     const flightNos = segs.map((s) => {
       const code = String(s.marketingCarrier?.code || "");
-      const num12 = String(s.flightNumber || "");
-      return num12.startsWith(code) && code ? num12 : `${code}${num12}`;
+      const num15 = String(s.flightNumber || "");
+      return num15.startsWith(code) && code ? num15 : `${code}${num15}`;
     }).join("-");
     const depTime = String(segs[0].departuredAt || "").slice(11, 16);
     const arrTime = String(segs[segs.length - 1].arrivedAt || "").slice(11, 16);
@@ -9753,7 +13952,7 @@ function etraveliFlightsItems(flights, brand, source, route, fromCode, toCode, d
       currency: "INR",
       seller: brand.brand,
       sellerUrl: deeplink,
-      travel: { route: `${route.from.toLowerCase()} to ${route.to.toLowerCase()}`, date: dateIso, seatType: "economy" },
+      travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}`, date: dateIso, seatType: "economy" },
       attributes: {
         route: routeLabel,
         travel_date: dateIso,
@@ -10455,6 +14654,142 @@ fragment Flights on Trip {
   }
 });
 
+// server/workers/parsers/agodaFlights.ts
+function agodaFlightsSrpUrl(fromCode, toCode, dateIso) {
+  return `https://www.agoda.com/flights/search?origin=${fromCode}&destination=${toCode}&departDate=${dateIso}&adults=1&cabinType=Economy`;
+}
+function agodaSearchBody(fromCode, toCode, dateIso, page = 1) {
+  return {
+    flightsRequestId: crypto.randomUUID(),
+    passengers: [{ number: 1, passengerType: 1 }],
+    trips: [{
+      id: 1,
+      priority: 1,
+      pagination: { size: 20, number: page },
+      sort: { field: 8, direction: 0 },
+      filter: { cabinType: 4, stops: [], isMixedCabinClassAllowed: true, hackerFare: { disabled: false } },
+      slices: [{
+        id: 1,
+        departureDate: dateIso,
+        origin: [{ code: fromCode, type: 1 }],
+        destination: [{ code: toCode, type: 1 }]
+      }]
+    }],
+    supportedFeatures: [
+      "QuickSort",
+      "CrossOutPrice",
+      "Streaming",
+      "HackerFare",
+      "OnlineBanking",
+      "SupportChildrenInfants",
+      "TripProtectionMerchant",
+      "Agency",
+      "DisablePublishSearchMessage",
+      "IncompletePassportRequired",
+      "VirtualInterlining"
+    ],
+    context: {
+      clientInfo: { applicationName: "DesktopWeb", clientVersion: "1.0", userId: crypto.randomUUID(), origin: "IN", pageTypeId: 5501 },
+      userSettings: { currencyCode: "INR", language: "en-us", languageId: 1, priceView: 304 },
+      sessionInfo: { cid: 1917399, id: "npcudwpurarmgh1b3wmv5zc4", searchEngineClicks: null },
+      debugInfo: {},
+      trafficMessageInfo: { shouldSendTrafficMessage: false },
+      requestInfo: { currentRetryAttempt: 0, requestId: crypto.randomUUID() },
+      funnel: 0
+    }
+  };
+}
+function parseAgodaFlights(body) {
+  const root = body ?? {};
+  const trips = root.trips;
+  if (!Array.isArray(trips)) return [];
+  const out = [];
+  for (const t of trips) {
+    const bundles = (t ?? {}).bundles;
+    if (Array.isArray(bundles)) out.push(...bundles.filter(Boolean));
+  }
+  return out;
+}
+function agodaBundleFare(bundle) {
+  const first = (bundle.bundlePrice || [])[0];
+  const price2 = first?.price;
+  if (!price2 || typeof price2 !== "object") return { fare: NaN, currency: "" };
+  const curKey = Object.keys(price2).find((k) => k.toLowerCase() === "inr");
+  if (!curKey) {
+    const anyKey = Object.keys(price2)[0] || "";
+    return { fare: NaN, currency: anyKey.toUpperCase() };
+  }
+  const fare = Number(price2[curKey]?.display?.perBook?.allInclusive);
+  return { fare: Number.isFinite(fare) ? fare : NaN, currency: "INR" };
+}
+function agodaFlightsItems(bundles, source, route2, fromCode, toCode, dateIso, cap = 40) {
+  const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const b of bundles) {
+    if (out.length >= cap) break;
+    const segs = (b.outboundSlice?.segments || []).filter(Boolean);
+    if (segs.length === 0) continue;
+    if (String(segs[0].originAirport || "") !== fromCode) continue;
+    if (String(segs[segs.length - 1].destinationAirport || "") !== toCode) continue;
+    const depDay = String(segs[0].departDateTime || "").slice(0, 10);
+    if (depDay !== dateIso) continue;
+    const { fare, currency } = agodaBundleFare(b);
+    if (currency !== "INR") continue;
+    if (!Number.isFinite(fare) || fare < 500 || fare > 5e5) continue;
+    const carrierCode = String(b.itineraries?.[0]?.itineraryInfo?.ticketingAirline || segs[0].carrierCode || "");
+    const carrier = segs[0].carrierContent?.carrierName || b.itineraries?.[0]?.itineraryInfo?.ticketingCarrierContent?.carrierName || carrierCode || "Agoda";
+    const flightNos = segs.map((s) => `${s.carrierCode || carrierCode || ""}${s.flightNumber || ""}`).join("-");
+    const depTime = String(segs[0].departDateTime || "").slice(11, 16);
+    const arrTime = String(segs[segs.length - 1].arrivalDateTime || "").slice(11, 16);
+    const stops = segs.length - 1;
+    const dur = Number(b.outboundSlice?.duration || 0) || void 0;
+    const key = `${flightNos}|${depTime}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const routeLabel = `${route2.from} \u2192 ${route2.to}`;
+    const itineraryId = String(b.itineraries?.[0]?.itineraryInfo?.id || "");
+    out.push(newRawItem(source, {
+      title: `${carrier} ${flightNos} \xB7 ${routeLabel}`.slice(0, 200),
+      brand: String(carrier).slice(0, 80),
+      price: Math.round(fare),
+      currency: "INR",
+      seller: "Agoda",
+      sellerUrl: agodaFlightsSrpUrl(fromCode, toCode, dateIso),
+      travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}`, date: dateIso, seatType: "economy" },
+      attributes: {
+        route: routeLabel,
+        travel_date: dateIso,
+        airline: String(carrier),
+        airline_code: carrierCode,
+        flight_number: flightNos,
+        departure: String(depTime),
+        arrival: String(arrTime),
+        stops: String(stops),
+        ...dur ? { duration_minutes: String(dur) } : {},
+        ...segs[0].cabinClassContent?.cabinClass ? { cabin: segs[0].cabinClassContent.cabinClass } : {},
+        ...b.itineraries?.[0]?.itineraryInfo?.availableSeats != null ? { seats_left: String(b.itineraries[0].itineraryInfo.availableSeats) } : {},
+        price_basis: `live all-inclusive ${stops === 0 ? "nonstop" : `${stops}-stop`} fare observed on Agoda's flight search on ${today2} (Agoda is the selling website)`,
+        data_note: `Fare acquired via Agoda's SearchUnbundled flight API on ${today2}; the ticket is SOLD by Agoda. Price may change at checkout.`
+      },
+      identifiers: { sku: `agoda-${flightNos}-${dateIso}-${depTime}`.slice(0, 120) },
+      evidence: {
+        sourceUrl: AGODA_SEARCH_URL,
+        sourceReference: (itineraryId || b.key || "").slice(0, 160),
+        extractedFields: ["trips[].bundles[].bundlePrice[0].price.inr.display.perBook.allInclusive", "outboundSlice.segments[].carrierCode/flightNumber/departDateTime", "outboundSlice.duration"]
+      }
+    }));
+  }
+  return out;
+}
+var AGODA_SEARCH_URL;
+var init_agodaFlights = __esm({
+  "server/workers/parsers/agodaFlights.ts"() {
+    init_contract();
+    AGODA_SEARCH_URL = "https://www.agoda.com/api/gw/flight/SearchUnbundled?";
+  }
+});
+
 // server/workers/parsers/yatraFlights.ts
 function yatraTriggerUrl(from, to, depIso, countryFrom = "IN", countryTo = "IN") {
   const [y, m, d] = depIso.split("-");
@@ -10473,8 +14808,8 @@ function yatraCalendarUrl(from, to, fromIso, toIso) {
 function airlineName(code, map) {
   const n = map?.[code];
   if (typeof n === "string" && n.trim()) return n.trim();
-  const e = EMT_AIRLINES[code];
-  if (e?.name) return e.name;
+  const e2 = EMT_AIRLINES[code];
+  if (e2?.name) return e2.name;
   return code;
 }
 function hhmm2(iso2, hm) {
@@ -10634,12 +14969,79 @@ var init_yatraFlights = __esm({
 });
 
 // server/workers/parsers/goibiboFlights.ts
+function parseGoibiboSchedule(html, source, pageUrl, fromCity, toCity) {
+  let root = null;
+  const m = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (m) {
+    try {
+      root = JSON.parse(m[1]);
+    } catch {
+      root = null;
+    }
+  }
+  const listing = root?.props?.pageProps?.data?.state?.Listing?.listingResponse;
+  const jm = listing?.journeyMap || {};
+  const keys = Object.keys(jm);
+  if (!keys.length) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const key of keys) {
+    const seg = jm[key] || {};
+    const legs2 = String(key).split("|");
+    const first = legs2[0] || "";
+    const parts = first.split("$");
+    const flightNo2 = String(parts[3] || "").replace(/_/g, " ").trim();
+    const when = String(parts[2] || "").trim();
+    const serviceDate = (when.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || "";
+    const stops = Number(seg.stops ?? legs2.length - 1);
+    const airline = stripTags2(String(seg.journeyHeader || seg.airlineNamesOnly || "")).trim() || EMT_AIRLINES[String((seg.airlineCodes || [])[0] || "")]?.name || "Flight";
+    const depT = String(seg.depTime || "").trim();
+    const arrT = String(seg.arrTime || "").trim();
+    if (!depT || !arrT) continue;
+    const dur = seg.duration && (seg.duration.h || seg.duration.m) ? `${seg.duration.h || "00"}h ${seg.duration.m || "00"}m` : "";
+    const seats = String(seg.seatsLeft || "").replace(/[^0-9]/g, "");
+    const dedupe = `${flightNo2}|${depT}|${arrT}|${serviceDate}`;
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    out.push(newRawItem(source, {
+      title: `${airline} ${flightNo2} ${fromCity} \u2192 ${toCity} ${stops ? `(${stops} stop${stops > 1 ? "s" : ""})` : "non-stop"}${serviceDate ? ` on ${serviceDate}` : ""}`.replace(/\s+/g, " ").slice(0, 200),
+      brand: airline,
+      seller: "Goibibo",
+      sellerUrl: pageUrl,
+      travel: { route: `${fromCity.toLowerCase()} to ${toCity.toLowerCase()}`, ...serviceDate ? { date: serviceDate } : {} },
+      availability: "unknown",
+      attributes: {
+        airline,
+        flight_number: flightNo2,
+        departure: depT,
+        arrival: arrT,
+        stops: String(stops),
+        ...dur ? { duration: dur } : {},
+        ...seats ? { seats_available: seats } : {},
+        origin: String(seg.depCityCd || parts[0] || ""),
+        destination: String(seg.arrCityCd || "") || String(toCity),
+        ...serviceDate ? { schedule_date: serviceDate } : {},
+        price_basis: "live_fares_unavailable",
+        seller_presence: "true",
+        booking_cta: "Check live fare",
+        data_note: `Goibibo's own route page publishes this flight's schedule (times, stops, airline) but no fare for it${serviceDate ? ` on its ${serviceDate} listing` : ""}; no price is claimed here. The button opens Goibibo's own dated search.`,
+        image: ""
+      },
+      identifiers: { sku: `gi-sched-${dedupe}`.replace(/[^A-Za-z0-9.-]/g, "-") },
+      evidence: {
+        sourceUrl: pageUrl,
+        extractedFields: ["state.Listing.listingResponse.journeyMap (times, stops, airline, seats) \u2014 no fare published"]
+      }
+    }));
+  }
+  return out;
+}
 function goibiboRouteUrl(fromCity, toCity) {
-  const slug4 = (c) => {
+  const slug5 = (c) => {
     const k = String(c).toLowerCase().trim().replace(/\s*\([^)]*\)/g, "").trim();
     return (SLUG_ALIASES[k] || k).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   };
-  return `https://www.goibibo.com/flights/${slug4(fromCity)}-to-${slug4(toCity)}-flights/`;
+  return `https://www.goibibo.com/flights/${slug5(fromCity)}-to-${slug5(toCity)}-flights/`;
 }
 function stripTags2(s) {
   return String(s).replace(/<[^>]*>/g, "").trim();
@@ -10674,13 +15076,17 @@ function parseGoibiboSsr(html, source, pageUrl, fromCity, toCity) {
   const jm = listing?.journeyMap?.data || {};
   const groups = listing?.journeys?.allJourneys;
   if (!Array.isArray(groups) || !groups.length) return [];
-  const journeys = Array.isArray(groups[0]) ? groups[0] : [];
+  const journeys = (Array.isArray(groups[0]) ? groups.flat(1) : groups).filter((j) => j && typeof j === "object");
+  const seenKeys = /* @__PURE__ */ new Set();
   const out = [];
   for (const j of journeys) {
     const price2 = Number(j.fare);
     if (!Number.isFinite(price2) || price2 <= 0) continue;
     const keys = Array.isArray(j.journeyKeys) ? j.journeyKeys : [];
     if (!keys.length) continue;
+    const dedupeKey = String(keys[0]);
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
     const legs2 = String(keys[0]).split("|");
     const firstKey = legs2[0];
     const lastKey = legs2[legs2.length - 1];
@@ -10692,8 +15098,21 @@ function parseGoibiboSsr(html, source, pageUrl, fromCity, toCity) {
     const flightNo2 = stripTags2(String(j.flightNumber || j.simpleAirlineHeading?.cd || "")).slice(0, 40);
     const depT = String(firstSeg.depTime || "");
     const arrT = String(lastSeg?.arrTime || "");
+    const seatRaw = [
+      j.seatsLeft,
+      j.seats,
+      j.availableSeats,
+      j.seatsAvailable,
+      firstSeg?.seatsLeft,
+      firstSeg?.seats,
+      firstSeg?.availableSeats,
+      firstSeg?.seatsAvailable
+    ].find((v) => v !== void 0 && v !== null && String(v).trim() !== "");
+    const seats = seatRaw === void 0 ? "" : String(seatRaw).replace(/[^0-9]/g, "");
     const routeLabel = `${fromCity} \u2192 ${toCity}`;
-    const dateLabel = fareDate ? `on ${fareDate}` : "";
+    const keyDate = (String(firstKey).match(/(\d{4})-(\d{2})-(\d{2})/) || []).slice(1).join("-");
+    const rowDate = keyDate || fareDate;
+    const dateLabel = rowDate ? `on ${rowDate}` : "";
     out.push(newRawItem(source, {
       title: `${name} ${flightNo2} ${routeLabel} ${stops ? `(${stops} stop${stops > 1 ? "s" : ""})` : "non-stop"} ${dateLabel}`.slice(0, 200),
       brand: name,
@@ -10701,18 +15120,19 @@ function parseGoibiboSsr(html, source, pageUrl, fromCity, toCity) {
       currency: "INR",
       seller: "Goibibo",
       sellerUrl: pageUrl,
-      travel: { route: `${fromCity.toLowerCase()} to ${toCity.toLowerCase()}`, date: fareDate },
+      travel: { route: `${fromCity.toLowerCase()} to ${toCity.toLowerCase()}`, date: rowDate },
       attributes: {
         airline: name,
         flight_number: flightNo2,
         ...depT ? { departure: depT } : {},
         ...arrT ? { arrival: arrT } : {},
         stops: String(stops),
+        ...seats ? { seats_available: seats } : {},
         origin: String(firstSeg.depCityCd || ""),
-        destination: String(lastSeg?.arrCityCd || ""),
+        destination: String(lastSeg?.arrCityCd || "") || String(toCity),
         ...firstSeg.duration ? { duration: `${firstSeg.duration.h || "00"}h ${firstSeg.duration.m || "00"}m` } : {},
         price_basis: `total Goibibo fare for 1 adult from Goibibo's own route-page listing on ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`,
-        data_note: `Fare acquired from Goibibo's server-rendered route page on ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}${fareDate ? ` for its service date ${fareDate}` : ""}; booking continues on Goibibo's own website.`,
+        data_note: `Fare acquired from Goibibo's server-rendered route page on ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}${rowDate ? ` for its service date ${rowDate}` : ""}; booking continues on Goibibo's own website.`,
         image: ""
       },
       identifiers: { sku: `gi-${keys[0]}`.replace(/[^A-Za-z0-9$|.:-]/g, "-") },
@@ -10777,6 +15197,113 @@ var init_goibiboFlights = __esm({
   }
 });
 
+// server/workers/parsers/goibiboFareCalendar.ts
+function goibiboDeviceId() {
+  return "94338e88-73de-4bc6-b77c-b1baf7fdb58f";
+}
+function goibiboFareCalendarUrl(fromCode, toCode, depCompact) {
+  const did = goibiboDeviceId();
+  return `https://flights-cb.goibibo.com/api/fareCalendar?apiCallTimestamp=${Date.now()}&crId=${did}&it=${fromCode}-${toCode}-${depCompact}&tripType=O&pfm=DESKTOP&src=desktop&region=in&cur=INR&currency=INR&language=eng&pax=A-1_C-0_I-0&cc=E&cmpId=&dfs=0&forwardFlowRequired=true&shd=true&sortBy=rhino`;
+}
+function goibiboCalendarHeaders(fromCode, toCode, depCompact) {
+  const did = goibiboDeviceId();
+  return {
+    Accept: "application/json",
+    "app-ver": "1.0.0",
+    "device-id": did,
+    "entity-name": "india",
+    os: "Windows",
+    domain: "in",
+    "user-country": "IN",
+    currency: "INR",
+    mcid: did,
+    region: "in",
+    pfm: "DESKTOP",
+    src: "desktop",
+    "profile-type": "b2c",
+    Origin: "https://www.goibibo.com",
+    Referer: `https://www.goibibo.com/flight/search?itinerary=${fromCode}-${toCode}-${depCompact}`
+  };
+}
+function keyToIso(key) {
+  if (!/^\d{6}$/.test(key)) return null;
+  const dd = Number(key.slice(0, 2));
+  const mm = Number(key.slice(2, 4));
+  const yy = Number(key.slice(4, 6));
+  if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
+  const year = 2e3 + yy;
+  const iso2 = `${year}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+  const check = /* @__PURE__ */ new Date(`${iso2}T00:00:00Z`);
+  if (Number.isNaN(check.getTime()) || check.getUTCDate() !== dd || check.getUTCMonth() !== mm - 1) return null;
+  return iso2;
+}
+function parseGoibiboFareCalendar(body) {
+  let d;
+  try {
+    d = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const fares = d?.fares;
+  if (!fares || typeof fares !== "object") return [];
+  const out = [];
+  for (const [key, fRaw] of Object.entries(fares)) {
+    const dt = keyToIso(key);
+    if (!dt) continue;
+    const pr = Number(String(fRaw?.fr ?? "").replace(/[^\d.]/g, ""));
+    if (!Number.isFinite(pr) || pr <= 0) continue;
+    const airline = fRaw?.airlineInfo?.name ? String(fRaw.airlineInfo.name) : void 0;
+    out.push({ dt, pr, airline, label: String(fRaw?.txt || "") });
+  }
+  return out;
+}
+function goibiboSearchUrl(fromCode, toCode, depIso) {
+  const depCompact = String(depIso || "").replace(/-/g, "");
+  return `https://www.goibibo.com/flight/search/?tripType=O&itinerary=${fromCode}-${toCode}-${depCompact}&paxType=A-1_C-0_I-0&cabinClass=E&sTime=0&forwardFlowRequired=true&intl=false&ssr=false`;
+}
+function goibiboDayFareItems(fares, source, fromCity, toCity, fromCode, toCode, depIso) {
+  const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const exact = fares.find((f) => f.dt === depIso);
+  const upcoming = [...fares].filter((f) => f.dt >= today2).sort((a, b) => a.pr - b.pr);
+  const chosen = exact || upcoming[0];
+  if (!chosen) return [];
+  const isExact = Boolean(exact);
+  const routeLabel = `${fromCity} \u2192 ${toCity}`;
+  const airlineLabel = chosen.airline ? ` (${chosen.airline})` : "";
+  return [newRawItem(source, {
+    title: `Goibibo ${routeLabel} ${isExact ? `on ${chosen.dt}` : `(cheapest upcoming, ${chosen.dt})`} from \u20B9${Math.round(chosen.pr)}${airlineLabel}`,
+    brand: "Goibibo",
+    price: Math.round(chosen.pr),
+    currency: "INR",
+    seller: "Goibibo",
+    sellerUrl: goibiboSearchUrl(fromCode, toCode, chosen.dt),
+    travel: { route: `${fromCity.toLowerCase()} to ${toCity.toLowerCase()}`, date: chosen.dt },
+    attributes: {
+      route: routeLabel,
+      travel_date: chosen.dt,
+      departure_date: chosen.dt,
+      airline: chosen.airline || "",
+      fare_detail: chosen.airline ? `lowest ${chosen.airline} economy fare published by Goibibo for ${chosen.dt}` : `lowest economy fare published by Goibibo for ${chosen.dt}`,
+      fare_class: chosen.airline ? `lowest economy fare on Goibibo's calendar, flown by ${chosen.airline}` : "lowest economy fare on Goibibo's fare calendar",
+      // Machine-readable for the cards (website + Flutter app read the same field), with the full sentence in
+      // data_note so no client has to parse prose.
+      price_basis: isExact ? "live_fare" : "cheapest_upcoming_fare",
+      data_note: `Lowest Goibibo fare from the fare-calendar API on ${today2} for this route${isExact ? " and date" : " within the returned calendar window"}. Fare acquired from Goibibo's fare calendar on ${today2} (date label "${chosen.label}"); the calendar publishes the per-date lowest fare and the cheapest airline only, so no flight number or time is claimed. Booking continues on Goibibo's own search page.`,
+      image: ""
+    },
+    identifiers: { sku: `gi-${fromCode}-${toCode}-${chosen.dt}` },
+    evidence: {
+      sourceUrl: goibiboFareCalendarUrl(fromCode, toCode, String(chosen.dt).replace(/-/g, "")),
+      extractedFields: ["per-date lowest INR fare", "cheapest airline name", "date label"]
+    }
+  })];
+}
+var init_goibiboFareCalendar = __esm({
+  "server/workers/parsers/goibiboFareCalendar.ts"() {
+    init_contract();
+  }
+});
+
 // server/workers/parsers/mmtFareCalendar.ts
 function mmtFareCalendarUrl(fromCode, toCode, depCompact) {
   return `https://flights-cb.makemytrip.com/api/fareCalendar?apiCallTimestamp=${Date.now()}&crId=${mmtCrid()}&it=${fromCode}-${toCode}-${depCompact}&tripType=O&pfm=DESKTOP&src=desktop&region=in&cur=INR&currency=INR&language=eng&pax=A-1_C-0_I-0&cc=E&cmpId=&dfs=0&forwardFlowRequired=true&shd=true&sortBy=rhino`;
@@ -10804,7 +15331,7 @@ function mmtCalendarHeaders(fromCode, toCode, depCompact) {
     Referer: `https://www.makemytrip.com/flight/search?itinerary=${fromCode}-${toCode}-${depCompact}`
   };
 }
-function keyToIso(key) {
+function keyToIso2(key) {
   if (!/^\d{6}$/.test(key)) return null;
   const dd = Number(key.slice(0, 2));
   const mm = Number(key.slice(2, 4));
@@ -10827,7 +15354,7 @@ function parseMmtFareCalendar(body) {
   if (!fares || typeof fares !== "object") return [];
   const out = [];
   for (const [key, fRaw] of Object.entries(fares)) {
-    const dt = keyToIso(key);
+    const dt = keyToIso2(key);
     if (!dt) continue;
     const pr = Number(String(fRaw?.fr ?? "").replace(/[^\d.]/g, ""));
     if (!Number.isFinite(pr) || pr <= 0) continue;
@@ -11285,7 +15812,7 @@ function airIndiaFaresBody(origin, destination, departureDate) {
   });
 }
 function airIndiaSearchUrl(fromCode, toCode, depIso) {
-  return `https://www.airindia.com/in/en/ibe/booking.html?origin=${fromCode}&destination=${toCode}&departDate=${depIso}#/availability/departure`;
+  return `https://www.airindia.com/?origin=${fromCode}&destination=${toCode}&departDate=${depIso}&tripType=O&cabinClass=ECONOMY&adults=1`;
 }
 function parseAirIndiaFares(body) {
   let d;
@@ -11405,9 +15932,9 @@ function parseAirIndiaSchedules(body, wantDateIso) {
     const last = legs2[legs2.length - 1];
     const depTime = localHm2(first?.origin?.departureLocalTime);
     const arrTime = localHm2(last?.destination?.arrivalLocalTime);
-    const num12 = String(first?.flightNumber || "").trim();
+    const num15 = String(first?.flightNumber || "").trim();
     const carrier = String(first?.carrierCode || "AI");
-    if (!depTime || !arrTime || !num12) continue;
+    if (!depTime || !arrTime || !num15) continue;
     const validity = first?.validityPeriod || {};
     const starts = String(validity.start || "").slice(0, 10);
     const ends = String(validity.end || "").slice(0, 10);
@@ -11420,7 +15947,7 @@ function parseAirIndiaSchedules(body, wantDateIso) {
     }
     const durSecs = Number(entry?.duration ?? first?.flightDuration);
     out.push({
-      flightNo: `${carrier}${num12}`,
+      flightNo: `${carrier}${num15}`,
       dateIso: wantDateIso,
       depTime,
       arrTime,
@@ -12058,14 +16585,14 @@ function parseSiaChatStream(stream) {
   const re = /data:\s*(\{[\s\S]*?\})\s*(?=\ndata:|$)/g;
   let m;
   while (m = re.exec(stream || "")) {
-    let e;
+    let e2;
     try {
-      e = JSON.parse(m[1]);
+      e2 = JSON.parse(m[1]);
     } catch {
       continue;
     }
-    if (e?.type !== "tool-output-available" || !e.output?.data?.results) continue;
-    for (const res of e.output.data.results) {
+    if (e2?.type !== "tool-output-available" || !e2.output?.data?.results) continue;
+    for (const res of e2.output.data.results) {
       for (const d of res?.data || []) {
         for (const f of d?.fares || []) {
           const fare = Number(String(f.fare || "").replace(/[^\d.]/g, ""));
@@ -12094,14 +16621,14 @@ function siaRouteInvalid(stream) {
   const re = /data:\s*(\{[\s\S]*?\})\s*(?=\ndata:|$)/g;
   let m;
   while (m = re.exec(stream || "")) {
-    let e;
+    let e2;
     try {
-      e = JSON.parse(m[1]);
+      e2 = JSON.parse(m[1]);
     } catch {
       continue;
     }
-    if (e?.type !== "tool-output-available" || !e.output?.data?.airportDetails) continue;
-    const det = e.output.data.airportDetails[0];
+    if (e2?.type !== "tool-output-available" || !e2.output?.data?.airportDetails) continue;
+    const det = e2.output.data.airportDetails[0];
     if (det && (det.originInfo?.isValidAirportCode === false || det.destinationInfo?.isValidAirportCode === false)) return true;
   }
   return false;
@@ -12528,7 +17055,7 @@ var init_cathayTsp = __esm({
 // server/workers/parsers/britishAirwaysPaa.ts
 function baIntegrityToken(dep, from, to) {
   const raw = `${dep.toUpperCase()}${from.toUpperCase()}${to}`;
-  const hex = (0, import_node_crypto2.createHash)("sha256").update(raw).digest("hex");
+  const hex = (0, import_node_crypto3.createHash)("sha256").update(raw).digest("hex");
   return Buffer.from(hex, "hex").toString("base64");
 }
 function baDeeplink(from, to, dep) {
@@ -12629,10 +17156,10 @@ function baFlightItems(flights, source, fromCity, toCity, fromCode, toCode, dep)
     }
   }));
 }
-var import_node_crypto2, BA_AVAILABILITY_API, BA_GRANT_API, BA_CABIN_HELPER, BA_FLIGHTLIST, isoTime2;
+var import_node_crypto3, BA_AVAILABILITY_API, BA_GRANT_API, BA_CABIN_HELPER, BA_FLIGHTLIST, isoTime2;
 var init_britishAirwaysPaa = __esm({
   "server/workers/parsers/britishAirwaysPaa.ts"() {
-    import_node_crypto2 = require("node:crypto");
+    import_node_crypto3 = require("node:crypto");
     init_contract();
     BA_AVAILABILITY_API = "https://www.britishairways.com/api/sc4/badotcomadapter-paa/rs/v1/flightavailability/search";
     BA_GRANT_API = "https://www.britishairways.com/api/grant";
@@ -16468,8 +20995,8 @@ fragment EGDSBasicSectionHeadingFragment on EGDSBasicSectionHeading {
 });
 
 // server/workers/parsers/expediaFlights.ts
-function listingPrice(L) {
-  for (const row of L?.priceDisplay?.rows || []) {
+function listingPrice(L2) {
+  for (const row of L2?.priceDisplay?.rows || []) {
     for (const el of row?.elements || []) {
       if (el?.__typename === "FlightsPriceMessageItem") {
         const m = String(el?.price?.text || "").replace(/\s/g, "").match(/(₹|\$|€|£)?([\d,]+(?:\.\d+)?)/);
@@ -16482,14 +21009,14 @@ function listingPrice(L) {
   }
   return 0;
 }
-function listingTimeline(L) {
-  for (const s of L?.flightsShoppingOfferContent?.secondarySection || []) {
+function listingTimeline(L2) {
+  for (const s of L2?.flightsShoppingOfferContent?.secondarySection || []) {
     if (s?.__typename === "FlightShoppingCardDurationTimeline" || s?.start && s?.end) return s;
   }
   return null;
 }
-function listingAirlineName(L) {
-  for (const s of L?.flightsShoppingOfferContent?.secondarySection || []) {
+function listingAirlineName(L2) {
+  for (const s of L2?.flightsShoppingOfferContent?.secondarySection || []) {
     if (s?.__typename !== "EGDSTextSection") continue;
     for (const c of s?.contents || []) {
       const t = String(c?.text || "").trim();
@@ -16498,14 +21025,14 @@ function listingAirlineName(L) {
   }
   return "";
 }
-function listingLogo(L) {
-  const g = L?.flightsShoppingOfferContent?.graphic;
+function listingLogo(L2) {
+  const g = L2?.flightsShoppingOfferContent?.graphic;
   const url = g?.url?.value || g?.url?.relativePath || "";
   return String(url || "").replace(/^http:/, "https:");
 }
-function listingLegs(L) {
+function listingLegs(L2) {
   const legs2 = [];
-  const sections = (L?.journeys || [])[0]?.detailsAndFares?.content?.sections || [];
+  const sections = (L2?.journeys || [])[0]?.detailsAndFares?.content?.sections || [];
   for (const sec of sections) {
     if (sec?.__typename !== "FlightsJourneyDetailsInformation" && !sec?.content) continue;
     for (const jd of sec?.content || []) {
@@ -16543,11 +21070,11 @@ function listingLegs(L) {
   }
   return legs2;
 }
-function listingDuration(L) {
-  const tl = listingTimeline(L);
+function listingDuration(L2) {
+  const tl = listingTimeline(L2);
   const pm = String(tl?.primaryMessage?.text || "").trim();
   if (pm) return pm;
-  const sections = (L?.journeys || [])[0]?.detailsAndFares?.content?.sections || [];
+  const sections = (L2?.journeys || [])[0]?.detailsAndFares?.content?.sections || [];
   for (const sec of sections) {
     for (const jd of sec?.content || []) {
       for (const js of jd?.journeySections || []) {
@@ -16566,7 +21093,7 @@ function parseStops(v) {
   if (Number.isFinite(n)) return n === 0 ? "non-stop" : `${n} stop${n > 1 ? "s" : ""}`;
   return String(v);
 }
-function parseExpediaFlights(body, source, route, dateIso, srpUrl, fx, cap = 40) {
+function parseExpediaFlights(body, source, route2, dateIso, srpUrl, fx, cap = 40) {
   let d;
   try {
     d = JSON.parse(body);
@@ -16575,24 +21102,24 @@ function parseExpediaFlights(body, source, route, dateIso, srpUrl, fx, cap = 40)
   }
   const listings = d?.data?.flightsSearch?.listingResult?.listings || [];
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const routeLabel = `${route.from} \u2192 ${route.to}`;
+  const routeLabel = `${route2.from} \u2192 ${route2.to}`;
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  for (const L of listings) {
-    if (!L || !L.priceDisplay || !L.flightsShoppingOfferContent) continue;
-    const usd = listingPrice(L);
+  for (const L2 of listings) {
+    if (!L2 || !L2.priceDisplay || !L2.flightsShoppingOfferContent) continue;
+    const usd = listingPrice(L2);
     if (!usd) continue;
-    const tl = listingTimeline(L);
-    const legs2 = listingLegs(L);
+    const tl = listingTimeline(L2);
+    const legs2 = listingLegs(L2);
     const dep = legs2[0]?.dep || String(tl?.start?.primary || "").trim();
     const arr = (legs2[legs2.length - 1] || {}).arr || String(tl?.end?.primary || "").trim();
     if (!dep || !arr) continue;
-    const airline = listingAirlineName(L) || (legs2[0]?.flightNo || "").slice(0, 2);
+    const airline = listingAirlineName(L2) || (legs2[0]?.flightNo || "").slice(0, 2);
     if (!airline) continue;
     const flightNos = legs2.map((l) => l.flightNo).filter(Boolean);
     const flightNo2 = flightNos.join("/");
     const stops = parseStops(tl?.stops);
-    const duration = listingDuration(L);
+    const duration = listingDuration(L2);
     const depAirport = legs2[0]?.depAirport || "";
     const arrAirport = legs2[legs2.length - 1]?.arrAirport || "";
     const aircraft = legs2.map((l) => l.aircraft).filter(Boolean)[0] || "";
@@ -16609,7 +21136,7 @@ function parseExpediaFlights(body, source, route, dateIso, srpUrl, fx, cap = 40)
       currency: "USD",
       dataNote: `Live fare observed on Expedia flight search on ${today2}; listed in USD on expedia.com (FX rate unavailable, price unconverted). Fare may change at checkout.`
     };
-    const logo = listingLogo(L);
+    const logo = listingLogo(L2);
     out.push(newRawItem(source, {
       title: `${airline}${flightNo2 ? ` ${flightNo2}` : ""} \xB7 ${routeLabel}`,
       brand: airline,
@@ -16617,7 +21144,7 @@ function parseExpediaFlights(body, source, route, dateIso, srpUrl, fx, cap = 40)
       currency,
       seller: "Expedia",
       sellerUrl: srpUrl,
-      travel: { route: `${route.from.toLowerCase()} to ${route.to.toLowerCase()}`, date: dateIso },
+      travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}`, date: dateIso },
       attributes: {
         route: routeLabel,
         ...flightNo2 ? { flight_number: flightNo2 } : {},
@@ -16650,6 +21177,12 @@ var init_expediaFlights = __esm({
 });
 
 // server/workers/verticals/flights.ts
+var flights_exports = {};
+__export(flights_exports, {
+  expandCityToken: () => expandCityToken,
+  flightsWorker: () => flightsWorker,
+  routeFromQuery: () => routeFromQuery
+});
 function expandCityToken(token) {
   const t = token.trim();
   if (!t) return t;
@@ -16772,8 +21305,8 @@ async function etraveliBrandSearch(ctx, brand) {
         headers,
         body: JSON.stringify(etraveliSearchBody(brand, from, to, dep, offset))
       });
-    } catch (e) {
-      if (page === 0) throw new AcquisitionError("SERVER_ERROR", `${brand.brand} SearchOnResultPage unreachable: ${String(e?.message || e)}`);
+    } catch (e2) {
+      if (page === 0) throw new AcquisitionError("SERVER_ERROR", `${brand.brand} SearchOnResultPage unreachable: ${String(e2?.message || e2)}`);
       break;
     }
     if (r.status === 403 || r.status === 429) {
@@ -16818,8 +21351,10 @@ var init_flights = __esm({
     init_akasaFlights();
     init_budgetAirFlights();
     init_etraveliFlights();
+    init_agodaFlights();
     init_yatraFlights();
     init_goibiboFlights();
+    init_goibiboFareCalendar();
     init_mmtFareCalendar();
     init_aixLowFares();
     init_aixTripStatus();
@@ -16967,7 +21502,7 @@ var init_flights = __esm({
               const gut = JSON.parse(rGut.body || "{}");
               if (!gut.STK) throw new Error("GUT STK missing");
               stk = gut.STK;
-            } catch (e) {
+            } catch (e2) {
               stk = "";
             }
             if (stk) {
@@ -17156,27 +21691,27 @@ var init_flights = __esm({
                 `Akasa IBE needs ${akasaMissingEnv().join(", ")}: the endpoint (prod-bl.qp.akasaair.com/api/ibe/availability/v2/search) answers 403 to our egress and requires an authorised Cognito bearer token.`
               );
             }
-            const route = routeFromQuery(String(ctx.query.rawQuery || ctx.query.entityName || ""));
-            if (!route?.fromCode || !route?.toCode) return [];
+            const route2 = routeFromQuery(String(ctx.query.rawQuery || ctx.query.entityName || ""));
+            if (!route2?.fromCode || !route2?.toCode) return [];
             const day = ctx.query?.travelDates?.depart && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.travelDates.depart) ? ctx.query.travelDates.depart : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
             let fares = [];
             try {
-              fares = await akasaFetchLowFares({ origin: route.fromCode, destination: route.toCode, startDate: day, endDate: day });
-            } catch (e) {
-              const msg = String(e?.message || e);
+              fares = await akasaFetchLowFares({ origin: route2.fromCode, destination: route2.toCode, startDate: day, endDate: day });
+            } catch (e2) {
+              const msg = String(e2?.message || e2);
               if (msg.includes("AKASA_EDGE_403")) throw new AcquisitionError("ACCESS_CHALLENGE", "Akasa IBE edge-blocked (403) for this egress; token present but the host refuses our IPs.");
               if (msg.includes("AKASA_BEARER_NOT_CONFIGURED")) throw new AcquisitionError("CAPABILITY_UNAVAILABLE", "AKASA_BEARER missing");
               throw new AcquisitionError("MALFORMED_RESPONSE", `Akasa IBE failed: ${msg.slice(0, 140)}`);
             }
             const forDay = fares.filter((f) => f.date === day);
             return forDay.slice(0, 3).map((f) => newRawItem(ctx.source, {
-              title: `Akasa Air lowest fare ${route.fromCode} to ${route.toCode} on ${f.date}`,
+              title: `Akasa Air lowest fare ${route2.fromCode} to ${route2.toCode} on ${f.date}`,
               price: f.price,
               currency: "INR",
               seller: "Akasa Air",
               sellerUrl: `https://www.akasaair.com/`,
               availability: "in_stock",
-              travel: { route: `${route.from.toLowerCase()} to ${route.to.toLowerCase()}`, date: f.date },
+              travel: { route: `${route2.from.toLowerCase()} to ${route2.to.toLowerCase()}`, date: f.date },
               attributes: {
                 ...f.taxesAndFees ? { taxes_and_fees: String(f.taxesAndFees) } : {},
                 ...f.available ? { seats_listed: String(f.available) } : {},
@@ -17185,7 +21720,7 @@ var init_flights = __esm({
               },
               evidence: {
                 sourceUrl: `https://www.akasaair.com/flights`,
-                sourceReference: `akasa-ibe:${route.fromCode}-${route.toCode}-${f.date}`,
+                sourceReference: `akasa-ibe:${route2.fromCode}-${route2.toCode}-${f.date}`,
                 rawFingerprint: "",
                 extractedFields: ["title", "price"]
               }
@@ -17292,8 +21827,8 @@ var init_flights = __esm({
                 status = r.status;
                 if (status > 0 && status !== 429 && status < 500) break;
                 lastErr.push(`${a.label}: HTTP ${status}`);
-              } catch (e) {
-                lastErr.push(`${a.label}: ${String(e?.message || e).slice(0, 100)}`);
+              } catch (e2) {
+                lastErr.push(`${a.label}: ${String(e2?.message || e2).slice(0, 100)}`);
                 status = 0;
               }
             }
@@ -17384,8 +21919,8 @@ var init_flights = __esm({
                   tStatus = r.status;
                   if (tStatus === 200) break;
                   tErr.push(`${a}: HTTP ${tStatus}`);
-                } catch (e) {
-                  tErr.push(`${a}: ${String(e?.message || e).slice(0, 90)}`);
+                } catch (e2) {
+                  tErr.push(`${a}: ${String(e2?.message || e2).slice(0, 90)}`);
                 }
               }
               if (tStatus !== 200) {
@@ -17422,8 +21957,8 @@ var init_flights = __esm({
                 status = r.status;
                 if (status > 0 && status !== 429 && status < 500) break;
                 lastErr.push(`${a.label}: HTTP ${status}`);
-              } catch (e) {
-                lastErr.push(`${a.label}: ${String(e?.message || e).slice(0, 100)}`);
+              } catch (e2) {
+                lastErr.push(`${a.label}: ${String(e2?.message || e2).slice(0, 100)}`);
                 status = 0;
               }
             }
@@ -17499,8 +22034,8 @@ var init_flights = __esm({
                 status = r.status;
                 if (status > 0 && status !== 429 && status < 500) break;
                 lastErr.push(`${a.label}: HTTP ${status}`);
-              } catch (e) {
-                lastErr.push(`${a.label}: ${String(e?.message || e).slice(0, 100)}`);
+              } catch (e2) {
+                lastErr.push(`${a.label}: ${String(e2?.message || e2).slice(0, 100)}`);
                 status = 0;
               }
             }
@@ -17618,8 +22153,8 @@ var init_flights = __esm({
                 status = r.status;
                 if (status > 0 && status !== 429 && status < 500) break;
                 lastErr.push(`${a.label}: HTTP ${status}`);
-              } catch (e) {
-                lastErr.push(`${a.label}: ${String(e?.message || e).slice(0, 100)}`);
+              } catch (e2) {
+                lastErr.push(`${a.label}: ${String(e2?.message || e2).slice(0, 100)}`);
                 status = 0;
               }
             }
@@ -17701,8 +22236,8 @@ var init_flights = __esm({
                 status = r.status;
                 if (status > 0 && status !== 429 && status < 500) break;
                 lastErr.push(`${a.label}: results HTTP ${status}`);
-              } catch (e) {
-                lastErr.push(`${a.label}: ${String(e?.message || e).slice(0, 100)}`);
+              } catch (e2) {
+                lastErr.push(`${a.label}: ${String(e2?.message || e2).slice(0, 100)}`);
                 status = 0;
               }
             }
@@ -18190,14 +22725,20 @@ var init_flights = __esm({
           }
         },
         {
-          // Goibibo LIVE (17 Oct 2026): the SPA search tarpits on datacenter IPs, but
-          // the SEO route landing pages are SERVER-RENDERED with the full listing
-          // state in __NEXT_DATA__ (props.pageProps.data.state.listing): real per-flight
-          // total INR fares, airline names, times, stops, and the page's own service
-          // date (itinerary DEL-BOM-20/10/2026). Every offer is labelled with that
-          // real date. Discovered via browser recon + verified browserless.
+          // Goibibo LIVE, TWO surfaces (owner 23 Nov: "goibibo flights add kro").
+          //
+          // (a) FARE CALENDAR (new 23 Nov 2026): flights-cb.goibibo.com/api/fareCalendar is open browserless
+          //     and publishes the per-date LOWEST INR fare with the cheapest airline named (verified live
+          //     from the sandbox: IDR-DEL 28 Nov 2026 -> Rs 7,337 Air India Express, 327 date keys). Until
+          //     this, Goibibo was the only flight seller in the answer with NO price at all.
+          // (b) SEO ROUTE PAGE (17 Oct 2026): server-rendered per-flight schedule (airline, flight number,
+          //     times) out of __NEXT_DATA__, but DATE-BLIND - it always serves one far-future service date.
+          //     Kept for the schedule row, and for the honest no-fare presence card on a date it lacks.
+          //
+          // Neither surface may make Goibibo vanish: a priced calendar row is a complete answer on its own,
+          // and a blocked route page then only costs the schedule rows.
           sourceId: "w_flights_goibibo",
-          name: "Flights worker: Goibibo SSR route-page fares",
+          name: "Flights worker: Goibibo dated fares (fare-calendar API) + SSR route-page schedule",
           priority: 9,
           maxPerMinute: 4,
           timeoutMs: 35e3,
@@ -18208,6 +22749,31 @@ var init_flights = __esm({
             const fromA = await resolveAirport(rt.from, rt.fromCode);
             const toA = await resolveAirport(rt.to, rt.toCode);
             if (!fromA.code || !toA.code) return [];
+            const depRaw = String(ctx.query?.travelDates?.depart || "");
+            const wantedDate = /^\d{4}-\d{2}-\d{2}$/.test(depRaw) ? depRaw : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+            const depCompact = wantedDate.replace(/-/g, "");
+            const slug5 = (c) => String(c).toLowerCase().trim().replace(/\s*\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, "-");
+            const datedUrl = `https://www.goibibo.com/flights/${slug5(rt.from)}-to-${slug5(rt.to)}-flights/?depdate=${depCompact}`;
+            const out = [];
+            const problems = [];
+            try {
+              const fc = await cffiFetch(goibiboFareCalendarUrl(fromA.code, toA.code, depCompact), {
+                impersonate: "chrome",
+                timeoutMs: 2e4,
+                headers: goibiboCalendarHeaders(fromA.code, toA.code, depCompact)
+              });
+              if (fc.status === 200) {
+                out.push(...goibiboDayFareItems(parseGoibiboFareCalendar(fc.body || ""), ctx.source, rt.from, rt.to, fromA.code, toA.code, wantedDate));
+              } else {
+                problems.push(`fare-calendar HTTP ${fc.status}`);
+              }
+            } catch (e2) {
+              problems.push(`fare-calendar ${String(e2?.message || e2).slice(0, 90)}`);
+            }
+            const calendarAnswered = out.some((i) => i.attributes?.price_basis === "live_fare");
+            if (calendarAnswered) {
+              out.sort((a, b) => (Number(a.price) || Infinity) - (Number(b.price) || Infinity));
+            }
             const url = goibiboRouteUrl(rt.from, rt.to);
             const giHeaders = {
               Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -18216,10 +22782,10 @@ var init_flights = __esm({
             };
             let r;
             const lastErr = [];
-            const attempts = [
-              { label: "chrome-h2", opts: { impersonate: "chrome", timeoutMs: 3e4, headers: giHeaders } },
-              { label: "chrome-h1", opts: { impersonate: "chrome", timeoutMs: 25e3, headers: giHeaders, httpVersion: "1.1" } },
-              { label: "safari-h2", opts: { impersonate: "safari17_0", timeoutMs: 25e3, headers: giHeaders } }
+            const attempts = calendarAnswered ? [{ label: "chrome-h2", opts: { impersonate: "chrome", timeoutMs: 4500, headers: giHeaders } }] : [
+              { label: "chrome-h2", opts: { impersonate: "chrome", timeoutMs: 6e3, headers: giHeaders } },
+              { label: "chrome-h1", opts: { impersonate: "chrome", timeoutMs: 6e3, headers: giHeaders, httpVersion: "1.1" } },
+              { label: "safari-h2", opts: { impersonate: "safari17_0", timeoutMs: 6e3, headers: giHeaders } }
             ];
             for (const a of attempts) {
               try {
@@ -18227,21 +22793,72 @@ var init_flights = __esm({
                 if (r.status < 500) break;
                 lastErr.push(`${a.label}: HTTP ${r.status}`);
                 r = void 0;
-              } catch (e) {
-                lastErr.push(`${a.label}: ${String(e?.message || e).slice(0, 120)}`);
+              } catch (e2) {
+                lastErr.push(`${a.label}: ${String(e2?.message || e2).slice(0, 120)}`);
                 r = void 0;
               }
             }
-            if (!r) throw new AcquisitionError("SERVER_ERROR", `Goibibo route page unreachable after 3 attempts (${lastErr.join(" | ")})`);
-            if (r.status === 404) return [];
-            if (r.status === 403 || r.status === 429) {
-              throw new AcquisitionError(r.status === 403 ? "ACCESS_CHALLENGE" : "RATE_LIMITED", `Goibibo edge-blocked the route page (HTTP ${r.status}).`, r.status);
+            if (r && r.status === 200) {
+              const scheduleItems = parseGoibiboSchedule(r.body, ctx.source, url, rt.from, rt.to);
+              const items = parseGoibiboSsr(r.body, ctx.source, url, rt.from, rt.to);
+              if (scheduleItems.length) {
+                const cap = 12;
+                const picked = scheduleItems.sort((a, b) => String(a.attributes?.departure || "").localeCompare(String(b.attributes?.departure || ""))).slice(0, cap);
+                const have = new Set(out.map((i) => String(i.attributes?.flight_number || "")).filter(Boolean));
+                for (const si of picked) {
+                  const fn = String(si.attributes?.flight_number || "");
+                  if (fn && have.has(fn)) continue;
+                  out.push(si);
+                }
+              }
+              if (items.length) {
+                const dated = items.filter((i) => String(i.travel?.date || "") === wantedDate);
+                if (dated.length) {
+                  dated.sort((a, b) => (Number(a.price) || Infinity) - (Number(b.price) || Infinity));
+                  out.push(...dated.slice(0, 40));
+                } else if (!out.length) {
+                  const bAttr = items[0]?.attributes || {};
+                  out.push(newRawItem(ctx.source, {
+                    title: `Goibibo ${bAttr.airline || "flight"} ${bAttr.flight_number || ""} ${rt.from} \u2192 ${rt.to} on ${wantedDate} \u2014 check live fare`.replace(/\s+/g, " ").slice(0, 200),
+                    brand: String(bAttr.airline || "Goibibo"),
+                    seller: "Goibibo",
+                    sellerUrl: datedUrl,
+                    travel: { route: `${String(rt.from).toLowerCase()} to ${String(rt.to).toLowerCase()}`, date: wantedDate },
+                    attributes: {
+                      airline: String(bAttr.airline || ""),
+                      flight_number: String(bAttr.flight_number || ""),
+                      ...bAttr.departure ? { departure: String(bAttr.departure) } : {},
+                      ...bAttr.arrival ? { arrival: String(bAttr.arrival) } : {},
+                      ...bAttr.duration ? { duration: String(bAttr.duration) } : {},
+                      stops: String(bAttr.stops ?? ""),
+                      origin: String(bAttr.origin || ""),
+                      destination: String(bAttr.destination || ""),
+                      price_basis: "live_fares_unavailable",
+                      seller_presence: "true",
+                      booking_cta: "Check Goibibo for this date",
+                      data_note: `Goibibo's server-rendered route page only carries a far-future service date, so no fare is shown for ${wantedDate} rather than another day's price. The airline and schedule are real; the button opens Goibibo's own search for this date.`,
+                      image: String(bAttr.image_url || "")
+                    },
+                    identifiers: { sku: `gi-${slug5(rt.from)}-${slug5(rt.to)}-${wantedDate}` },
+                    evidence: {
+                      sourceUrl: datedUrl,
+                      extractedFields: ["route page schedule (airline, flight number, times); no fare for the requested date"]
+                    }
+                  }));
+                }
+              }
+            } else if (r && r.status === 404) {
+              problems.push("route page 404 (no such route page)");
+            } else if (r) {
+              problems.push(`route page HTTP ${r.status}`);
+            } else {
+              problems.push(`route page unreachable (${lastErr.join(" | ")})`);
             }
-            if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `Goibibo route page HTTP ${r.status}`, r.status);
-            const items = parseGoibiboSsr(r.body, ctx.source, url, rt.from, rt.to);
-            if (!items.length) return [];
-            items.sort((a, b) => (Number(a.price) || Infinity) - (Number(b.price) || Infinity));
-            return items.slice(0, 40);
+            if (!out.length) {
+              throw new AcquisitionError("SERVER_ERROR", `Goibibo returned nothing: ${problems.join(" | ") || "no rows"}`, r?.status);
+            }
+            out.sort((a, b) => (Number(a.price) || Infinity) - (Number(b.price) || Infinity));
+            return out.slice(0, 40);
           }
         },
         {
@@ -18295,8 +22912,8 @@ var init_flights = __esm({
                 t0 = await cffiFetch(yatraTriggerUrl(from, to, dep), { ...a.opts, timeoutMs: Math.min(a.opts.timeoutMs, Math.max(1500, yatraLeft())) });
                 yatraErrs.push("");
                 break;
-              } catch (e) {
-                yatraErrs.push(`${a.label}: ${String(e?.message || e).slice(0, 110)}`);
+              } catch (e2) {
+                yatraErrs.push(`${a.label}: ${String(e2?.message || e2).slice(0, 110)}`);
                 t0 = void 0;
               }
             }
@@ -18390,8 +23007,8 @@ var init_flights = __esm({
                 "x-unified-header": JSON.stringify({ platform: "desktop", trackingId: crypto.randomUUID?.() || String(Date.now()), source: "CLEARTRIP" }),
                 Referer: "https://www.cleartrip.com/flights"
               } });
-            } catch (e) {
-              throw new AcquisitionError("SERVER_ERROR", `Cleartrip search API unreachable: ${String(e?.message || e)}`);
+            } catch (e2) {
+              throw new AcquisitionError("SERVER_ERROR", `Cleartrip search API unreachable: ${String(e2?.message || e2)}`);
             }
             if (r.status === 403 || r.status === 429) {
               throw new AcquisitionError(r.status === 403 ? "ACCESS_CHALLENGE" : "RATE_LIMITED", `Cleartrip edge-blocked search v2 (HTTP ${r.status}).`, r.status);
@@ -18455,8 +23072,8 @@ var init_flights = __esm({
               try {
                 r = await cffiFetch("https://api-prod-mobile-skyplus6e.goindigo.in/flightsearch/v1/flight/search", a.opts);
                 break;
-              } catch (e) {
-                indigoErrs.push(`${a.label}: ${String(e?.message || e).slice(0, 110)}`);
+              } catch (e2) {
+                indigoErrs.push(`${a.label}: ${String(e2?.message || e2).slice(0, 110)}`);
                 r = void 0;
               }
             }
@@ -18522,8 +23139,8 @@ var init_flights = __esm({
                 timeoutMs: 22e3,
                 headers: { Origin: "https://www.akasaair.com", Referer: "https://www.akasaair.com/booking" }
               });
-            } catch (e) {
-              throw new AcquisitionError("SERVER_ERROR", `Akasa Air API unreachable: ${String(e?.message || e)}`);
+            } catch (e2) {
+              throw new AcquisitionError("SERVER_ERROR", `Akasa Air API unreachable: ${String(e2?.message || e2)}`);
             }
             if (r.status === 403 || r.status === 429) {
               throw new AcquisitionError(
@@ -18552,6 +23169,58 @@ var init_flights = __esm({
           // full SRP is a client-side shell, so this is the fare-calendar pattern
           // (Akasa/Via/AIX). Self-healing: transient 5xx/edge blocks raise the
           // normal acquisition error and the circuit backoff handles recovery.
+          // OWNER 8 Dec ("goibibo, agoda aur baki sites v add kro"): Agoda's flight bundle API was already parsed
+          // (parsers/agodaFlights.ts) but no worker ever registered it, so the seller could never appear. It answers a
+          // plain JSON POST with real INR bundles, so it runs inline like the other OTA workers.
+          sourceId: "w_flights_agoda",
+          name: "Flights worker: Agoda flight bundles (SearchUnbundled)",
+          priority: 22,
+          maxPerMinute: 4,
+          timeoutMs: 18e3,
+          run: async (ctx) => {
+            const raw = String(ctx.query.rawQuery || ctx.query.entityName || "");
+            const rt = routeFromQuery(raw);
+            if (!rt) return [];
+            const fromA = await resolveAirport(rt.from, rt.fromCode);
+            const toA = await resolveAirport(rt.to, rt.toCode);
+            const from = fromA.code;
+            const to = toA.code;
+            if (!from || !to) return [];
+            const dep = ctx.query?.travelDates?.depart && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.travelDates.depart) ? ctx.query.travelDates.depart : new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+            const res = await cffiFetch(AGODA_SEARCH_URL, {
+              impersonate: "chrome",
+              method: "POST",
+              body: JSON.stringify(agodaSearchBody(from, to, dep)),
+              timeoutMs: 16e3,
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Origin: "https://www.agoda.com",
+                Referer: agodaFlightsSrpUrl(from, to, dep)
+              }
+            });
+            if (res.status === 403 || res.status === 429) {
+              throw new AcquisitionError(
+                res.status === 403 ? "ACCESS_CHALLENGE" : "RATE_LIMITED",
+                `Agoda flight API edge-blocked (HTTP ${res.status}).`,
+                res.status
+              );
+            }
+            if (res.status !== 200) {
+              throw new AcquisitionError("SERVER_ERROR", `Agoda flight API HTTP ${res.status}: ${(res.body || "").replace(/\s+/g, " ").slice(0, 160)}`, res.status);
+            }
+            let json;
+            try {
+              json = JSON.parse(res.body);
+            } catch {
+              throw new AcquisitionError("EMPTY_RESPONSE", "Agoda flight API returned a non-JSON body.");
+            }
+            const bundles = parseAgodaFlights(json);
+            if (bundles.length === 0) return [];
+            return agodaFlightsItems(bundles, ctx.source, { from: rt.from, to: rt.to }, from, to, dep);
+          }
+        },
+        {
           sourceId: "w_flights_budgetair",
           name: "Flights worker: BudgetAir/Travix low-fare calendar",
           priority: 20,
@@ -18624,7 +23293,8 @@ var init_flights = __esm({
           name: "Flights worker: Aertrip own flight results API (INR)",
           priority: 12,
           maxPerMinute: 3,
-          timeoutMs: 45e3,
+          // 45 s was above the sweep ceiling, so a slow round silently lost every Aertrip row (23 Nov).
+          timeoutMs: 2e4,
           run: async (ctx) => {
             const raw = String(ctx.query.rawQuery || ctx.query.entityName || "");
             const rt = routeFromQuery(raw);
@@ -18656,20 +23326,22 @@ var init_flights = __esm({
             if (!sid) return [];
             const out = [];
             const seen = /* @__PURE__ */ new Set();
-            for (let round = 0; round < 5; round++) {
-              for (const group of AERTRIP_GROUPS) {
-                let r;
+            for (let round = 0; round < 2; round++) {
+              const answers = await Promise.all(AERTRIP_GROUPS.map(async (group) => {
                 try {
-                  r = await cffiFetch(aertripResultsUrl(sid, group), {
+                  const r = await cffiFetch(aertripResultsUrl(sid, group), {
                     impersonate: "chrome",
-                    timeoutMs: 15e3,
+                    timeoutMs: 8e3,
                     headers: { Referer: aertripDeeplink(from, to, dep), Accept: "application/json, text/plain, */*" }
                   });
+                  return r.status === 200 ? r.body : "";
                 } catch {
-                  continue;
+                  return "";
                 }
-                if (r.status !== 200) continue;
-                const rows = parseAertripJourneys(r.body, { source: ctx.source, fromCode: from, toCode: to, dateIso: dep, routeLabel, today: today2 });
+              }));
+              for (const body of answers) {
+                if (!body) continue;
+                const rows = parseAertripJourneys(body, { source: ctx.source, fromCode: from, toCode: to, dateIso: dep, routeLabel, today: today2 });
                 for (const it of rows) {
                   const k = String(it.identifiers?.sku || "");
                   if (k && seen.has(k)) continue;
@@ -18678,7 +23350,7 @@ var init_flights = __esm({
                 }
               }
               if (out.length >= 12) break;
-              await new Promise((res) => setTimeout(res, 1200));
+              if (round === 0) await new Promise((res) => setTimeout(res, 700));
             }
             if (out.length) return out;
             throw new AcquisitionError("EMPTY_RESPONSE", `Aertrip answered no priced journeys for ${from}-${to} ${dep} (sid ${sid.slice(0, 8)}\u2026, ${AERTRIP_SELLER} groups polled).`);
@@ -18700,6 +23372,35 @@ var init_flights = __esm({
       ]
     };
     registerVerticalWorker(flightsWorker);
+  }
+});
+
+// server/common/deliveryLocation.ts
+function finiteCoord(v) {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function resolveDeliveryPoint(location, cityTable) {
+  const loc = location || {};
+  const lat = finiteCoord(loc.lat);
+  const lng = finiteCoord(loc.lng);
+  if (lat !== null && lng !== null && !(Math.abs(lat) < 0.01 && Math.abs(lng) < 0.01)) {
+    const label = String(loc.locality || loc.city || "").trim() || "your location";
+    return { lat, lng, label, exact: true };
+  }
+  const city = String(loc.city || "").trim().toLowerCase();
+  const hit = city ? cityTable[city] : void 0;
+  if (hit) return { lat: hit[0], lng: hit[1], label: String(loc.city || city), exact: false };
+  for (const [name, coords] of Object.entries(cityTable)) {
+    if (!city) break;
+    if (city.includes(name) || name.includes(city)) {
+      return { lat: coords[0], lng: coords[1], label: String(loc.city || name), exact: false };
+    }
+  }
+  return null;
+}
+var init_deliveryLocation = __esm({
+  "server/common/deliveryLocation.ts"() {
   }
 });
 
@@ -18825,8 +23526,8 @@ function parseZomatoMenuPage(html) {
       const tmp = [];
       walkMenuJson(JSON.parse(JSON.parse('"' + wrapped[1] + '"')), tmp);
       tmp.forEach(add);
-    } catch (e) {
-      if (process.env.ZOMATO_DEBUG) console.error("zomato state parse", e.message);
+    } catch (e2) {
+      if (process.env.ZOMATO_DEBUG) console.error("zomato state parse", e2.message);
     }
     if (dishes.length) return { dishes, hints };
   }
@@ -18963,15 +23664,15 @@ function parseDominosMenu(htmlEscaped) {
   return out;
 }
 function dominosItems(products, source, query) {
-  const q3 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-  if (!q3) return [];
-  const words2 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "pizza", "order", "buy", "price"].includes(w));
-  const pizzaish = /pizza|margherita|farmhouse|paneer|corn|cheese|garlic|bread|taco|burger|chicken|veg|cake|dessert|sides|wings|lava|parcel|meltz|taco/i.test(q3);
+  const q5 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!q5) return [];
+  const words2 = q5.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "pizza", "order", "buy", "price"].includes(w));
+  const pizzaish = /pizza|margherita|farmhouse|paneer|corn|cheese|garlic|bread|taco|burger|chicken|veg|cake|dessert|sides|wings|lava|parcel|meltz|taco/i.test(q5);
   const scored = products.map((p) => {
     const hay = `${p.displayName} ${p.family} ${p.description}`.toLowerCase();
     let score = 0;
     for (const w of words2) if (hay.includes(w)) score += 1;
-    if (hay.includes(q3)) score += 3;
+    if (hay.includes(q5)) score += 3;
     return { p, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.currentPrice - b.p.currentPrice);
   const top = scored.slice(0, 12);
@@ -19041,18 +23742,18 @@ function pizzaHutItems(rawBody, source, query, pageUrl) {
       products.push(p);
     }
   }
-  const q3 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-  const words2 = q3.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "order", "buy", "price"].includes(w));
+  const q5 = query.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  const words2 = q5.split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "order", "buy", "price"].includes(w));
   const scored = products.map((p) => {
     const hay = `${p.title} ${p.desc || ""} ${p.type || ""} ${sizeLabel(p)}`.toLowerCase();
     let score = 0;
     for (const w of words2) if (hay.includes(w)) score += 1;
-    if (q3 && hay.includes(q3)) score += 3;
+    if (q5 && hay.includes(q5)) score += 3;
     if (p.popular) score += 0.5;
     return { p, score };
   }).filter((x) => x.score >= 1).sort((a, b) => b.score - a.score || (a.p.price || 0) - (b.p.price || 0));
   let top = scored.slice(0, 12).map((x) => x.p);
-  if (!top.length && PIZZAISH.test(q3)) {
+  if (!top.length && PIZZAISH.test(q5)) {
     top = products.filter((p) => p.popular || p.new).slice(0, 8);
     if (!top.length) top = products.slice(0, 8);
   }
@@ -19232,12 +23933,12 @@ function citySlug(city, raw) {
 function zomatoNationalPresence(source, term, reason) {
   return zomatoPresence(source, "india", term, reason);
 }
-function zomatoPresence(source, slug4, term, reason) {
-  const q3 = encodeURIComponent(term || "restaurants");
-  const url = `https://www.zomato.com/${slug4}/restaurants?q=${q3}`;
+function zomatoPresence(source, slug5, term, reason) {
+  const q5 = encodeURIComponent(term || "restaurants");
+  const url = `https://www.zomato.com/${slug5}/restaurants?q=${q5}`;
   const label = term ? `\`${term}\`` : "restaurants";
   return [newRawItem(source, {
-    title: `Zomato: ${label} in ${slug4} \u2014 browse menus & order on Zomato`.slice(0, 200),
+    title: `Zomato: ${label} in ${slug5} \u2014 browse menus & order on Zomato`.slice(0, 200),
     seller: "Zomato",
     sellerUrl: url,
     currency: "INR",
@@ -19246,7 +23947,7 @@ function zomatoPresence(source, slug4, term, reason) {
       price_basis: "app_only_fares",
       data_note: `Zomato's edge blocked our listing crawl (${reason}); menus and live prices are on Zomato itself \u2014 this is a direct handoff, no prices invented.`
     },
-    identifiers: { sku: `zomato-search-${slug4}-${(term || "restaurants").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60)}` },
+    identifiers: { sku: `zomato-search-${slug5}-${(term || "restaurants").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60)}` },
     evidence: { sourceUrl: url, extractedFields: ["seller", "deeplink"], sourceReference: "Zomato search deeplink (availability handoff while the listing crawl is edge-gated)" }
   })];
 }
@@ -19254,6 +23955,7 @@ var ZOMATO_SLUGS, CITY_COORDS, foodWorker;
 var init_food = __esm({
   "server/workers/verticals/food.ts"() {
     init_verticalWorker();
+    init_deliveryLocation();
     init_zomato();
     init_contract();
     init_swiggy();
@@ -19391,12 +24093,14 @@ var init_food = __esm({
             const raw = String(ctx.query.rawQuery || "");
             const term = String(ctx.query.entityName || raw).replace(/\b(in|near)\s+[a-z\s]+$/i, "").trim();
             if (!term) return [];
-            const cityKey = String(ctx.query.location?.city || "").toLowerCase().trim();
-            const c = CITY_COORDS[cityKey] || CITY_COORDS["new delhi"];
-            const url = `https://www.swiggy.com/dapi/restaurants/search/v3?lat=${c[0]}&lng=${c[1]}&str=${encodeURIComponent(term)}&trackingId=undefined&submitAction=ENTER&queryUniqueId=t1s${Date.now() % 1e5}`;
+            const point = resolveDeliveryPoint(ctx.query.location, CITY_COORDS);
+            if (!point) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `Swiggy prices a menu per delivery point \u2014 no point for "${ctx.query.location?.city || "this area"}" without a locality or GPS fix.`);
+            }
+            const url = `https://www.swiggy.com/dapi/restaurants/search/v3?lat=${point.lat}&lng=${point.lng}&str=${encodeURIComponent(term)}&trackingId=undefined&submitAction=ENTER&queryUniqueId=t1s${Date.now() % 1e5}`;
             const r = await ctx.fetch(url, { expectJson: true, maxBytes: 8e6, timeoutMs: 2e4, headers: { Accept: "application/json" } });
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `Swiggy HTTP ${r.status}`, r.status);
-            return parseSwiggyDishes(r.body, ctx.source, url, ctx.query.location?.city || "New Delhi");
+            return parseSwiggyDishes(r.body, ctx.source, url, point.label);
           }
         },
         /**
@@ -19426,17 +24130,17 @@ var init_food = __esm({
             const left = () => 24e3 - (Date.now() - t0);
             const raw = String(ctx.query.rawQuery || "");
             const term = String(ctx.query.entityName || raw).replace(/\b(in|near)\s+[a-z\s]+$/i, "").trim();
-            const slug4 = citySlug(ctx.query.location?.city, raw);
-            if (!slug4) return zomatoNationalPresence(ctx.source, term || raw, "no city in query");
-            const url = `https://www.zomato.com/${slug4}/restaurants?q=${encodeURIComponent(term || "restaurants")}`;
+            const slug5 = citySlug(ctx.query.location?.city, raw);
+            if (!slug5) return zomatoNationalPresence(ctx.source, term || raw, "no city in query");
+            const url = `https://www.zomato.com/${slug5}/restaurants?q=${encodeURIComponent(term || "restaurants")}`;
             let r = await ctx.fetch(url, { timeoutMs: 4500 });
             for (let attempt = 1; attempt < 3 && (r.status === 403 || r.status === 202 || r.status === 429) && left() > 6e3; attempt++) {
               await new Promise((res) => setTimeout(res, 900));
               r = await ctx.fetch(url, { timeoutMs: 4500 });
             }
-            if (r.status !== 200) return zomatoPresence(ctx.source, slug4, term, `HTTP ${r.status}`);
+            if (r.status !== 200) return zomatoPresence(ctx.source, slug5, term, `HTTP ${r.status}`);
             const items = parseZomatoRestaurants(r.body, ctx.source, url, "Zomato");
-            if (!items.length) return zomatoPresence(ctx.source, slug4, term, looksLikeChallenge(r.body) ? "challenge shell" : "no parseable listings");
+            if (!items.length) return zomatoPresence(ctx.source, slug5, term, looksLikeChallenge(r.body) ? "challenge shell" : "no parseable listings");
             const toOrder = (u) => u.replace(/\/(?:info|order)?\/?$/, "") + "/order";
             const restUrls = items.slice(0, 6).map((it) => String(it.sellerUrl || "")).filter((u) => /zomato\.com\//.test(u)).map(toOrder);
             const qTokens = term.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
@@ -19480,7 +24184,7 @@ var init_food = __esm({
             }
             if (dishItems.length) return dishItems;
             if (items.length) return items;
-            return zomatoPresence(ctx.source, slug4, term, restUrls.length && !hintAgg.priceHits ? `no embedded menu prices (hints: ${JSON.stringify(hintAgg)})` : "no usable rows");
+            return zomatoPresence(ctx.source, slug5, term, restUrls.length && !hintAgg.priceHits ? `no embedded menu prices (hints: ${JSON.stringify(hintAgg)})` : "no usable rows");
           }
         },
         {
@@ -19502,10 +24206,10 @@ var init_food = __esm({
             const raw = String(ctx.query.rawQuery || "");
             const term = String(ctx.query.entityName || raw).replace(/\b(in|near)\s+[a-z\s]+$/i, "").trim();
             if (!term) return [];
-            const cityKey = String(ctx.query.location?.city || "").toLowerCase().trim();
-            const c = CITY_COORDS[cityKey] || CITY_COORDS["new delhi"];
-            const city = ctx.query.location?.city || "New Delhi";
-            const shellUrl = `https://disc.swiggy.com/api/v1/json/shell/toing-app?lat=${c[0]}&lng=${c[1]}`;
+            const point = resolveDeliveryPoint(ctx.query.location, CITY_COORDS);
+            if (!point) return [];
+            const city = point.label;
+            const shellUrl = `https://disc.swiggy.com/api/v1/json/shell/toing-app?lat=${point.lat}&lng=${point.lng}`;
             const H = { "Accept": "application/json", "Content-Type": "application/json" };
             const qTokens = term.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
             const groups = /* @__PURE__ */ new Map();
@@ -19549,7 +24253,7 @@ var init_food = __esm({
                 if (items.length >= 24) break;
                 if (left() < 5500) break;
                 try {
-                  const m = await cffiFetch(`https://disc.swiggy.com/api/v2/dynamicmenu/${rest.id}?lat=${c[0]}&lng=${c[1]}`, { impersonate: "chrome", method: "POST", body: "{}", timeoutMs: 5e3, headers: H });
+                  const m = await cffiFetch(`https://disc.swiggy.com/api/v2/dynamicmenu/${rest.id}?lat=${point.lat}&lng=${point.lng}`, { impersonate: "chrome", method: "POST", body: "{}", timeoutMs: 5e3, headers: H });
                   if (m.status !== 200) continue;
                   const dishes = toingMenuDishes(m.body);
                   for (const d of dishes) {
@@ -19569,6 +24273,9 @@ var init_food = __esm({
             return items.slice(0, 40);
           }
         }
+        // OWNER 21 Nov: "digihaat.in ko aap food delivery, 10 min grocery se hata do" — the DigiHaat source is
+        // no longer queried for this vertical. DigiHaat stays a partner for e-commerce (its own worker there),
+        // so this is a vertical scope change, not a partner removal: no digihaat row can reach this feed.
       ]
     };
     registerVerticalWorker(foodWorker);
@@ -19602,17 +24309,17 @@ function rapidoScheme(r) {
 function indriveScheme(r) {
   if (!ok(r.drop)) return "";
   const p = ok(r.pickup) ? r.pickup : null;
-  const q3 = new URLSearchParams({
+  const q5 = new URLSearchParams({
     dropLat: String(r.drop.lat),
     dropLng: String(r.drop.lng),
     ...p ? { pickupLat: String(p.lat), pickupLng: String(p.lng) } : {}
   });
-  return `indrive://route?${q3.toString()}`;
+  return `indrive://route?${q5.toString()}`;
 }
-function cabLinks(merchant, route = {}, webFallback = "") {
+function cabLinks(merchant, route2 = {}, webFallback = "") {
   const v = String(merchant || "").toLowerCase();
-  const p = ok(route.pickup) ? route.pickup : null;
-  const d = ok(route.drop) ? route.drop : null;
+  const p = ok(route2.pickup) ? route2.pickup : null;
+  const d = ok(route2.drop) ? route2.drop : null;
   const lat = p?.lat;
   const lng = p?.lng;
   const dlat = d?.lat;
@@ -19644,9 +24351,9 @@ function cabLinks(merchant, route = {}, webFallback = "") {
 }
 function cabAppOpenUrl(links, offerId) {
   if (!links.scheme) return "";
-  const q3 = new URLSearchParams({ s: links.scheme, w: links.web });
-  if (offerId) q3.set("o", String(offerId));
-  return `/api/app-open?${q3.toString()}`;
+  const q5 = new URLSearchParams({ s: links.scheme, w: links.web });
+  if (offerId) q5.set("o", String(offerId));
+  return `/api/app-open?${q5.toString()}`;
 }
 var num10, ok, enc;
 var init_cabLinks = __esm({
@@ -19680,18 +24387,18 @@ function parseSavaariCabs(html, source, pageUrl, from, to) {
     for (const b of blocks) {
       const qa = b?.mainEntity;
       if (!Array.isArray(qa)) continue;
-      for (const q3 of qa) {
-        const text = String(q3?.acceptedAnswer?.text || "");
-        const vary = /from\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)\s*to\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)/i.exec(text);
+      for (const q5 of qa) {
+        const text2 = String(q5?.acceptedAnswer?.text || "");
+        const vary = /from\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)\s*to\s+Rs\.?\s*([\d,]+)\s*\(([^)]*)\)/i.exec(text2);
         if (vary) {
           seenFares.push({ fare: Number(vary[1].replace(/,/g, "")), label: vary[2].replace(/\bfor\b/gi, "").trim() || "base vehicle" });
           seenFares.push({ fare: Number(vary[3].replace(/,/g, "")), label: vary[4].replace(/\bfor\b/gi, "").trim() || "top vehicle" });
           continue;
         }
-        const starts = /starts\s+from\s+Rs\.?\s*([\d,]+)\s*(?:for\s+([^.,]+))?/i.exec(text);
+        const starts = /starts\s+from\s+Rs\.?\s*([\d,]+)\s*(?:for\s+([^.,]+))?/i.exec(text2);
         if (starts) seenFares.push({ fare: Number(starts[1].replace(/,/g, "")), label: (starts[2] || "one-way cab service").trim() });
         if (!vary && !starts) {
-          const bare = /Rs\.?\s*([\d,]{4,6})/.exec(text);
+          const bare = /Rs\.?\s*([\d,]{4,6})/.exec(text2);
           if (bare) seenFares.push({ fare: Number(bare[1].replace(/,/g, "")), label: "one-way cab service" });
         }
       }
@@ -19860,9 +24567,9 @@ var init_quickRideCabs = __esm({
 
 // server/workers/parsers/indriveIntercity.ts
 async function indriveCityLookup(term) {
-  const q3 = term.trim().replace(/\s+/g, " ");
-  if (q3.length < 2) return null;
-  const url = `${HOST_API}/web/v1/cities?search=${encodeURIComponent(q3)}&country_id=${INDIA_COUNTRY_ID}`;
+  const q5 = term.trim().replace(/\s+/g, " ");
+  if (q5.length < 2) return null;
+  const url = `${HOST_API}/web/v1/cities?search=${encodeURIComponent(q5)}&country_id=${INDIA_COUNTRY_ID}`;
   const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 15e3, headers: HEADERS });
   if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `InDrive city search HTTP ${r.status}`, r.status);
   let cities;
@@ -19872,11 +24579,11 @@ async function indriveCityLookup(term) {
     throw new AcquisitionError("MALFORMED_RESPONSE", "InDrive city search non-JSON");
   }
   if (!Array.isArray(cities) || !cities.length) return null;
-  const pick3 = indrivePickCity(cities, q3);
+  const pick3 = indrivePickCity(cities, q5);
   return pick3 || cities[0];
 }
-function indrivePickCity(cities, q3) {
-  const t = q3.trim().replace(/\s+/g, " ").toLowerCase();
+function indrivePickCity(cities, q5) {
+  const t = q5.trim().replace(/\s+/g, " ").toLowerCase();
   if (!t) return null;
   const norm5 = (s) => String(s).toLowerCase().replace(/\s+/g, " ");
   const esc2 = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -19949,47 +24656,75 @@ var init_indriveIntercity = __esm({
 });
 
 // server/common/geoProxy.ts
-async function throttledNominatim(path11) {
-  const hit = cache4.get(path11);
+async function throttledNominatim(path13) {
+  const hit = cache5.get(path13);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const wait = lastCallAt + MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCallAt = Date.now();
   try {
-    const r = await fetch(`${NOMINATIM}${path11}`, {
+    const r = await fetchRetry(`${NOMINATIM}${path13}`, {
       headers: { "User-Agent": UA2, Accept: "application/json" },
       signal: AbortSignal.timeout(8e3)
     });
     if (!r.ok) {
-      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path11.slice(0, 60)}`);
+      log.warn("GeoProxy", `Nominatim HTTP ${r.status} for ${path13.slice(0, 60)}`);
       return null;
     }
     const value = await r.json();
-    if (cache4.size >= CACHE_MAX) cache4.delete(cache4.keys().next().value);
-    cache4.set(path11, { at: Date.now(), value });
+    if (cache5.size >= CACHE_MAX) cache5.delete(cache5.keys().next().value);
+    cache5.set(path13, { at: Date.now(), value });
     return value;
-  } catch (e) {
-    log.warn("GeoProxy", `Nominatim unreachable: ${String(e?.message || e).slice(0, 80)}`);
+  } catch (e2) {
+    log.warn("GeoProxy", `Nominatim unreachable: ${String(e2?.message || e2).slice(0, 80)}`);
     return null;
   }
 }
-async function geoSearch(q3, limit = 6) {
-  const clean4 = q3.trim().slice(0, 120);
+async function fetchRetry(url, init = {}, attempts = 3) {
+  let lastError;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (e2) {
+      lastError = e2;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 200 + i * 400));
+    }
+  }
+  throw lastError;
+}
+async function geoSearch(q5, limit = 6) {
+  const clean4 = q5.trim().slice(0, 120);
   if (clean4.length < 2) return [];
-  const path11 = `/search?q=${encodeURIComponent(clean4)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
-  const rows = await throttledNominatim(path11);
+  const path13 = `/search?q=${encodeURIComponent(clean4)}&countrycodes=in&format=jsonv2&limit=${limit}&addressdetails=0`;
+  const rows = await throttledNominatim(path13);
   if (!Array.isArray(rows)) return [];
   return rows.filter((r) => r.lat && r.lon).map((r) => ({ lat: Number(r.lat), lng: Number(r.lon), label: String(r.display_name || "").slice(0, 200) }));
+}
+function resolveCity(candidates, hierarchy) {
+  for (const c of candidates) {
+    const t = String(c || "").trim();
+    if (!t) continue;
+    const canon = canonicalCity(t);
+    if (canon && isKnownCity(canon)) return canon;
+  }
+  const found = knownCityInText(hierarchy);
+  if (found) return found;
+  const first = candidates.map((c) => String(c || "").trim()).find(Boolean) || "";
+  return canonicalCity(first) || first;
 }
 async function geoReverse(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const la = lat.toFixed(6), lo = lng.toFixed(6);
-  const path11 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
-  const row = await throttledNominatim(path11);
+  const path13 = `/reverse?lat=${la}&lon=${lo}&format=jsonv2&zoom=18&addressdetails=1`;
+  const row = await throttledNominatim(path13);
   const a = row?.address;
   if (!row || !a) return null;
   const locality = a.road || a.pedestrian || a.neighbourhood || a.suburb || a.hamlet || a.quarter || "";
-  const city = a.city || a.town || a.village || a.county || a.state_district || "";
+  const hierarchy = String(row.display_name || "");
+  const city = resolveCity(
+    [a.city, a.town, a.municipality, a.city_district, a.village, a.hamlet, a.county, a.state_district],
+    `${hierarchy} ${a.state || ""}`
+  );
   return {
     lat,
     lng,
@@ -20000,17 +24735,19 @@ async function geoReverse(lat, lng) {
     pincode: /^\d{6}$/.test(String(a.postcode || "")) ? String(a.postcode) : void 0
   };
 }
-var UA2, NOMINATIM, cache4, CACHE_MS, CACHE_MAX, lastCallAt, MIN_INTERVAL_MS;
+var UA2, NOMINATIM, cache5, CACHE_MS, CACHE_MAX, lastCallAt, MIN_INTERVAL_MS, PHOTON_DOWN_MS;
 var init_geoProxy = __esm({
   "server/common/geoProxy.ts"() {
     init_logger();
-    UA2 = "Try1secondBot/1.0 (https://www.try1second.com; independent metasearch)";
+    init_cityAlias();
+    UA2 = "Try1SecondBot/1.0 (https://www.try1second.com; independent metasearch)";
     NOMINATIM = "https://nominatim.openstreetmap.org";
-    cache4 = /* @__PURE__ */ new Map();
+    cache5 = /* @__PURE__ */ new Map();
     CACHE_MS = 24 * 60 * 6e4;
     CACHE_MAX = 800;
     lastCallAt = 0;
     MIN_INTERVAL_MS = 1100;
+    PHOTON_DOWN_MS = 5 * 6e4;
   }
 });
 
@@ -20024,9 +24761,9 @@ async function rapidoServedCities(fetchText) {
   const xml = await fetchText(CITIES_SITEMAP);
   const cities = [];
   for (const m of xml.matchAll(/<loc>https:\/\/www\.rapido\.bike\/([^/]+)\/main-page<\/loc>/g)) {
-    const path11 = m[1];
-    if (!path11 || path11.includes(".")) continue;
-    cities.push({ name: decodeURIComponent(path11).replace(/[_%20]/g, " ").trim(), mainPagePath: path11 });
+    const path13 = m[1];
+    if (!path13 || path13.includes(".")) continue;
+    cities.push({ name: decodeURIComponent(path13).replace(/[_%20]/g, " ").trim(), mainPagePath: path13 });
   }
   if (!cities.length) throw new Error(`Rapido cities sitemap carried no city pages (len=${xml.length})`);
   citiesCache = { at: Date.now(), cities };
@@ -20367,9 +25104,9 @@ async function rapidoSignatureConfig(fetchText) {
 }
 function thiqaLogSink(...args) {
   if (!process.env.T1S_THIQA_DEBUG) return;
-  const text = args.map((a) => typeof a === "string" ? a : "").join(" ").replace(/\d+(?:\.\d+)?/g, "#");
-  if (!text.trim()) return;
-  log.debug("RapidoThiqa", text.slice(0, 160));
+  const text2 = args.map((a) => typeof a === "string" ? a : "").join(" ").replace(/\d+(?:\.\d+)?/g, "#");
+  if (!text2.trim()) return;
+  log.debug("RapidoThiqa", text2.slice(0, 160));
 }
 async function initThiqa() {
   if (thiqaMod) return thiqaMod;
@@ -20432,26 +25169,26 @@ function decodeRapidoFareQuotes(bytes) {
     const tag = varint();
     return { fn: tag >>> 3, wt: tag & 7 };
   };
-  const parseQuote = (q3) => {
-    const qd = new DataView(q3.buffer, q3.byteOffset, q3.byteLength);
+  const parseQuote = (q5) => {
+    const qd = new DataView(q5.buffer, q5.byteOffset, q5.byteLength);
     let j = 0;
     const vint = () => {
       let v = 0, s = 0;
       for (; ; ) {
-        if (j >= q3.length) throw new Error("truncated quote varint");
-        const b = q3[j++];
+        if (j >= q5.length) throw new Error("truncated quote varint");
+        const b = q5[j++];
         v |= (b & 127) << s;
         s += 7;
         if (!(b & 128)) return v >>> 0;
       }
     };
     const out = {};
-    while (j < q3.length) {
+    while (j < q5.length) {
       const tag = vint();
       const fn = tag >>> 3, wt = tag & 7;
       if (wt === 2) {
         const len = vint();
-        const str = new TextDecoder().decode(q3.slice(j, j + len));
+        const str = new TextDecoder().decode(q5.slice(j, j + len));
         j += len;
         if (fn === 1) out.parentServiceId = str;
         if (fn === 2) out.serviceId = str;
@@ -20492,8 +25229,8 @@ function decodeRapidoFareQuotes(bytes) {
         const sub = d.slice(j, j + len);
         j += len;
         if (fn === 4) {
-          const q3 = parseQuote(sub);
-          if (q3) quotes.push(q3);
+          const q5 = parseQuote(sub);
+          if (q5) quotes.push(q5);
         }
       } else if (wt === 1) {
         j += 8;
@@ -20610,17 +25347,17 @@ async function rapidoGuestFares(pickup, drop) {
   return { status: "ok", quotes, detail: `HTTP 200, ${quotes.length} quotes` };
 }
 function buildRapidoFareRows(inp) {
-  const route = `${inp.from} \u2192 ${inp.to}`;
+  const route2 = `${inp.from} \u2192 ${inp.to}`;
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const rows = [];
   const seen = /* @__PURE__ */ new Set();
-  for (const q3 of inp.quotes) {
-    const svc = inp.catalog.get(q3.serviceId) || inp.catalog.get(q3.parentServiceId);
+  for (const q5 of inp.quotes) {
+    const svc = inp.catalog.get(q5.serviceId) || inp.catalog.get(q5.parentServiceId);
     if (!svc) continue;
     const vehicle = svc.displayName;
     if (seen.has(vehicle)) continue;
     seen.add(vehicle);
-    const price2 = Math.round((q3.min + q3.max) / 2);
+    const price2 = Math.round((q5.min + q5.max) / 2);
     rows.push(newRawItem(inp.source, {
       title: `${inp.from} to ${inp.to} Rapido ${vehicle} (city ride, one-way)`,
       brand: "Rapido",
@@ -20638,7 +25375,7 @@ function buildRapidoFareRows(inp) {
         route: `${inp.from} to ${inp.to}`,
         vehicle_type: vehicle,
         trip_type: "one-way",
-        fare_range: `Rs ${Math.round(q3.min)} - Rs ${Math.round(q3.max)}`,
+        fare_range: `Rs ${Math.round(q5.min)} - Rs ${Math.round(q5.max)}`,
         price_basis: `Rapido live fare estimate on ${today2}`,
         data_note: `Live fare window from Rapido's own guest booking app (m.rapido.bike unup fare API, request signed by their embedded wasm module). ${vehicle} rides operate in ${inp.city}; book instantly on the Rapido app or m.rapido.bike.`
       },
@@ -20649,7 +25386,7 @@ function buildRapidoFareRows(inp) {
       }
     }));
   }
-  void route;
+  void route2;
   return rows;
 }
 var import_crypto12, import_fs5, import_os, import_path5, M_RAPIDO, FARE_URL, SERVICES_URL, DEVICE_HEADERS, DEVICE_ID, sigCfg, thiqaMod, thiqaBrokenUntil, servicesCache;
@@ -22994,18 +27731,18 @@ var init_uberIndiaCities = __esm({
       "zamania-uttar-pradesh-in",
       "zira-punjab-in"
     ];
-    PARSED = SLUGS.map((slug4) => {
-      let rest = slug4.endsWith("-in") ? slug4.slice(0, -3).split("-") : slug4.split("-");
+    PARSED = SLUGS.map((slug5) => {
+      let rest = slug5.endsWith("-in") ? slug5.slice(0, -3).split("-") : slug5.split("-");
       const tail2 = rest.length > 2 ? `${rest[rest.length - 2]}-${rest[rest.length - 1]}` : "";
       const tail1 = rest[rest.length - 1];
       if (UBER_IN_STATE_SUFFIXES.has(tail2)) rest = rest.slice(0, -2);
       else if (UBER_IN_STATE_SUFFIXES.has(tail1)) rest = rest.slice(0, -1);
-      return { slug: slug4, city: rest.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") };
+      return { slug: slug5, city: rest.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") };
     });
     BY_CANON = /* @__PURE__ */ new Map();
-    for (const e of PARSED) {
-      const k = canonCity(e.city);
-      if (!BY_CANON.has(k)) BY_CANON.set(k, e);
+    for (const e2 of PARSED) {
+      const k = canonCity(e2.city);
+      if (!BY_CANON.has(k)) BY_CANON.set(k, e2);
     }
     UBER_INDIA_PAGE_COUNT = SLUGS.length;
   }
@@ -23065,11 +27802,11 @@ function parseUberProductsResponse(body) {
   return out;
 }
 function buildUberGoBookUrl(clientId, pickup, drop) {
-  const q3 = [];
-  if (clientId) q3.push(`client_id=${encodeURIComponent(clientId)}`);
-  q3.push(`pickup=${encodeURIComponent(JSON.stringify({ latitude: pickup.lat, longitude: pickup.lng, addressLine1: pickup.name.slice(0, 120) }))}`);
-  q3.push(`drop[0]=${encodeURIComponent(JSON.stringify({ latitude: drop.lat, longitude: drop.lng, addressLine1: drop.name.slice(0, 120) }))}`);
-  return `https://m.uber.com/looking/?${q3.join("&")}`;
+  const q5 = [];
+  if (clientId) q5.push(`client_id=${encodeURIComponent(clientId)}`);
+  q5.push(`pickup=${encodeURIComponent(JSON.stringify({ latitude: pickup.lat, longitude: pickup.lng, addressLine1: pickup.name.slice(0, 120) }))}`);
+  q5.push(`drop[0]=${encodeURIComponent(JSON.stringify({ latitude: drop.lat, longitude: drop.lng, addressLine1: drop.name.slice(0, 120) }))}`);
+  return `https://m.uber.com/looking/?${q5.join("&")}`;
 }
 function buildUberProductSelectionBody(pickup, drop) {
   return JSON.stringify({
@@ -23124,7 +27861,12 @@ var init_uberGoProducts = __esm({
 async function rapidoLiveFaresSafe(ctx, rt, city) {
   try {
     const [pa, pb] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
-    if (!pa?.lat || !pb?.lat || pa?.lon == null || pb?.lon == null) return [];
+    if (!pa?.lat || !pb?.lat || pa?.lon == null || pb?.lon == null) {
+      throw new AcquisitionError(
+        "MISSING_REQUIRED_FIELD",
+        `Rapido needs both ends geocoded: ${rt.from}=${pa ? "ok" : "no match"}, ${rt.to}=${pb ? "ok" : "no match"}${city ? ` (city ${city})` : ""}`
+      );
+    }
     const outcome = await rapidoGuestFares(
       { lat: pa.lat, lng: pa.lon, label: rt.from },
       { lat: pb.lat, lng: pb.lon, label: rt.to }
@@ -23133,7 +27875,7 @@ async function rapidoLiveFaresSafe(ctx, rt, city) {
       throw new AcquisitionError("EMPTY_RESPONSE", `Rapido city fare unavailable (${outcome.status}): ${String(outcome.detail || "no quotes")}`);
     }
     const catalog = await rapidoServiceCatalog(pa.lat, pa.lon);
-    return buildRapidoFareRows({
+    const built = buildRapidoFareRows({
       source: ctx.source,
       from: rt.from,
       to: rt.to,
@@ -23141,9 +27883,16 @@ async function rapidoLiveFaresSafe(ctx, rt, city) {
       quotes: outcome.quotes,
       catalog
     });
-  } catch (e) {
-    if (e instanceof AcquisitionError) throw e;
-    return [];
+    if (!built.length) {
+      throw new AcquisitionError(
+        "EMPTY_RESPONSE",
+        `Rapido quoted ${outcome.quotes.length} service(s) but the catalog named ${catalog.size}; no vehicle class matched`
+      );
+    }
+    return built;
+  } catch (e2) {
+    if (e2 instanceof AcquisitionError) throw e2;
+    throw new AcquisitionError("PARSER_FAILURE", `Rapido live fares failed: ${String(e2?.message || e2).slice(0, 160)}`);
   }
 }
 function routeFromQuery2(raw) {
@@ -23159,11 +27908,37 @@ function ctxCity(ctx) {
 async function geocodePudo(name, city) {
   const clean4 = String(name || "").trim();
   if (!clean4) return null;
-  if (city && !clean4.toLowerCase().includes(city.toLowerCase())) {
-    const biased = await photonGeocode(`${clean4}, ${city}`);
-    if (biased) return biased;
+  const key = `${clean4.toLowerCase()}|${String(city || "").toLowerCase()}`;
+  const hit = _geocodeCache.get(key);
+  if (hit && Date.now() - hit.at < GEOCODE_TTL_MS) return hit.point;
+  const running = _geocodeInflight.get(key);
+  if (running) return running;
+  const work = (async () => {
+    if (city && !clean4.toLowerCase().includes(city.toLowerCase())) {
+      const biased = await photonGeocode(`${clean4}, ${city}`);
+      if (biased) return biased;
+    }
+    const whole = await geocodePlace(clean4);
+    if (whole) return whole;
+    const head2 = clean4.split(",")[0].trim();
+    if (head2 && head2.toLowerCase() !== clean4.toLowerCase()) {
+      const h = (city ? await photonGeocode(`${head2}, ${city}`) : null) || await geocodePlace(head2);
+      if (h) return h;
+    }
+    return null;
+  })();
+  _geocodeInflight.set(key, work);
+  try {
+    const point = await work;
+    _geocodeCache.set(key, { at: Date.now(), point });
+    if (_geocodeCache.size > 600) {
+      const stale = [..._geocodeCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 150);
+      for (const [k] of stale) _geocodeCache.delete(k);
+    }
+    return point;
+  } finally {
+    _geocodeInflight.delete(key);
   }
-  return geocodePlace(clean4);
 }
 function cabRoute(ctx) {
   const p = ctx?.query?.pudo;
@@ -23209,8 +27984,8 @@ function uberDestMatchScore(routeEnd, destName) {
   for (const t of a) if (b.includes(t) || b.some((x) => x.length > 3 && t.length > 3 && (x.includes(t) || t.includes(x)))) hits++;
   return hits / a.length;
 }
-async function uberCityFares(slug4, city) {
-  const url = `https://www.uber.com/global/en/r/cities/${slug4}/`;
+async function uberCityFares(slug5, city) {
+  const url = `https://www.uber.com/global/en/r/cities/${slug5}/`;
   const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 2e4, headers: { Accept: "text/html", "Accept-Language": "en-IN,en;q=0.9" } });
   if (r.status !== 200 || !(r.body || "").includes("Average price with UberX")) throw new AcquisitionError("EMPTY_RESPONSE", `Uber city guide page unavailable (HTTP ${r.status}) for ${city}`);
   const out = [];
@@ -23222,7 +27997,7 @@ async function uberCityFares(slug4, city) {
     const priceM = txts[i + 1].match(/^\s*(?:₹|Rs\.?\s*)([\d,]+)\s*$/);
     if (priceM && !/^\s*[₹]/.test(txts[i])) {
       const price2 = Number(priceM[1].replace(/,/g, ""));
-      if (price2 > 0) out.push({ dest: txts[i], price: price2, city, slug: slug4, fetchedUrl: url });
+      if (price2 > 0) out.push({ dest: txts[i], price: price2, city, slug: slug5, fetchedUrl: url });
     }
   }
   return out;
@@ -23247,9 +28022,9 @@ async function uberPudoPlace(bias, query, type) {
 }
 function parseUberSessionCookie(raw) {
   const out = {};
-  const text = String(raw ?? "").replace(/^\s*cookie\s*:/i, "").replace(/[\u201c\u201d\u2018\u2019"'`]/g, "").replace(/\r/g, "").trim();
-  if (!text) return out;
-  for (const chunk of text.split(/[\n,;]+/)) {
+  const text2 = String(raw ?? "").replace(/^\s*cookie\s*:/i, "").replace(/[\u201c\u201d\u2018\u2019"'`]/g, "").replace(/\r/g, "").trim();
+  if (!text2) return out;
+  for (const chunk of text2.split(/[\n,;]+/)) {
     const part = chunk.trim();
     if (!part) continue;
     const eq = part.indexOf("=");
@@ -23345,8 +28120,8 @@ async function uberGoFlowSafe(ctx, rt) {
         if (r.status !== 200) return { products: [], reason: `HTTP ${r.status}${snippet ? `: ${snippet}` : ""}${r.status === 404 ? " (this path is Uber's web page route; its fare API is /go/graphql)" : ""}` };
         const parsed = parseUberProductSelectionResponse(r.body).filter((p) => p.isAvailable).slice(0, 10);
         return { products: parsed, reason: parsed.length ? "" : "HTTP 200 with no products" };
-      } catch (e) {
-        return { products: [], reason: `network error: ${String(e?.message || e).slice(0, 60)}` };
+      } catch (e2) {
+        return { products: [], reason: `network error: ${String(e2?.message || e2).slice(0, 60)}` };
       }
     };
     let sessionReason = graphql ? "" : "Apollo Products returned no products";
@@ -23390,14 +28165,14 @@ async function uberGoFlowSafe(ctx, rt) {
       pickup: { lat: Number(pickup.lat), lng: Number(pickup.lng), name: pickup.name },
       drop: { lat: Number(drop.lat), lng: Number(drop.lng), name: drop.name }
     }, bookUrl));
-    const route = `${rt.from} to ${rt.to}`.toLowerCase();
+    const route2 = `${rt.from} to ${rt.to}`.toLowerCase();
     return products.map((p) => newRawItem(ctx.source, {
       title: `${rt.from} to ${rt.to} Uber ${p.displayName} (app quote)`,
       brand: "Uber",
       ...p.fare != null ? { price: p.fare, currency: "INR" } : { currency: "INR" },
       seller: "Uber",
       sellerUrl: uberApp || bookUrl,
-      travel: { route, seatType: "unknown" },
+      travel: { route: route2, seatType: "unknown" },
       attributes: {
         pickup: rt.from,
         drop: rt.to,
@@ -23506,11 +28281,26 @@ async function uberSsrFallback(ctx, rt, reason, goRows = []) {
 }
 async function olaCityList() {
   if (_olaCityCache && Date.now() - _olaCityCache.at < 24 * 3600 * 1e3) return _olaCityCache.cities;
+  const shared = await cacheGet(OLA_CITY_KEY).catch(() => ({ value: null }));
+  const sharedCities = Array.isArray(shared?.value) ? shared.value : null;
   const r = await cffiFetch(`${OLA_RC_BASE}/fleet/bpdproxy/bpd/rest/v1/city?country_code=IN`, { impersonate: "chrome", timeoutMs: 2e4, headers: { Accept: "application/json", "X-Client-Key": OLA_RC_KEY, "X-TraceId": `t1s-${Date.now()}`, Referer: `${OLA_RC_BASE}/merchandising/rate-card?api_ver=v1`, Origin: OLA_RC_BASE } });
-  if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `Ola BPD city list HTTP ${r.status}`, r.status);
+  if (r.status !== 200) {
+    if (sharedCities?.length) {
+      _olaCityCache = { at: Date.now(), cities: sharedCities };
+      return sharedCities;
+    }
+    throw new AcquisitionError("SERVER_ERROR", `Ola BPD city list HTTP ${r.status}`, r.status);
+  }
   const j = JSON.parse(r.body || "[]");
-  if (!Array.isArray(j) || !j.length) throw new AcquisitionError("EMPTY_RESPONSE", "Ola BPD city list empty");
+  if (!Array.isArray(j) || !j.length) {
+    if (sharedCities?.length) {
+      _olaCityCache = { at: Date.now(), cities: sharedCities };
+      return sharedCities;
+    }
+    throw new AcquisitionError("EMPTY_RESPONSE", "Ola BPD city list empty");
+  }
   _olaCityCache = { at: Date.now(), cities: j };
+  cachePut(OLA_CITY_KEY, j, 24 * 3600, 7 * 24 * 3600);
   return j;
 }
 function olaCardFare(c, km, mins) {
@@ -23544,6 +28334,21 @@ function olaCardFare(c, km, mins) {
 async function olaRateCards(cityId, timezone) {
   const hit = _olaRcCache.get(cityId);
   if (hit && Date.now() - hit.at < OLA_RC_TTL_MS) return hit.cards;
+  const rcKey = `ola:ratecard:${cityId}`;
+  const sharedRc = await cacheGet(rcKey).catch(() => ({ value: null }));
+  const sharedCards = Array.isArray(sharedRc?.value) ? sharedRc.value : null;
+  try {
+    return await olaRateCardsLive(cityId, timezone, rcKey);
+  } catch (e2) {
+    if (sharedCards?.length) {
+      _olaRcCache.set(cityId, { at: Date.now(), cards: sharedCards });
+      log.warn("Cab worker", `Ola rate card for city ${cityId} served from the shared cache after: ${String(e2?.message || e2).slice(0, 90)}`);
+      return sharedCards;
+    }
+    throw e2;
+  }
+}
+async function olaRateCardsLive(cityId, timezone, rcKey) {
   const p = await cffiFetch(`${OLA_RC_BASE}/merchandising/rate-card?api_ver=v1`, { impersonate: "chrome", timeoutMs: 2e4, returnCookies: true, headers: { Accept: "text/html", "Accept-Language": "en-IN,en;q=0.9" } });
   const jar = Object.entries(p.cookies || {}).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("; ");
   const xsrf = (p.cookies || {})["XSRF-TOKEN"] || "";
@@ -23551,10 +28356,13 @@ async function olaRateCards(cityId, timezone) {
   const r = await cffiFetch(`${OLA_RC_BASE}/fleet/pricing/v1/ratecard/all`, { impersonate: "chrome", timeoutMs: 3e4, method: "POST", headers: { ...H, "x-timezone": timezone || "IST" }, body: JSON.stringify({ city_id: cityId, country: "IN", service_type: { p2p: null }, user_request_time: null }) });
   if (r.status !== 200 || !(r.body || "").includes("p2p")) throw new AcquisitionError("SERVER_ERROR", `Ola rate-card DB HTTP ${r.status}`, r.status);
   const j = JSON.parse(r.body || "{}");
-  const now = Date.now();
+  const now2 = Date.now();
   const isDate = (s) => s ? (/* @__PURE__ */ new Date(s.replace(" ", "T") + (s.includes("+") ? "" : "+05:30"))).getTime() : NaN;
-  const cards = (j.p2p || []).filter((c) => !c.deleted_at && c.status === "approved" && c.rate_card_type === "base" && (!c.valid_to || isDate(c.valid_to) > now) && (!c.valid_from || isDate(c.valid_from) <= now) && (c.threshold_type == null || c.threshold_type === "distance_based") && (Number(c.base_fare) || 0) >= 0 && (Number(c.rate_per_km) || Number(c.rate_per_unit_distance) || 0) > 0);
-  if (cards.length) _olaRcCache.set(cityId, { at: Date.now(), cards });
+  const cards = (j.p2p || []).filter((c) => !c.deleted_at && c.status === "approved" && c.rate_card_type === "base" && (!c.valid_to || isDate(c.valid_to) > now2) && (!c.valid_from || isDate(c.valid_from) <= now2) && (c.threshold_type == null || c.threshold_type === "distance_based") && (Number(c.base_fare) || 0) >= 0 && (Number(c.rate_per_km) || Number(c.rate_per_unit_distance) || 0) > 0);
+  if (cards.length) {
+    _olaRcCache.set(cityId, { at: Date.now(), cards });
+    cachePut(rcKey, cards, Math.round(OLA_RC_TTL_MS / 1e3), 7 * 24 * 3600);
+  }
   return cards;
 }
 function olaPickCards(cards) {
@@ -23566,6 +28374,11 @@ function olaPickCards(cards) {
     if (!prev || rank(c) > rank(prev)) best[c.category] = c;
   }
   return best;
+}
+function sameCityTrip(from, to) {
+  const a = canonicalCity(String(from || ""));
+  const b = canonicalCity(String(to || ""));
+  return !!a && a.toLowerCase() === b.toLowerCase();
 }
 async function olaRateCardFallback(ctx, rt, reason) {
   const cities = await olaCityList();
@@ -23590,10 +28403,10 @@ async function olaRateCardFallback(ctx, rt, reason) {
   } else {
     const osrm = await cffiFetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false`, { timeoutMs: 15e3, headers: { Accept: "application/json" } });
     if (osrm.status !== 200) throw new AcquisitionError("SERVER_ERROR", `OSRM HTTP ${osrm.status}`, osrm.status);
-    const route = (JSON.parse(osrm.body || "{}").routes || [])[0];
-    if (!route) throw new AcquisitionError("NOT_FOUND", `OSRM found no road route between ${rt.from} and ${rt.to}`);
-    km = Number(route.distance) / 1e3;
-    mins = Number(route.duration) / 60;
+    const route2 = (JSON.parse(osrm.body || "{}").routes || [])[0];
+    if (!route2) throw new AcquisitionError("NOT_FOUND", `OSRM found no road route between ${rt.from} and ${rt.to}`);
+    km = Number(route2.distance) / 1e3;
+    mins = Number(route2.duration) / 60;
     _osrmCache.set(okey, { at: Date.now(), km, mins });
   }
   const best = olaPickCards(cards);
@@ -23633,7 +28446,7 @@ async function olaRateCardFallback(ctx, rt, reason) {
   if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `Ola rate-card DB has no live consumer card for ${city.name}`);
   return items.sort((x, y) => x.price - y.price);
 }
-var _uberTokenCache, UBER_CITY_SLUGS, uberSessionCookies, OLA_RC_BASE, OLA_RC_KEY, _olaCityCache, OLA_CATEGORY_LABELS, _olaRcCache, OLA_RC_TTL_MS, _osrmCache, OSRM_TTL_MS, cabWorker;
+var GEOCODE_TTL_MS, _geocodeCache, _geocodeInflight, _uberTokenCache, UBER_CITY_SLUGS, uberSessionCookies, OLA_RC_BASE, OLA_RC_KEY, _olaCityCache, OLA_CITY_KEY, OLA_CATEGORY_LABELS, _olaRcCache, OLA_RC_TTL_MS, _osrmCache, OSRM_TTL_MS, cabWorker;
 var init_cab = __esm({
   "server/workers/verticals/cab.ts"() {
     init_cabLinks();
@@ -23643,7 +28456,10 @@ var init_cab = __esm({
     init_quickRideCabs();
     init_indriveIntercity();
     init_curlCffiFetch();
+    init_cache();
+    init_logger();
     init_contract();
+    init_cityAlias();
     init_osmTravel();
     init_geoProxy();
     init_rapidoCabs();
@@ -23653,6 +28469,9 @@ var init_cab = __esm({
     init_rescueFetch();
     init_httpClient();
     init_bookingProbe();
+    GEOCODE_TTL_MS = 24 * 60 * 6e4;
+    _geocodeCache = /* @__PURE__ */ new Map();
+    _geocodeInflight = /* @__PURE__ */ new Map();
     _uberTokenCache = null;
     UBER_CITY_SLUGS = [
       { keys: ["delhi", "new delhi", "ndls"], slug: "new-delhi-new-delhi-in", city: "New Delhi" },
@@ -23679,6 +28498,7 @@ var init_cab = __esm({
     OLA_RC_BASE = "https://webapps.olacabs.com";
     OLA_RC_KEY = "a3abb50bpd6p4bcdb519df4f0a140f53jfkhqfad";
     _olaCityCache = null;
+    OLA_CITY_KEY = "ola:bpd:cities";
     OLA_CATEGORY_LABELS = [
       { cat: "auto", label: "Ola Auto" },
       { cat: "bike", label: "Ola Bike" },
@@ -23712,58 +28532,68 @@ var init_cab = __esm({
           // still paints instantly, live rows just get a fair chance to arrive.
           timeoutMs: 4e4,
           run: async (ctx) => {
-            const key = String(process.env.OLA_API_KEY || "").trim();
-            const rt = cabRoute(ctx);
-            if (!rt) return [];
-            if (!key) return olaRateCardFallback(ctx, rt, "OLA_API_KEY not configured in hPanel env");
-            const city = ctxCity(ctx);
-            const [a, b] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
-            if (!a || !b) return [];
-            const url = `https://devapi.olacabs.com/v1/products?pickup_lat=${a.lat}&pickup_lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}&category=sedan&response_type=json`;
-            const r = await cffiFetch(url, { timeoutMs: 18e3, headers: { "X-APP-TOKEN": key, Accept: "application/json" } });
-            if (r.status === 401 || r.status === 403) return olaRateCardFallback(ctx, rt, `official Ola API rejected the key (HTTP ${r.status})`);
-            if (r.status !== 200) return olaRateCardFallback(ctx, rt, `official Ola API HTTP ${r.status}`);
-            let j;
             try {
-              j = JSON.parse(r.body);
-            } catch {
-              throw new AcquisitionError("MALFORMED_RESPONSE", "Ola API non-JSON");
+              const key = String(process.env.OLA_API_KEY || "").trim();
+              const rt = cabRoute(ctx);
+              if (!rt) return [];
+              if (!key) return olaRateCardFallback(ctx, rt, "OLA_API_KEY not configured in hPanel env");
+              const city = ctxCity(ctx);
+              const [a, b] = await Promise.all([geocodePudo(rt.from, city), geocodePudo(rt.to, city)]);
+              if (!a || !b) {
+                throw new AcquisitionError(
+                  "MISSING_REQUIRED_FIELD",
+                  `Ola needs both ends geocoded: ${rt.from}=${a ? "ok" : "no match"}, ${rt.to}=${b ? "ok" : "no match"}${city ? ` (city ${city})` : ""}`
+                );
+              }
+              const url = `https://devapi.olacabs.com/v1/products?pickup_lat=${a.lat}&pickup_lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}&category=sedan&response_type=json`;
+              const r = await cffiFetch(url, { timeoutMs: 18e3, headers: { "X-APP-TOKEN": key, Accept: "application/json" } });
+              if (r.status === 401 || r.status === 403) return olaRateCardFallback(ctx, rt, `official Ola API rejected the key (HTTP ${r.status})`);
+              if (r.status !== 200) return olaRateCardFallback(ctx, rt, `official Ola API HTTP ${r.status}`);
+              let j;
+              try {
+                j = JSON.parse(r.body);
+              } catch {
+                throw new AcquisitionError("MALFORMED_RESPONSE", "Ola API non-JSON");
+              }
+              const cats = Array.isArray(j?.categories) ? j.categories : [];
+              const items = [];
+              const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+              for (const c of cats.slice(0, 4)) {
+                const fares = c?.ride_estimate?.fare_breakup;
+                const total = Array.isArray(fares) ? fares.find((f) => String(f?.type || "").includes("total")) : null;
+                const price2 = Math.round(Number(total?.amount ?? c?.ride_estimate?.amount_max ?? 0));
+                if (!price2) continue;
+                const vehicle = String(c.display_name || c.category || "Ola cab").slice(0, 60);
+                items.push(newRawItem(ctx.source, {
+                  title: `${rt.from} to ${rt.to} cab (${vehicle}, one-way)`,
+                  brand: "Ola",
+                  price: price2,
+                  currency: "INR",
+                  seller: "Ola",
+                  sellerUrl: cabAppOpenUrl(cabLinks("Ola", {
+                    pickup: { lat: Number(a.lat), lng: Number(a.lon) },
+                    drop: { lat: Number(b.lat), lng: Number(b.lon) }
+                  }, `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`)) || `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`,
+                  travel: { route: `${rt.from} to ${rt.to}`.toLowerCase(), seatType: "unknown" },
+                  attributes: {
+                    pickup: rt.from,
+                    drop: rt.to,
+                    route: `${rt.from} to ${rt.to}`,
+                    vehicle_type: vehicle,
+                    trip_type: "one-way",
+                    price_basis: `Ola API fare estimate on ${today2}`,
+                    data_note: "Fare estimate from the official Ola Cabs API (developers.olacabs.com)"
+                  },
+                  identifiers: { sku: `ola-${rt.from}-${rt.to}-${vehicle}`.toLowerCase().replace(/\s+/g, "-") },
+                  evidence: { sourceUrl: url, extractedFields: ["Ola API fare_breakup total_fare"] }
+                }));
+              }
+              if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", "Ola API returned no fare estimate for this route");
+              return items;
+            } catch (e2) {
+              if (e2 instanceof AcquisitionError) throw e2;
+              throw new AcquisitionError("SERVER_ERROR", `Ola fare lookup failed: ${String(e2?.message || e2).slice(0, 160)}`);
             }
-            const cats = Array.isArray(j?.categories) ? j.categories : [];
-            const items = [];
-            const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-            for (const c of cats.slice(0, 4)) {
-              const fares = c?.ride_estimate?.fare_breakup;
-              const total = Array.isArray(fares) ? fares.find((f) => String(f?.type || "").includes("total")) : null;
-              const price2 = Math.round(Number(total?.amount ?? c?.ride_estimate?.amount_max ?? 0));
-              if (!price2) continue;
-              const vehicle = String(c.display_name || c.category || "Ola cab").slice(0, 60);
-              items.push(newRawItem(ctx.source, {
-                title: `${rt.from} to ${rt.to} cab (${vehicle}, one-way)`,
-                brand: "Ola",
-                price: price2,
-                currency: "INR",
-                seller: "Ola",
-                sellerUrl: cabAppOpenUrl(cabLinks("Ola", {
-                  pickup: { lat: Number(a.lat), lng: Number(a.lon) },
-                  drop: { lat: Number(b.lat), lng: Number(b.lon) }
-                }, `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`)) || `https://book.olacabs.com/?lat=${a.lat}&lng=${a.lon}&drop_lat=${b.lat}&drop_lng=${b.lon}`,
-                travel: { route: `${rt.from} to ${rt.to}`.toLowerCase(), seatType: "unknown" },
-                attributes: {
-                  pickup: rt.from,
-                  drop: rt.to,
-                  route: `${rt.from} to ${rt.to}`,
-                  vehicle_type: vehicle,
-                  trip_type: "one-way",
-                  price_basis: `Ola API fare estimate on ${today2}`,
-                  data_note: "Fare estimate from the official Ola Cabs API (developers.olacabs.com)"
-                },
-                identifiers: { sku: `ola-${rt.from}-${rt.to}-${vehicle}`.toLowerCase().replace(/\s+/g, "-") },
-                evidence: { sourceUrl: url, extractedFields: ["Ola API fare_breakup total_fare"] }
-              }));
-            }
-            if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", "Ola API returned no fare estimate for this route");
-            return items;
           }
         },
         {
@@ -23957,6 +28787,7 @@ var init_cab = __esm({
           run: async (ctx) => {
             const rt = cabRoute(ctx);
             if (!rt) return [];
+            if (sameCityTrip(rt.from, rt.to)) return [];
             const url = `https://www.bharattaxi.com/${bharatTaxiSlug(cityFromRouteText(rt.from))}/to/${bharatTaxiSlug(cityFromRouteText(rt.to))}`;
             const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 3e4 });
             if (r.status === 404) return [];
@@ -23975,6 +28806,7 @@ var init_cab = __esm({
             const raw = String(ctx.query.rawQuery || "");
             const rt = routeFromQuery2(raw);
             if (!rt) return [];
+            if (sameCityTrip(rt.from, rt.to)) return [];
             const from = savaariRouteSlug(cityFromRouteText(rt.from));
             const to = savaariRouteSlug(cityFromRouteText(rt.to));
             const url = `https://www.savaari.com/${from}/${from}-to-${to}-cabs`;
@@ -24103,9 +28935,9 @@ function insurerPageTask(cfg) {
     run: async (ctx) => {
       const r = await ctx.fetch(cfg.url);
       if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `${cfg.seller} HTTP ${r.status}`, r.status);
-      const text = r.body.replace(/<[^>]+>/g, " ");
-      const sumM = /(?:sum insured[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore)[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore))|(?:₹|rs\.?\s?)?\d[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)\s*(?:to|-|–)\s*(?:₹|rs\.?\s?)?[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)/i.exec(text);
-      const premM = /(?:premium[^₹₨]{0,60}?|starting\s*(?:at|from)|@)\s*[₹₨]?\s*\d[\d,]*(?:\.\d+)?\s*(?:per\s*(?:month|year|annum|day)|\/\s*(?:month|year|day)|p\.?a\.?)/i.exec(text);
+      const text2 = r.body.replace(/<[^>]+>/g, " ");
+      const sumM = /(?:sum insured[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore)[^₹]{0,60}?₹\s*[\d,\.]+\s*(?:lakh|lakhs|crore))|(?:₹|rs\.?\s?)?\d[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)\s*(?:to|-|–)\s*(?:₹|rs\.?\s?)?[\d,\.]{0,11}\s*(?:lakh|lakhs|crore)/i.exec(text2);
+      const premM = /(?:premium[^₹₨]{0,60}?|starting\s*(?:at|from)|@)\s*[₹₨]?\s*\d[\d,]*(?:\.\d+)?\s*(?:per\s*(?:month|year|annum|day)|\/\s*(?:month|year|day)|p\.?a\.?)/i.exec(text2);
       const facts = {
         sumInsured: sumM ? sumM[0].trim() : void 0,
         startingPremium: premM ? premM[0].trim() : void 0,
@@ -24153,8 +28985,8 @@ var init_insurance = __esm({
           name: "Insurance worker: BankBazaar insurer tables (CSR)",
           priority: 10,
           run: async (ctx) => {
-            const text = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
-            const page = PAGES2.find((p) => p.re.test(text)) || PAGES2[PAGES2.length - 1];
+            const text2 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`;
+            const page = PAGES2.find((p) => p.re.test(text2)) || PAGES2[PAGES2.length - 1];
             const r = await ctx.fetch(page.url);
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `BankBazaar HTTP ${r.status}`, r.status);
             const items = parseBankBazaarInsurance(r.body, ctx.source, page.url, page.type);
@@ -24205,7 +29037,7 @@ function parseBlinkit(rawBody, source, pageUrl, cityLabel, cap = 16) {
   }
   const snippets = root?.response?.snippets;
   if (!Array.isArray(snippets)) return [];
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now2 = (/* @__PURE__ */ new Date()).toISOString();
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const sn of snippets) {
@@ -24250,7 +29082,7 @@ function parseBlinkit(rawBody, source, pageUrl, cityLabel, cap = 16) {
     }));
     if (out.length >= cap) break;
   }
-  void now;
+  void now2;
   return out;
 }
 var init_blinkit = __esm({
@@ -24330,8 +29162,8 @@ var init_zeptoSsr = __esm({
 async function makeQuietVirtualConsole() {
   const { VirtualConsole } = await import("jsdom");
   const vc = new VirtualConsole();
-  vc.on("jsdomError", (e) => {
-    const msg = String(e?.message || e);
+  vc.on("jsdomError", (e2) => {
+    const msg = String(e2?.message || e2);
     if (!/not implemented|could not load/i.test(msg)) log.warn("AwsWaf", "jsdom error in WAF challenge", { error: msg.slice(0, 160) });
   });
   return vc;
@@ -24352,7 +29184,7 @@ ${v}\r
   async function mintAwsWafToken(url, opts = {}) {
     const host = new URL(url).hostname;
     const cached = tokenCache.get(host);
-    if (cached && Date.now() - cached.mintedAt < CACHE_TTL_MS) return cached.token;
+    if (cached && Date.now() - cached.mintedAt < CACHE_TTL_MS3) return cached.token;
     const t0 = Date.now();
     const r = await cffiFetch2(url, { impersonate: "chrome", timeoutMs: 2e4, headers: { "User-Agent": UA3, "Accept-Language": "en-IN,en;q=0.9" } });
     const html = r.body || "";
@@ -24370,7 +29202,7 @@ ${v}\r
     const dom = new JSDOM(html.replace(m[0], ""), { url, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
     const w = dom.window;
     Object.defineProperty(w, "crypto", {
-      value: { ...w.crypto || {}, subtle: import_node_crypto3.webcrypto.subtle, getRandomValues: (b) => import_node_crypto3.webcrypto.getRandomValues(b) },
+      value: { ...w.crypto || {}, subtle: import_node_crypto4.webcrypto.subtle, getRandomValues: (b) => import_node_crypto4.webcrypto.getRandomValues(b) },
       configurable: true,
       writable: true
     });
@@ -24399,8 +29231,8 @@ ${v}\r
     };
     try {
       dom.window.eval(cj.body);
-    } catch (e) {
-      throw new Error(`challenge.js eval failed: ${String(e).slice(0, 120)}`);
+    } catch (e2) {
+      throw new Error(`challenge.js eval failed: ${String(e2).slice(0, 120)}`);
     }
     const deadline = Date.now() + (opts.maxMs ?? 6e4);
     while (Date.now() < deadline) {
@@ -24427,13 +29259,13 @@ ${v}\r
   }
   return { mintAwsWafToken, wafGet, isChallenged: (status, body) => status === 202 || status === 200 && body.includes("gokuProps") };
 }
-var import_node_crypto3, UA3, CACHE_TTL_MS, tokenCache;
+var import_node_crypto4, UA3, CACHE_TTL_MS3, tokenCache;
 var init_awsWafChallenge = __esm({
   "server/common/awsWafChallenge.ts"() {
-    import_node_crypto3 = require("node:crypto");
+    import_node_crypto4 = require("node:crypto");
     init_logger();
     UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
-    CACHE_TTL_MS = 15e4;
+    CACHE_TTL_MS3 = 15e4;
     tokenCache = /* @__PURE__ */ new Map();
   }
 });
@@ -24505,6 +29337,222 @@ var init_bigbasket = __esm({
   }
 });
 
+// server/workers/parsers/dmart.ts
+function splitSkuName(skuName, productName) {
+  const s = String(skuName || "").trim();
+  const p = String(productName || "").trim();
+  if (p && s.toLowerCase().startsWith(p.toLowerCase())) {
+    const rest = s.slice(p.length).replace(/^[\s:|-]+/, "").trim();
+    return { base: p, pack: rest };
+  }
+  const parts = s.split(/\s*:\s*/);
+  if (parts.length === 2) return { base: parts[0].trim(), pack: parts[1].trim() };
+  return { base: s || p, pack: "" };
+}
+function parseDmart(rawBody, source, pageUrl, cityLabel, cap = 16) {
+  let root;
+  try {
+    root = JSON.parse(rawBody);
+  } catch {
+    return [];
+  }
+  const products = Array.isArray(root?.products) ? root.products : [];
+  if (!products.length) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const p of products) {
+    const productName = String(p?.name || "").trim();
+    const skus = Array.isArray(p?.sKUs) ? p.sKUs : [];
+    for (const sku of skus) {
+      const available = String(sku?.availabilityType || "").toUpperCase() === "A" && sku?.buyable !== false;
+      const sale = num12(sku?.priceSALE);
+      if (!sale) continue;
+      const mrp = num12(sku?.priceMRP);
+      const skuName = String(sku?.name || productName).trim();
+      const { base, pack } = splitSkuName(skuName, productName);
+      if (!base) continue;
+      const packLabel = String(sku?.variantTextValue || pack || "").trim();
+      const id = String(sku?.skuUniqueID || sku?.articleNumber || "");
+      const key = id || `${base}|${packLabel}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const url = p?.targetUrl ? `https://www.dmart.in${String(p.targetUrl).startsWith("/") ? "" : "/"}${p.targetUrl}` : `https://www.dmart.in/search?q=${encodeURIComponent(base)}`;
+      const brand = String(p?.manufacturer || "").trim() || base.split(" ")[0];
+      out.push(newRawItem(source, {
+        title: `${base}${packLabel ? ` (${packLabel})` : ""}`.slice(0, 200),
+        brand: brand || void 0,
+        price: sale,
+        listPrice: mrp && mrp > sale ? mrp : void 0,
+        currency: "INR",
+        seller: "DMart Ready",
+        sellerUrl: url,
+        availability: available ? "in_stock" : "out_of_stock",
+        location: { city: cityLabel },
+        attributes: {
+          platform: "DMart Ready",
+          ...packLabel ? { quantity: packLabel.slice(0, 60) } : {},
+          price_basis: `DMart Ready listing price (dmart.in)${cityLabel ? ` for ${cityLabel}` : ""}`,
+          data_note: "Price extracted from the DMart Ready search API; final price at checkout may vary"
+        },
+        identifiers: id ? { sku: id } : void 0,
+        evidence: {
+          sourceUrl: pageUrl,
+          sourceReference: id,
+          extractedFields: ["products[].name", "sKUs[].priceSALE", "sKUs[].priceMRP", "sKUs[].variantTextValue", "sKUs[].availabilityType"]
+        }
+      }));
+      if (out.length >= cap) return out;
+    }
+  }
+  return out;
+}
+var num12;
+var init_dmart = __esm({
+  "server/workers/parsers/dmart.ts"() {
+    init_contract();
+    num12 = (v) => {
+      const n = Number(String(v ?? "").replace(/,/g, ""));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+  }
+});
+
+// server/images/openProductImage.ts
+function productTokens(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9. ]+/g, " ").split(/\s+/).filter((t) => t.length >= 3 && !STOP.has(t) && !/^\d+(\.\d+)?$/.test(t));
+}
+function matchScore(want, hit) {
+  const hay = `${hit.brands || ""} ${hit.product_name || ""}`.toLowerCase();
+  if (!hay.trim()) return 0;
+  const words2 = new Set(hay.replace(/[^a-z0-9. ]+/g, " ").split(/\s+/).filter(Boolean));
+  const wantTokens = productTokens(want.name);
+  if (!wantTokens.length) return 0;
+  const brandTokens = productTokens(want.brand || "");
+  let brandOk = brandTokens.length === 0;
+  for (const b of brandTokens) {
+    if (words2.has(b)) {
+      brandOk = true;
+      break;
+    }
+  }
+  if (!brandOk) return 0;
+  const matched = wantTokens.filter((t) => words2.has(t)).length;
+  const ratio = matched / wantTokens.length;
+  if (wantTokens.length <= 2 ? ratio < 1 : ratio < 0.5) return 0;
+  const countries = `${(hit.countries_tags || []).join(" ")} ${hit.countries || ""}`.toLowerCase();
+  const indiaBonus = /india/.test(countries) ? 0.1 : 0;
+  return Math.round(Math.min(1, 0.5 + ratio * 0.4 + indiaBonus) * 100) / 100;
+}
+function pickImage3(hit, imageHost) {
+  const url = String(hit.image_front_url || hit.image_url || "").trim();
+  if (!url.startsWith(imageHost)) return null;
+  return url;
+}
+async function resolveOpenProductImage(want, opts = {}) {
+  const key = `${String(want.brand || "").toLowerCase()}|${String(want.name || "").toLowerCase()}`;
+  const hit = cache6.get(key);
+  const ttl = hit?.url ? CACHE_TTL_MS4 : MISS_TTL_MS2;
+  if (hit && Date.now() - hit.at < ttl) {
+    return hit.url ? { url: hit.url, source: hit.source || CATALOGUES[0].id, score: 1 } : null;
+  }
+  if (opts.signalBudget !== false && lookupsThisSweep >= MAX_LOOKUPS_PER_SWEEP) return null;
+  lookupsThisSweep += 1;
+  const tokens2 = productTokens(want.name);
+  const brandTokens = productTokens(want.brand || "");
+  const queries = [
+    [want.brand, ...tokens2.slice(0, 2)].filter(Boolean).join(" "),
+    [brandTokens[0] || want.brand, ...tokens2.slice(0, 1)].filter(Boolean).join(" ")
+  ].filter((q5, i, arr) => q5.trim() && arr.indexOf(q5) === i);
+  let best = null;
+  for (const cat of CATALOGUES) {
+    const hits = [];
+    for (const q5 of queries) {
+      try {
+        const res = await fetch(`${cat.search}?q=${encodeURIComponent(q5)}&page_size=5`, {
+          headers: {
+            // Identify ourselves honestly; the catalogue is free but rate-limited.
+            "user-agent": "Try1Second/1.8.132 (price comparison; +https://try1second.com)",
+            accept: "application/json"
+          },
+          signal: AbortSignal.timeout(Math.max(1e3, Number(opts.timeoutMs) || 3500))
+        });
+        if (!res.ok) continue;
+        const body = await res.json();
+        for (const h of Array.isArray(body?.hits) ? body.hits : []) hits.push(h);
+      } catch {
+      }
+      if (hits.length) break;
+    }
+    for (const h of hits) {
+      const score = matchScore(want, h);
+      if (score <= 0) continue;
+      const img = pickImage3(h, cat.imageHost);
+      if (!img) continue;
+      if (!best || score > best.score) best = { url: img, score, source: cat.id };
+    }
+    if (best) break;
+  }
+  cache6.set(key, { at: Date.now(), url: best?.url || null, source: best?.source });
+  return best ? { url: best.url, source: best.source, score: best.score } : null;
+}
+function resetOpenImageBudget() {
+  lookupsThisSweep = 0;
+}
+var SEARCH_URL, CATALOGUES, CACHE_TTL_MS4, MISS_TTL_MS2, MAX_LOOKUPS_PER_SWEEP, cache6, lookupsThisSweep, STOP;
+var init_openProductImage = __esm({
+  "server/images/openProductImage.ts"() {
+    SEARCH_URL = "https://search.openfoodfacts.org/search";
+    CATALOGUES = [
+      { id: "openfoodfacts", search: SEARCH_URL, imageHost: "https://images.openfoodfacts.org/" },
+      { id: "openbeautyfacts", search: "https://search.openbeautyfacts.org/search", imageHost: "https://images.openbeautyfacts.org/" },
+      { id: "openproductsfacts", search: "https://search.openproductsfacts.org/search", imageHost: "https://images.openproductsfacts.org/" }
+    ];
+    CACHE_TTL_MS4 = 6 * 60 * 6e4;
+    MISS_TTL_MS2 = 30 * 6e4;
+    MAX_LOOKUPS_PER_SWEEP = Math.max(12, Number(process.env.T1S_OPEN_IMAGE_LOOKUPS || 60));
+    cache6 = /* @__PURE__ */ new Map();
+    lookupsThisSweep = 0;
+    STOP = /* @__PURE__ */ new Set([
+      "with",
+      "from",
+      "pack",
+      "combo",
+      "offer",
+      "free",
+      "best",
+      "india",
+      "indian",
+      "the",
+      "and",
+      "for",
+      "ml",
+      "kg",
+      "gm",
+      "gms",
+      "ltr",
+      "litre",
+      "liter",
+      "gram",
+      "grams",
+      "pcs",
+      "piece",
+      "pieces",
+      "count",
+      "now",
+      "fresh",
+      "new",
+      "ready",
+      "masala",
+      "powder",
+      "mix",
+      "sauce",
+      "packet",
+      "bottle",
+      "pouch"
+    ]);
+  }
+});
+
 // server/workers/verticals/grocery.ts
 function zeptoSolver() {
   if (!zepSolver) zepSolver = makeAwsWafSolver((url, opts) => cffiFetch(url, opts));
@@ -24564,7 +29612,7 @@ function imTokenize(term) {
 }
 function buildImItems(products, term, cityLabel, sourceUrl, cap) {
   const tokens2 = imTokenize(term);
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now2 = (/* @__PURE__ */ new Date()).toISOString();
   const scored = [];
   for (const p of products) {
     const v = (p.variations || [])[0] || {};
@@ -24605,7 +29653,7 @@ function buildImItems(products, term, cityLabel, sourceUrl, cap) {
         sourceReference: v.skuId,
         extractedFields: ["displayName", "variations[0].price.offerPrice", "variations[0].price.mrp", "inStock"]
       },
-      fetchedAt: now
+      fetchedAt: now2
     };
     scored.push({ item, score });
   }
@@ -24625,12 +29673,15 @@ var GCITY_COORDS, zepSolver, ZEPTO_TERM_BRANDS, q2, QUICK_FAILS, IM_BASE, IM_HEA
 var init_grocery = __esm({
   "server/workers/verticals/grocery.ts"() {
     init_verticalWorker();
+    init_deliveryLocation();
     init_amazonIn();
     init_flipkart();
     init_blinkit();
     init_zeptoSsr();
     init_awsWafChallenge();
     init_bigbasket();
+    init_dmart();
+    init_openProductImage();
     init_httpClient();
     init_contract();
     init_curlCffiFetch();
@@ -24743,7 +29794,7 @@ var init_grocery = __esm({
           sourceId: "w_grocery_zepto",
           name: "Grocery worker: Zepto SSR rails (zepto.com, AWS WAF PoW-solved)",
           priority: 14,
-          timeoutMs: 9e4,
+          timeoutMs: 4e4,
           run: async (ctx) => {
             const term = q2(ctx);
             if (!term) return [];
@@ -24771,8 +29822,8 @@ var init_grocery = __esm({
                   pages404++;
                   if (url.endsWith(".com/") === false && url.includes("/delivery-in-")) pages.push("https://www.zepto.com/");
                 }
-              } catch (e) {
-                throw new AcquisitionError("ACCESS_CHALLENGE", `Zepto AWS WAF challenge unsolved: ${String(e?.message || e).slice(0, 140)}`);
+              } catch (e2) {
+                throw new AcquisitionError("ACCESS_CHALLENGE", `Zepto AWS WAF challenge unsolved: ${String(e2?.message || e2).slice(0, 140)}`);
               }
             }
             if (!products.size) {
@@ -24816,9 +29867,12 @@ var init_grocery = __esm({
             const term = q2(ctx);
             if (!term) return [];
             const loc = ctx.query.location || {};
-            const coords = typeof loc.lat === "number" && typeof loc.lng === "number" && loc.lat ? [loc.lat, loc.lng] : GCITY_COORDS[String(loc.city || "").toLowerCase()] || GCITY_COORDS["mumbai"];
-            const cityLabel = loc.city ? String(loc.city) : "Mumbai";
-            const [lat, lng] = coords;
+            const point = resolveDeliveryPoint(loc, GCITY_COORDS);
+            if (!point) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `Blinkit prices per delivery zone \u2014 no point for "${loc.city || "this area"}" without a locality or GPS fix.`);
+            }
+            const cityLabel = point.label;
+            const [lat, lng] = [point.lat, point.lng];
             const appUrl = `https://api3.blinkit.com/v1/layout/search?q=${encodeURIComponent(term)}&search_type=type_to_search`;
             const appHeaders = {
               lat: String(lat),
@@ -24866,14 +29920,17 @@ var init_grocery = __esm({
           sourceId: "w_grocery_bigbasket",
           name: "Grocery worker: BigBasket listing API",
           priority: 13,
-          timeoutMs: 6e4,
+          timeoutMs: 4e4,
           run: async (ctx) => {
             const term = q2(ctx);
             if (!term) return [];
             const loc = ctx.query.location || {};
-            const coords = typeof loc.lat === "number" && typeof loc.lng === "number" && loc.lat ? [loc.lat, loc.lng] : GCITY_COORDS[String(loc.city || "").toLowerCase()] || GCITY_COORDS["mumbai"];
-            const cityLabel = loc.city ? String(loc.city) : "Mumbai";
-            const [lat, lng] = coords;
+            const point = resolveDeliveryPoint(loc, GCITY_COORDS);
+            if (!point) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `Blinkit prices per delivery zone \u2014 no point for "${loc.city || "this area"}" without a locality or GPS fix.`);
+            }
+            const cityLabel = point.label;
+            const [lat, lng] = [point.lat, point.lng];
             const BB = "https://www.bigbasket.com";
             const baseHeaders = {
               Accept: "application/json",
@@ -24912,6 +29969,22 @@ var init_grocery = __esm({
                 cookies: { ...listingCookies, ...sv.cookies || {} }
               });
             }
+            if (r.status === 403) {
+              try {
+                const { rescueFetch: rescueFetch2, rescueRungs: rescueRungs2 } = await Promise.resolve().then(() => (init_rescueFetch(), rescueFetch_exports));
+                const rungs = ["relay", "own", "scraperapi", "reader"].filter((r2) => rescueRungs2().includes(r2));
+                const rescued = await rescueFetch2(listingUrl, {
+                  timeoutMs: 18e3,
+                  rungs: rungs.length ? rungs : ["reader"],
+                  minHtmlBytes: 500
+                });
+                if (rescued?.status === 200 && rescued.body) {
+                  const viaReader2 = parseBigbasket(rescued.body, ctx.source, listingUrl, cityLabel, 16);
+                  if (viaReader2.length) return viaReader2;
+                }
+              } catch {
+              }
+            }
             if (r.status === 403) throw new AcquisitionError("ACCESS_CHALLENGE", `BigBasket listing API HTTP 403 (Akamai, homepage ${home.status === 200 ? "ok" : "blocked"})`);
             if (r.status === 400) throw new AcquisitionError("EMPTY_RESPONSE", `BigBasket listing API rejected the location handshake (HTTP 400)`);
             if (r.status !== 200 || !r.body) throw new AcquisitionError("SERVER_ERROR", `BigBasket listing API HTTP ${r.status}`, r.status);
@@ -24921,20 +29994,77 @@ var init_grocery = __esm({
           }
         },
         {
+          // DMart Ready LIVE (owner 8 Dec "add dmart"): dmart.in is a real online grocery store
+          // with a plain JSON search API, no WAF and no session handshake:
+          //   GET https://digital.dmart.in/api/v3/secure/search/<term>?page=1&size=20&channel=web
+          // Prices are per SKU (priceSALE/priceMRP) and each SKU is its own pack, which is the
+          // shape the grocery grid wants. Verified live from the sandbox 8 Dec 2026.
+          sourceId: "w_grocery_dmart",
+          name: "Grocery worker: DMart Ready search API",
+          priority: 14,
+          timeoutMs: 3e4,
+          run: async (ctx) => {
+            const term = q2(ctx);
+            if (!term) return [];
+            const loc = ctx.query.location || {};
+            const cityLabel = String(loc.city || loc.locality || "").trim();
+            const pin = String(loc.pincode || "").trim();
+            const url = `https://digital.dmart.in/api/v3/secure/search/${encodeURIComponent(term)}?page=1&autosuggest_type=&input_term=&buryOOS=true&size=20&channel=web${pin ? `&pincode=${encodeURIComponent(pin)}` : ""}`;
+            const r = await cffiFetch(url, {
+              impersonate: "chrome",
+              timeoutMs: 2e4,
+              headers: {
+                Accept: "application/json",
+                Origin: "https://www.dmart.in",
+                Referer: `https://www.dmart.in/search?q=${encodeURIComponent(term)}`
+              }
+            });
+            if (r.status === 403 || r.status === 401) throw new AcquisitionError("ACCESS_CHALLENGE", `DMart search API HTTP ${r.status}`);
+            if (r.status !== 200 || !r.body) throw new AcquisitionError("SERVER_ERROR", `DMart search API HTTP ${r.status}`, r.status);
+            const items = parseDmart(r.body, ctx.source, url, cityLabel, 16);
+            if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `DMart Ready returned no products for "${term}"`);
+            resetOpenImageBudget();
+            const withPhotos = await Promise.all(items.map(async (it) => {
+              try {
+                const found = await resolveOpenProductImage(
+                  { brand: String(it.brand || ""), name: String(it.title || "") },
+                  { timeoutMs: 3e3 }
+                );
+                if (!found) return it;
+                return {
+                  ...it,
+                  attributes: {
+                    ...it.attributes || {},
+                    image_url: found.url,
+                    image_source: found.source,
+                    image_basis: `Open catalogue photo of the same product (${found.source}, match ${found.score}); DMart's own image endpoint needs a partner token.`
+                  }
+                };
+              } catch {
+                return it;
+              }
+            }));
+            return withPhotos;
+          }
+        },
+        {
           // Swiggy Instamart LIVE: ungated storefront endpoints (reverse-engineered from the
           // instamart web bundle). Search path is edge-gated, so we pull product grids
           // (home banners + Top Deals campaign) and filter client-side by the query.
           sourceId: "w_grocery_instamart",
           name: "Grocery worker: Swiggy Instamart storefront APIs",
           priority: 12,
-          timeoutMs: 55e3,
+          timeoutMs: 4e4,
           run: async (ctx) => {
             const term = q2(ctx);
             if (!term) return [];
             const loc = ctx.query.location || {};
-            const coords = typeof loc.lat === "number" && typeof loc.lng === "number" && loc.lat ? [loc.lat, loc.lng] : GCITY_COORDS[String(loc.city || "").toLowerCase()] || GCITY_COORDS["mumbai"];
-            const cityLabel = loc.city ? String(loc.city) : "Mumbai";
-            const [lat, lng] = coords;
+            const point = resolveDeliveryPoint(loc, GCITY_COORDS);
+            if (!point) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `Blinkit prices per delivery zone \u2014 no point for "${loc.city || "this area"}" without a locality or GPS fix.`);
+            }
+            const cityLabel = point.label;
+            const [lat, lng] = [point.lat, point.lng];
             const homeUrl = `${IM_BASE}/api/instamart/home/v2?clientId=INSTAMART-APP&lat=${lat}&lng=${lng}`;
             const home = await cffiFetch(homeUrl, { impersonate: "chrome", headers: IM_HEADERS, timeoutMs: 2e4 });
             if (home.status !== 200 || !home.body) throw new AcquisitionError("ACCESS_CHALLENGE", `Instamart home/v2 HTTP ${home.status}`);
@@ -24953,7 +30083,7 @@ var init_grocery = __esm({
             let pending = calls.slice();
             while (pending.length) {
               const batch = pending.splice(0, 6);
-              const results = await Promise.allSettled(batch.map(async (c) => {
+              const results2 = await Promise.allSettled(batch.map(async (c) => {
                 const url = gridUrl(c);
                 const r = await cffiFetch(url, { impersonate: "chrome", headers: IM_HEADERS, timeoutMs: 15e3 });
                 if (r.status !== 200 || !r.body) return null;
@@ -24963,7 +30093,7 @@ var init_grocery = __esm({
                   return null;
                 }
               }));
-              for (const res of results) {
+              for (const res of results2) {
                 if (res.status !== "fulfilled" || !res.value) continue;
                 const before = products.length;
                 collectImProducts(res.value.json, products);
@@ -25028,6 +30158,9 @@ var init_grocery = __esm({
             throw new AcquisitionError("EMPTY_RESPONSE", `Amazon.in returned no grocery products for "${term}"`);
           }
         },
+        // OWNER 21 Nov: "digihaat.in ko aap food delivery, 10 min grocery se hata do" — the DigiHaat source is
+        // no longer queried for this vertical. DigiHaat stays a partner for e-commerce (its own worker there),
+        // so this is a vertical scope change, not a partner removal: no digihaat row can reach this feed.
         {
           sourceId: "w_grocery_flipkart",
           name: "Grocery worker: Flipkart grocery listings",
@@ -25083,8 +30216,8 @@ async function collectCandidates(spec) {
         const abs = absolutize(s, page);
         if (spec.bundleFilter.test(abs)) bundleUrls.add(abs);
       }
-    } catch (e) {
-      notes.push(`entry ${page} -> ${String(e?.message || e).slice(0, 80)}`);
+    } catch (e2) {
+      notes.push(`entry ${page} -> ${String(e2?.message || e2).slice(0, 80)}`);
     }
   }
   const bundles = [...bundleUrls].slice(0, spec.maxBundles ?? DEFAULTS.maxBundles);
@@ -25095,36 +30228,36 @@ async function collectCandidates(spec) {
         notes.push(`bundle ${b.slice(-60)} -> HTTP ${r.status}`);
         continue;
       }
-      const text = r.body.length > (spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) ? r.body.slice(0, spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) : r.body;
+      const text2 = r.body.length > (spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) ? r.body.slice(0, spec.maxBundleBytes ?? DEFAULTS.maxBundleBytes) : r.body;
       for (const rule of spec.rules) {
         const re = new RegExp(rule.pattern.source, "g");
         let m;
-        while (m = re.exec(text)) {
+        while (m = re.exec(text2)) {
           const raw = m[1];
           if (!raw) continue;
           const value = rule.normalize ? rule.normalize(raw) : raw;
           if (!value || value.length > 500) continue;
-          candidates.push({ key: rule.key, value, bundleUrl: b, context: text.slice(Math.max(0, m.index - 30), m.index + 60).replace(/\s+/g, " ") });
+          candidates.push({ key: rule.key, value, bundleUrl: b, context: text2.slice(Math.max(0, m.index - 30), m.index + 60).replace(/\s+/g, " ") });
           if (candidates.filter((c) => c.key === rule.key).length >= 12) break;
         }
       }
-    } catch (e) {
-      notes.push(`bundle ${b.slice(-60)} -> ${String(e?.message || e).slice(0, 80)}`);
+    } catch (e2) {
+      notes.push(`bundle ${b.slice(-60)} -> ${String(e2?.message || e2).slice(0, 80)}`);
     }
   }
   return { bundles, candidates, notes };
 }
 async function saveEndpointOverride(sourceId, key, value, evidenceUrl, bundleUrl) {
   const store2 = getStore();
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
   const upd = await store2.execute(
     "UPDATE source_endpoint_overrides SET value = ?, evidence_url = ?, bundle_url = ?, healed_at = ? WHERE source_id = ? AND rule_key = ?",
-    [value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now, sourceId, key]
+    [value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now2, sourceId, key]
   );
   if (!upd.affectedRows) {
     await store2.execute(
       "INSERT INTO source_endpoint_overrides (source_id, rule_key, value, evidence_url, bundle_url, healed_at) VALUES (?, ?, ?, ?, ?, ?)",
-      [sourceId, key, value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now]
+      [sourceId, key, value.slice(0, 500), evidenceUrl.slice(0, 500), bundleUrl.slice(0, 500), now2]
     );
   }
 }
@@ -25276,6 +30409,12 @@ async function resolveBmsRegion(city, fetchJson) {
   if (want) {
     const hit = regionsCache.aliases.get(want) || regionsCache.regions.find((r) => normCity(r.regionName).startsWith(want));
     if (hit) return hit;
+    const code = REGION_CODE_FALLBACK[want];
+    return {
+      regionCode: code || "",
+      regionSlug: code ? want.replace(/\s+/g, "-") : want.replace(/\s+/g, "-"),
+      regionName: String(city || "").trim() || DEFAULT_REGION.regionName
+    };
   }
   return { regionCode: DEFAULT_REGION.regionCode, regionSlug: DEFAULT_REGION.regionSlug, regionName: DEFAULT_REGION.regionName };
 }
@@ -25297,13 +30436,13 @@ function extractMovieQuery(entity, cityTokens) {
   const clean4 = entity.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !cityTokens.includes(w) && !["movie", "movies", "tickets", "ticket", "show", "shows", "today", "now", "showing", "near", "in", "the", "latest", "current"].includes(w));
   return clean4.join(" ");
 }
-function isExperienceOnlyQuery(q3) {
-  const toks2 = normCity(q3).split(" ").filter(Boolean);
+function isExperienceOnlyQuery(q5) {
+  const toks2 = normCity(q5).split(" ").filter(Boolean);
   if (!toks2.length) return false;
   return toks2.every((t) => EXPERIENCE_TOKENS.has(t) || /^[\d.,\u20b9]+$/.test(t));
 }
-function effectiveMovieQuery(q3) {
-  return isExperienceOnlyQuery(q3) ? "" : q3;
+function effectiveMovieQuery(q5) {
+  return isExperienceOnlyQuery(q5) ? "" : q5;
 }
 function matchesQuery(title, query) {
   const toks2 = normCity(query).split(" ").filter((t) => t.length > 1 && !["in", "near", "movie", "movies", "tickets", "ticket", "show", "shows", "today", "now", "showing"].includes(t));
@@ -25331,8 +30470,8 @@ function bmsBuyTicketsUrl(region, eventCode, dateISO) {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(dateISO || "")) ? String(dateISO) : istTodayISO();
   return `https://in.bookmyshow.com/movies/${region.regionCode}/${region.regionSlug}/buytickets/${encodeURIComponent(code)}/${d.replace(/-/g, "")}`;
 }
-function istTodayISO(now = /* @__PURE__ */ new Date()) {
-  const ist = new Date(now.getTime() + (5 * 60 + 30) * 6e4);
+function istTodayISO(now2 = /* @__PURE__ */ new Date()) {
+  const ist = new Date(now2.getTime() + (5 * 60 + 30) * 6e4);
   return ist.toISOString().slice(0, 10);
 }
 function bmsBookingCode(pageUrl) {
@@ -25344,12 +30483,12 @@ function parseMovieCards(payload, source, region, query, fingerprint) {
   const listings = Array.isArray(payload?.listings) ? payload.listings : [];
   const seen = /* @__PURE__ */ new Set();
   const out = [];
-  for (const L of listings) {
-    for (const card of L?.cards || []) {
+  for (const L2 of listings) {
+    for (const card of L2?.cards || []) {
       const ctaUrl = String(card?.ctaUrl || "");
       if (!ctaUrl.startsWith("https://in.bookmyshow.com/movies/")) continue;
-      const text = Array.isArray(card?.text) ? card.text : [];
-      const title = String(text[0]?.components?.[0]?.text || "").trim();
+      const text2 = Array.isArray(card?.text) ? card.text : [];
+      const title = String(text2[0]?.components?.[0]?.text || "").trim();
       if (!title || title.length > 120) continue;
       const eventCode = String(card?.id || "");
       const pageCode = bmsBookingCode(ctaUrl);
@@ -25358,8 +30497,8 @@ function parseMovieCards(payload, source, region, query, fingerprint) {
       if (query && !matchesQuery(title, query)) continue;
       seen.add(key);
       const poster = String(card?.image?.url || "");
-      const cert = String(text[1]?.components?.[0]?.text || "");
-      const lang = String(text[2]?.components?.[0]?.text || "");
+      const cert = String(text2[1]?.components?.[0]?.text || "");
+      const lang = String(text2[2]?.components?.[0]?.text || "");
       out.push(newRawItem(source, {
         title: title.slice(0, 200),
         seller: "BookMyShow",
@@ -25393,13 +30532,52 @@ function parseMovieCards(payload, source, region, query, fingerprint) {
   }
   return out.slice(0, 40);
 }
-var REGIONS_URL, DISCOVER_BASE, DEFAULT_REGION, regionsCache, MOVIE_QUERY_NOISE, EXPERIENCE_TOKENS;
+var REGIONS_URL, DISCOVER_BASE, DEFAULT_REGION, REGION_CODE_FALLBACK, regionsCache, MOVIE_QUERY_NOISE, EXPERIENCE_TOKENS;
 var init_bookmyshow = __esm({
   "server/workers/parsers/bookmyshow.ts"() {
     init_contract();
     REGIONS_URL = "https://in.bmscdn.com/discovery-catalog/response-cache/regions.json";
     DISCOVER_BASE = "https://in.bookmyshow.com/api/explore/v1/discover";
     DEFAULT_REGION = { regionCode: "BANG", regionSlug: "bengaluru", regionName: "Bengaluru" };
+    REGION_CODE_FALLBACK = {
+      indore: "IND",
+      bhopal: "BHOP",
+      ujjain: "UJJN",
+      jaipur: "JAIP",
+      mumbai: "MUMB",
+      delhi: "NCR",
+      "new delhi": "NCR",
+      noida: "NCR",
+      gurugram: "NCR",
+      gurgaon: "NCR",
+      bengaluru: "BANG",
+      bangalore: "BANG",
+      hyderabad: "HYD",
+      pune: "PUNE",
+      chennai: "CHEN",
+      kolkata: "KOLK",
+      ahmedabad: "AHME",
+      surat: "SURA",
+      lucknow: "LUCK",
+      nagpur: "NAGP",
+      patna: "PATN",
+      chandigarh: "CHDR",
+      coimbatore: "COIM",
+      kochi: "KOCH",
+      visakhapatnam: "VISA",
+      vadodara: "VADO",
+      raipur: "RAIP",
+      ranchi: "RANC",
+      agra: "AGRA",
+      varanasi: "VARA",
+      kanpur: "KANP",
+      ludhiana: "LUDH",
+      nashik: "NASI",
+      madurai: "MADU",
+      guwahati: "GUWA",
+      mysuru: "MYSO",
+      dehradun: "DEHR"
+    };
     regionsCache = null;
     MOVIE_QUERY_NOISE = /\b(movie|movies|ticket|tickets|show|shows|showing|showtime|showtimes|today|tonight|now|near|me|latest|current|cinema|cinemas|this|weekend|book|buy|watch|bms|near\s+me)\b/gi;
     EXPERIENCE_TOKENS = /* @__PURE__ */ new Set([
@@ -25467,6 +30645,270 @@ var init_bookmyshow = __esm({
   }
 });
 
+// server/workers/parsers/pvrinox.ts
+function unwrap(json) {
+  let d = json?.data ?? json;
+  if (d && typeof d === "object" && "data" in d) d = d.data;
+  return d;
+}
+function pvrTitle(raw) {
+  const t = String(raw || "").trim();
+  if (!t || t !== t.toUpperCase()) return t;
+  return t.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Ii|Iii|Iv)\b/g, (m) => m.toUpperCase());
+}
+function pvrMovieSessionsUrl(cityName, filmName, movieId) {
+  const city = slugOf(cityName || "");
+  const film = slugOf(filmName || "");
+  const id = String(movieId ?? "").trim();
+  if (!city || !film || !id) return "";
+  return `${PVR_BASE}/moviesessions/${city}/${film}/${id}`;
+}
+function parsePvrCities(json) {
+  const d = unwrap(json) || {};
+  const rows = [
+    ...Array.isArray(d.popularCities) ? d.popularCities : [],
+    ...Array.isArray(d.cities) ? d.cities : []
+  ];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (r) => {
+    const id = num13(r?.cityId);
+    const name = String(r?.cityName || "").trim();
+    if (id == null || !name || seen.has(id)) return;
+    seen.add(id);
+    out.push({
+      cityId: id,
+      cityName: name,
+      latitude: num13(r?.latitude) ?? void 0,
+      longitude: num13(r?.longitude) ?? void 0,
+      cinemaCount: num13(r?.cinemaCount) ?? void 0
+    });
+  };
+  for (const r of rows) {
+    push(r);
+    for (const sub of Array.isArray(r?.subCities) ? r.subCities : []) {
+      push({ cityId: sub?.CityId ?? sub?.cityId, cityName: sub?.CityName ?? sub?.cityName, latitude: sub?.Latitude, longitude: sub?.Longitude });
+    }
+  }
+  return out;
+}
+function pvrCityFor(cities, city) {
+  if (!cities.length || !String(city || "").trim()) return null;
+  const variants = cityVariants(city);
+  const norm5 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  for (const v of variants) {
+    const exact = cities.find((c) => norm5(c.cityName) === v);
+    if (exact) return exact;
+  }
+  for (const v of variants) {
+    const prefix = cities.find((c) => norm5(c.cityName).startsWith(`${v} `) || norm5(c.cityName).startsWith(`${v}-`));
+    if (prefix) return prefix;
+  }
+  return null;
+}
+function parsePvrCinemas(json) {
+  const d = unwrap(json);
+  const rows = Array.isArray(d) ? d : Array.isArray(d?.cinemas) ? d.cinemas : [];
+  const out = [];
+  for (const r of rows) {
+    const id = num13(r?.theatreId);
+    const name = String(r?.theatreName || r?.cinemaName || "").trim();
+    if (id == null || !name) continue;
+    if (String(r?.status || "ACTIVE").toUpperCase() !== "ACTIVE") continue;
+    out.push({
+      theatreId: id,
+      theatreName: name,
+      address: [r?.address1, r?.address2, r?.address3].filter(Boolean).join(", ") || void 0,
+      cityName: String(r?.cityName || r?.finalCity || "").trim() || void 0,
+      distance: num13(r?.distance) ?? void 0
+    });
+  }
+  return out.sort((a, b) => (a.distance ?? 1e9) - (b.distance ?? 1e9));
+}
+function showAreas(show) {
+  const classes = Array.isArray(show?.classDetails) ? show.classDetails : [];
+  const areas = [];
+  for (const c of classes) {
+    const price2 = num13(c?.price);
+    if (price2 == null || price2 <= 0) continue;
+    areas.push({
+      label: String(c?.showClassName || c?.showClass || "").trim() || "Seat",
+      price: price2,
+      seats: num13(c?.balance) ?? void 0
+    });
+  }
+  if (!areas.length) {
+    for (const p of Array.isArray(show?.prices) ? show.prices : []) {
+      const price2 = num13(p);
+      if (price2 != null && price2 > 0) areas.push({ label: "Seat", price: price2 });
+    }
+  }
+  return areas.sort((a, b) => a.price - b.price);
+}
+function pvrFilmInListing(json, cinema, match) {
+  const d = unwrap(json) || {};
+  const movies = Array.isArray(d.movieList) ? d.movieList : Array.isArray(d.movies) ? d.movies : [];
+  for (const mv of movies) {
+    const rawTitle = String(mv?.filmCommonName || mv?.movieName || "").trim();
+    if (!rawTitle || !match(rawTitle)) continue;
+    const shows = [];
+    const groups = Array.isArray(mv?.shows) ? mv.shows : [];
+    for (const g of groups) {
+      const rows = Array.isArray(g?.shows) ? g.shows : [];
+      for (const s of rows) {
+        const status = String(s?.status || "").toUpperCase();
+        if (status === "C") continue;
+        const areas = showAreas(s);
+        if (!areas.length) continue;
+        shows.push({
+          theatre: cinema.theatreName,
+          cinemaId: cinema.theatreId,
+          time: String(s?.time || "").trim(),
+          areas,
+          from: areas[0].price,
+          to: areas[areas.length - 1].price,
+          bookingId: num13(s?.bookingId) ?? void 0,
+          screenId: num13(s?.screenId) ?? void 0
+        });
+      }
+    }
+    if (!shows.length) continue;
+    const poster = String(mv?.commonImgVert || mv?.trendingWebImage || mv?.commonImgHorizon || "").trim();
+    return {
+      movieId: num13(mv?.movieId) ?? num13(mv?.filmId) ?? 0,
+      title: pvrTitle(rawTitle),
+      shows,
+      languages: Array.isArray(mv?.languages) ? mv.languages.map((x) => String(x)) : [],
+      poster: poster ? /^https?:\/\//.test(poster) ? poster : `https://cdn.pvrinox.com/${poster.replace(/^\/+/, "")}` : null,
+      trailer: String(mv?.trailerUrl1 || "").trim() || null
+    };
+  }
+  return null;
+}
+function mergePvrFilms(films) {
+  const withFilm = films.filter((f) => f.film && f.film.shows.length);
+  if (!withFilm.length) return null;
+  const head2 = withFilm[0].film;
+  const shows = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const { cinema, film } of withFilm) {
+    for (const s of film.shows) {
+      const key = `${s.theatre}|${s.time}|${s.from}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      shows.push(s);
+    }
+    void cinema;
+  }
+  shows.sort((a, b) => a.from - b.from);
+  return {
+    movieId: head2.movieId,
+    title: head2.title,
+    shows,
+    languages: head2.languages,
+    poster: head2.poster,
+    trailer: head2.trailer,
+    cinemas: withFilm.map((f) => f.cinema)
+  };
+}
+function pvrTheatreRows(film, cityName) {
+  const byTheatre = /* @__PURE__ */ new Map();
+  for (const s of film.shows) {
+    const cur = byTheatre.get(s.theatre);
+    if (!cur) {
+      byTheatre.set(s.theatre, { theatre: s.theatre, from: s.from, to: s.to, shows: 1, times: s.time ? [s.time] : [] });
+      continue;
+    }
+    cur.from = Math.min(cur.from, s.from);
+    cur.to = Math.max(cur.to, s.to);
+    cur.shows += 1;
+    if (s.time && cur.times.length < 4 && !cur.times.includes(s.time)) cur.times.push(s.time);
+  }
+  const url = pvrMovieSessionsUrl(cityName, film.title, film.movieId);
+  return Array.from(byTheatre.values()).sort((a, b) => a.from - b.from).map((r) => ({ ...r, url }));
+}
+function pvrOffer(film, source, cityName) {
+  const shows = film.shows;
+  const minPrice = shows.reduce((m, s) => Math.min(m, s.from), Number.POSITIVE_INFINITY);
+  const maxPrice = shows.reduce((m, s) => Math.max(m, s.to), 0);
+  const theatres = Array.from(new Set(shows.map((s) => s.theatre)));
+  const rows = pvrTheatreRows(film, cityName);
+  const url = pvrMovieSessionsUrl(cityName, film.title, film.movieId);
+  const band = maxPrice > minPrice ? `\u20B9${minPrice}\u2013\u20B9${maxPrice}` : `\u20B9${minPrice}`;
+  const attrs = {
+    image_url: film.poster || void 0,
+    availability: "now_showing",
+    theatre_count: theatres.length,
+    shows_today: shows.length,
+    theatres: theatres.slice(0, 12).join(" | "),
+    price_band: band,
+    price_origin: "PVR INOX live seat prices",
+    showtimes: JSON.stringify(
+      shows.slice(0, 24).map((s) => ({
+        time: s.time,
+        theatre: s.theatre,
+        cinemaId: s.cinemaId,
+        areas: s.areas.map((a) => ({ label: a.label, price: a.price }))
+      }))
+    ),
+    theatre_rows: JSON.stringify(rows.slice(0, 40)),
+    theatre_links: JSON.stringify(rows.slice(0, 24).map((r) => ({ theatre: r.theatre, time: r.times[0] || "", url: r.url }))),
+    data_note: `PVR INOX's own fares, read live from its showtime API: ${band} across ${theatres.length} PVR INOX ${theatres.length === 1 ? "cinema" : "cinemas"} in ${cityName} today (${shows.length} shows).`,
+    languages: film.languages.join(", ") || void 0,
+    trailer_url: film.trailer || void 0
+  };
+  if (film.trailer) attrs["trailer"] = film.trailer;
+  return newRawItem(source, {
+    title: film.title,
+    price: Number.isFinite(minPrice) ? minPrice : void 0,
+    seller: PVR_SELLER,
+    sellerUrl: url || void 0,
+    currency: "INR",
+    availability: "in_stock",
+    location: { city: cityName },
+    attributes: attrs,
+    evidence: {
+      sourceUrl: PVR_API.listing,
+      sourceReference: String(film.movieId),
+      extractedFields: [
+        "title",
+        "price_min",
+        "price_max",
+        "showtimes",
+        "theatre_rows",
+        "web_deeplink",
+        ...film.poster ? ["poster"] : [],
+        ...film.trailer ? ["trailer_url"] : []
+      ]
+    }
+  });
+}
+var PVR_BASE, PVR_SELLER, PVR_API, PVR_HEADERS, num13;
+var init_pvrinox = __esm({
+  "server/workers/parsers/pvrinox.ts"() {
+    init_contract();
+    init_bookmyshow();
+    init_cityAlias();
+    PVR_BASE = "https://www.pvrinox.com";
+    PVR_SELLER = "PVR INOX";
+    PVR_API = {
+      cities: `${PVR_BASE}/api/get-city-list`,
+      cinemas: `${PVR_BASE}/api/cinema-list`,
+      listing: `${PVR_BASE}/api/movies-listing`,
+      nowShowing: `${PVR_BASE}/api/now-showing`
+    };
+    PVR_HEADERS = {
+      Accept: "application/json",
+      Referer: `${PVR_BASE}/`,
+      "Accept-Language": "en-IN,en;q=0.9"
+    };
+    num13 = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+  }
+});
+
 // server/workers/parsers/ticketnew.ts
 function ticketnewCityKeys(city) {
   const c = (city || "").toLowerCase().trim().replace(/\s+/g, "-");
@@ -25498,9 +30940,9 @@ function parseTicketNewMovies(movies, source, cityKey, queryTerm) {
     const title = String(mv.name || "").trim();
     if (!title) continue;
     if (queryTerm && !matchesQuery(title, queryTerm)) continue;
-    const slug4 = ticketnewSlug(title);
-    if (seen.has(slug4)) continue;
-    seen.add(slug4);
+    const slug5 = ticketnewSlug(title);
+    if (seen.has(slug5)) continue;
+    seen.add(slug5);
     const attrs = {
       image_url: mv.appImgPath ? String(mv.appImgPath) : null,
       language: mv.lang || null,
@@ -25513,7 +30955,7 @@ function parseTicketNewMovies(movies, source, cityKey, queryTerm) {
     out.push(newRawItem(source, {
       title,
       seller: "TicketNew",
-      sellerUrl: slug4 ? `${TICKETNEW_BASE}/${cityKey}/movies/${slug4}` : `${TICKETNEW_BASE}/movies/${cityKey}`,
+      sellerUrl: slug5 ? `${TICKETNEW_BASE}/${cityKey}/movies/${slug5}` : `${TICKETNEW_BASE}/movies/${cityKey}`,
       currency: "INR",
       attributes: attrs,
       evidence: {
@@ -25530,7 +30972,7 @@ var init_ticketnew = __esm({
   "server/workers/parsers/ticketnew.ts"() {
     init_contract();
     init_bookmyshow();
-    TICKETNEW_BASE = "https://www.ticketnew.com";
+    TICKETNEW_BASE = "https://ticketnew.com";
     CITY_ALIASES = {
       bengaluru: ["bengaluru", "bangalore"],
       bangalore: ["bangalore", "bengaluru"],
@@ -25553,6 +30995,10 @@ var init_ticketnew = __esm({
 });
 
 // server/workers/parsers/cinepolis.ts
+function cinepolisMovieListUrl(city) {
+  const slug5 = slugOf(String(city || ""));
+  return slug5 ? `${CINEPOLIS_BASE}/movie-list/${slug5}` : CINEPOLIS_MOVIE_LIST_URL;
+}
 function parseCinepolisCities(json) {
   const map = /* @__PURE__ */ new Map();
   const rows = json?.data;
@@ -25568,7 +31014,14 @@ function cinepolisCityIdFor(map, city) {
   const c = normName(String(city || ""));
   if (!c) return null;
   if (map.has(c)) return map.get(c);
-  for (const [name, id] of map) if (name.includes(c) || c.includes(name)) return id;
+  for (const variant of cityVariants(String(city || ""))) {
+    if (variant && map.has(variant)) return map.get(variant);
+  }
+  const words2 = c.split(" ").filter(Boolean);
+  for (let i = 0; i < words2.length; i += 1) {
+    const tail = words2.slice(i).join(" ");
+    if (map.has(tail)) return map.get(tail);
+  }
   return null;
 }
 function normalizeNowPlayingRow(mv) {
@@ -25630,7 +31083,8 @@ function parseCinepolisPage(body) {
 function cinepolisDisplayTitle(title) {
   return title.replace(/\s*\((?:[A-Z]{2,8}(?:\s+WI\s+[A-Z]{2,8})?(?:\s+\([^)]*\))?(?:\s+\(\d+D\))?)?\)\s*$/i, "").trim() || title;
 }
-function parseCinepolisMovies(data, source, queryTerm) {
+function parseCinepolisMovies(data, source, queryTerm, city) {
+  const listUrl = cinepolisMovieListUrl(city);
   const out = [];
   const groups = [
     { movies: data.nowPlaying, availability: "now_showing", note: "Now-showing discovery from Cinepolis India; ticket price appears in the seat-selection flow" },
@@ -25663,12 +31117,12 @@ function parseCinepolisMovies(data, source, queryTerm) {
       out.push(newRawItem(source, {
         title: display,
         seller: "Cinepolis India",
-        sellerUrl: CINEPOLIS_MOVIE_LIST_URL,
-        // the site's own SSR-verified movie-list entry
+        sellerUrl: listUrl,
+        // the site's own movie-list route for THIS city
         currency: "INR",
         attributes: attrs,
         evidence: {
-          sourceUrl: CINEPOLIS_MOVIE_LIST_URL,
+          sourceUrl: listUrl,
           sourceReference: mv.movie_id ? String(mv.movie_id) : "",
           extractedFields: ["title", "language", "genres", "duration", "release_date", "trailer", "image"]
         }
@@ -25682,9 +31136,10 @@ var init_cinepolis = __esm({
   "server/workers/parsers/cinepolis.ts"() {
     init_contract();
     init_bookmyshow();
+    init_cityAlias();
     CINEPOLIS_BASE = "https://cinepolisindia.com";
     CINEPOLIS_MOVIE_LIST_URL = `${CINEPOLIS_BASE}/movie-list/undefined`;
-    CINEPOLIS_API_BASE = "https://api_new.cinepolisindia.com/api";
+    CINEPOLIS_API_BASE = "https://api.cinepolisindia.com/api";
     CINEPOLIS_API_HEADERS = {
       Accept: "application/json",
       Origin: "https://cinepolisindia.com",
@@ -25780,8 +31235,8 @@ var init_district = __esm({
 function slugPath(s) {
   return String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
-function istDateISO(now = /* @__PURE__ */ new Date()) {
-  return new Date(now.getTime() + (5 * 60 + 30) * 6e4).toISOString().slice(0, 10);
+function istDateISO(now2 = /* @__PURE__ */ new Date()) {
+  return new Date(now2.getTime() + (5 * 60 + 30) * 6e4).toISOString().slice(0, 10);
 }
 function encSessionId(ctx) {
   const cid = String(ctx.cid ?? ctx.cinemaId ?? "").trim();
@@ -25797,7 +31252,7 @@ function movieSeatLink(ctx) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.dateISO || "")) ? String(ctx.dateISO) : istDateISO();
   const contentId = String(ctx.contentId ?? "").trim();
   const host = String(ctx.host || "district").toLowerCase();
-  const q3 = [
+  const q5 = [
     `fromdate=${date}`,
     `encsessionid=${encodeURIComponent(enc2)}`,
     "freeseating=false",
@@ -25807,17 +31262,17 @@ function movieSeatLink(ctx) {
     const city = slugPath(ctx.city);
     const cid = String(ctx.cid ?? ctx.cinemaId ?? "").trim();
     if (!city || !cid) return "";
-    const slug4 = slugPath(ctx.cinemaName) || "cinema";
-    if (contentId) q3.push(`contentid=${contentId}`);
-    return `https://ticketnew.com/movies/${city}/${slug4}-c/${cid}?${q3.join("&")}`;
+    const slug5 = slugPath(ctx.cinemaName) || "cinema";
+    if (contentId) q5.push(`contentid=${contentId}`);
+    return `https://ticketnew.com/movies/${city}/${slug5}-c/${cid}?${q5.join("&")}`;
   }
   const fid = String(ctx.fid || "").trim();
   if (!fid) {
     return movieSeatLink({ ...ctx, host: "ticketnew" });
   }
-  q3.push("type=movies");
-  if (contentId) q3.push(`contentid=${contentId}`);
-  return `https://www.district.in/movies/seat-layout/${encodeURIComponent(fid)}?${q3.join("&")}`;
+  q5.push("type=movies");
+  if (contentId) q5.push(`contentid=${contentId}`);
+  return `https://www.district.in/movies/seat-layout/${encodeURIComponent(fid)}?${q5.join("&")}`;
 }
 function seatLinkPlatform(url) {
   if (/ticketnew\.com/.test(url)) return "TicketNew";
@@ -25916,9 +31371,9 @@ function gwHeaders(host) {
     "x-guest-token": gwGuestToken()
   };
 }
-async function gwJson(host, path11, timeoutMs = 12e3) {
+async function gwJson(host, path13, timeoutMs = 12e3) {
   try {
-    const res = await cffiFetch(`${GW_HOSTS[host]}${path11}`, { headers: gwHeaders(host), timeoutMs });
+    const res = await cffiFetch(`${GW_HOSTS[host]}${path13}`, { headers: gwHeaders(host), timeoutMs });
     if (res.status !== 200) return null;
     return JSON.parse(res.body);
   } catch {
@@ -25937,7 +31392,230 @@ async function gwCityCinemas(host, citySlug2, timeoutMs = 12e3) {
   }
   return out;
 }
-async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
+async function gwCityMovies(host, citySlug2, timeoutMs = 12e3) {
+  if (!citySlug2) return [];
+  const d = await gwJson(host, `/gw/consumer/movies/v3/movies?city=${encodeURIComponent(citySlug2)}`, timeoutMs);
+  const list = d?.data?.movies || d?.movies || [];
+  const out = [];
+  for (const m of list) {
+    const frmtId = String(m?.frmtId || "").trim();
+    const name = String(m?.name || "").trim();
+    if (!frmtId || !name) continue;
+    out.push({
+      mid: String(m?.id || "").trim(),
+      frmtId,
+      name,
+      contentId: Number(m?.contentId) || null,
+      posterUrl: String(m?.appImgPath || "") || null,
+      censor: m?.censor ? String(m.censor) : null,
+      durationMin: Number(m?.duration) || null,
+      genres: Array.isArray(m?.grn) ? m.grn.join(", ") : null,
+      sessionCount: Number(m?.totalSessionCount) || 0
+    });
+  }
+  return out;
+}
+async function gwMovieSessions(host, citySlug2, movieCode, timeoutMs = 12e3) {
+  if (!citySlug2 || !movieCode) return null;
+  const path13 = `/gw/consumer/movies/v1/movie/sessions?legacy_response_version=v3&meta=1&reqData=1&city=${encodeURIComponent(citySlug2)}&movieCode=${encodeURIComponent(movieCode)}`;
+  const d = await gwJson(host, path13, timeoutMs);
+  if (!d) return null;
+  const cinemas = /* @__PURE__ */ new Map();
+  for (const c of d?.meta?.cinemas || []) {
+    const id = Number(c?.id);
+    const name = String(c?.name || "").trim();
+    if (Number.isInteger(id) && name) cinemas.set(id, name);
+  }
+  const grouped = d?.pageData?.sessions;
+  const shows = [];
+  if (Array.isArray(grouped)) {
+    for (const ss of grouped) shows.push(ss);
+  } else if (grouped && typeof grouped === "object") {
+    for (const [cid, arr] of Object.entries(grouped)) {
+      const cinemaId = Number(cid);
+      if (!Number.isInteger(cinemaId) || !Array.isArray(arr)) continue;
+      for (const ss of arr) shows.push({ ...ss, __cinemaId: cinemaId });
+    }
+  }
+  if (!shows.length) return null;
+  return { cinemas, shows };
+}
+function gwAggFromFeed(citySlug2, movie, feed) {
+  const rows = /* @__PURE__ */ new Map();
+  const agg = {
+    mids: /* @__PURE__ */ new Set(),
+    title: movie.name,
+    minPrice: Infinity,
+    maxPrice: 0,
+    showCount: 0,
+    theatres: [],
+    shows: [],
+    theatreRows: [],
+    contentId: movie.contentId,
+    posterUrl: movie.posterUrl,
+    censor: movie.censor,
+    durationMin: movie.durationMin,
+    genres: movie.genres
+  };
+  for (const ss of feed.shows) {
+    const cinemaId = Number(ss?.__cinemaId ?? ss?.cid);
+    const theatre = feed.cinemas.get(cinemaId) || "";
+    if (!theatre) continue;
+    const areas = [];
+    for (const a of ss?.areas || []) {
+      const price2 = Number(a?.price);
+      if (!Number.isFinite(price2) || price2 <= 0) continue;
+      areas.push({ label: String(a?.label || ""), price: price2, avail: Number(a?.sAvail) || 0 });
+    }
+    if (!areas.length) continue;
+    const mid = String(ss?.mid || movie.mid || "");
+    if (mid) agg.mids.add(mid);
+    agg.showCount += 1;
+    if (!agg.theatres.includes(theatre)) agg.theatres.push(theatre);
+    for (const a of areas) {
+      agg.minPrice = Math.min(agg.minPrice, a.price);
+      agg.maxPrice = Math.max(agg.maxPrice, a.price);
+    }
+    {
+      let row = rows.get(theatre);
+      if (!row) {
+        row = { theatre, cinemaId: Number.isInteger(cinemaId) ? cinemaId : void 0, from: Infinity, to: 0, shows: 0, areas: [], times: [], avail: 0 };
+        rows.set(theatre, row);
+      }
+      row.shows += 1;
+      for (const a of areas) {
+        row.from = Math.min(row.from, a.price);
+        row.to = Math.max(row.to, a.price);
+        if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+      }
+      if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
+      const clock2 = istClock(String(ss?.showTime || ss?.showtime || "")) || String(ss?.showTime || "").trim();
+      if (clock2 && row.times.length < 8 && !row.times.includes(clock2)) row.times.push(clock2);
+      const rowMin = areas.length ? Math.min(...areas.map((a) => a.price)) : Infinity;
+      if (Number.isFinite(rowMin) && rowMin < (row.link?.price ?? Infinity)) {
+        row.link = {
+          sid: ss?.sid != null ? String(ss.sid) : void 0,
+          mid: mid || void 0,
+          fid: ss?.fid ? String(ss.fid).toLowerCase() : void 0,
+          contentId: movie.contentId ?? void 0,
+          time: clock2 || void 0,
+          price: rowMin
+        };
+      }
+    }
+    if (agg.shows.length < 24) {
+      const t = String(ss?.showTime || ss?.showtime || "").trim();
+      if (t) {
+        rememberSeatCity(citySlug2, ss?.fid ? String(ss.fid) : null, cinemaId);
+        agg.shows.push({
+          time: istClock(t) || t,
+          theatre,
+          cinemaId,
+          areas: areas.slice(0, 4),
+          sid: ss?.sid != null ? String(ss.sid) : void 0,
+          mid: mid || void 0,
+          fid: ss?.fid ? String(ss.fid).toLowerCase() : void 0,
+          contentId: movie.contentId,
+          showTime: ss?.showTime ? String(ss.showTime) : void 0,
+          closeTime: ss?.closeTime ? String(ss.closeTime) : void 0,
+          avail: Number.isFinite(Number(ss?.avail)) ? Number(ss.avail) : void 0
+        });
+      }
+    }
+  }
+  if (!agg.showCount || !Number.isFinite(agg.minPrice)) return null;
+  agg.theatreRows = [...rows.values()].filter((r) => Number.isFinite(r.from) && r.to >= r.from).sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
+  return agg;
+}
+function theatreRowsFromShows(shows) {
+  const rows = /* @__PURE__ */ new Map();
+  for (const sh of shows || []) {
+    const theatre = String(sh?.theatre || "").trim();
+    if (!theatre) continue;
+    const areas = (sh.areas || []).filter((a) => Number.isFinite(a?.price) && a.price > 0);
+    if (!areas.length) continue;
+    let row = rows.get(theatre);
+    if (!row) {
+      row = {
+        theatre,
+        cinemaId: Number.isInteger(Number(sh.cinemaId)) ? Number(sh.cinemaId) : void 0,
+        from: Infinity,
+        to: 0,
+        shows: 0,
+        areas: [],
+        times: [],
+        avail: 0
+      };
+      rows.set(theatre, row);
+    }
+    row.shows += 1;
+    for (const a of areas) {
+      row.from = Math.min(row.from, a.price);
+      row.to = Math.max(row.to, a.price);
+      if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+    }
+    if (row.avail != null && Number.isFinite(Number(sh.avail))) row.avail += Number(sh.avail);
+    const clock2 = String(sh.time || "").trim();
+    if (clock2 && row.times.length < 8 && !row.times.includes(clock2)) row.times.push(clock2);
+    const rowMin = Math.min(...areas.map((a) => a.price));
+    if (rowMin < (row.link?.price ?? Infinity)) {
+      row.link = {
+        sid: sh.sid,
+        mid: sh.mid,
+        fid: sh.fid,
+        contentId: sh.contentId ?? void 0,
+        time: clock2 || void 0,
+        price: rowMin
+      };
+    }
+  }
+  return [...rows.values()].filter((r) => Number.isFinite(r.from) && r.to >= r.from).sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
+}
+function movieTitleMatches(movies, query) {
+  const toks2 = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((x) => x.length > 1 || /^\d+$/.test(x));
+  const nums = (t) => t.filter((x) => /^\d+$/.test(x)).join(",");
+  const want = toks2(query || "");
+  if (!want.length) return [];
+  const out = [];
+  for (const m of movies) {
+    const have = toks2(m.name);
+    if (!have.length) continue;
+    if (nums(want) !== nums(have)) continue;
+    const wantInHave = want.every((x) => have.includes(x));
+    const haveInWant = have.every((x) => want.includes(x));
+    if (wantInHave || haveInWant) out.push(m);
+  }
+  return out.sort((a, b) => b.sessionCount - a.sessionCount);
+}
+async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3, query) {
+  const norm5 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const byTitle = /* @__PURE__ */ new Map();
+  const movies = await gwCityMovies(host, citySlug2, timeoutMs).catch(() => []);
+  if (movies.length) {
+    const wanted = query ? movieTitleMatches(movies, query) : [];
+    if (query && !wanted.length) return /* @__PURE__ */ new Map();
+    const budget = wanted.length ? wanted.length : Math.max(16, maxCinemas);
+    const queue = (wanted.length ? wanted : [...movies].sort((a, b) => b.sessionCount - a.sessionCount)).slice(0, budget);
+    const CONCURRENCY = 8;
+    const feeds = [];
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+      while (queue.length) {
+        const movie = queue.shift();
+        const feed = await gwMovieSessions(host, citySlug2, movie.frmtId, timeoutMs).catch(() => null);
+        if (feed) feeds.push({ movie, feed });
+      }
+    }));
+    for (const { movie, feed } of feeds) {
+      const agg = gwAggFromFeed(citySlug2, movie, feed);
+      if (!agg) continue;
+      const key = norm5(agg.title);
+      if (key) byTitle.set(key, agg);
+    }
+    if (byTitle.size) return byTitle;
+  }
+  return gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas, timeoutMs);
+}
+async function gwCityMovieAggregatesLegacy(host, citySlug2, maxCinemas = 10, timeoutMs = 12e3) {
   const byTitle = /* @__PURE__ */ new Map();
   const norm5 = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const cinemas = await gwCityCinemas(host, citySlug2, timeoutMs);
@@ -25992,6 +31670,8 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
           showCount: 0,
           theatres: [],
           shows: [],
+          theatreRows: [],
+          // legacy per-cinema walk: no theatre table, prices still real
           contentId: null,
           posterUrl: null,
           censor: null,
@@ -26003,7 +31683,44 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
       agg.mids.add(mid);
       agg.showCount += 1;
       if (!agg.theatres.includes(cinema.name)) agg.theatres.push(cinema.name);
-      if (agg.shows.length < 8) {
+      {
+        let row = agg.theatreRows.find((r) => r.theatre === cinema.name);
+        if (!row) {
+          const cid = Number(cinema.id);
+          row = {
+            theatre: cinema.name,
+            cinemaId: Number.isInteger(cid) ? cid : void 0,
+            from: Infinity,
+            to: 0,
+            shows: 0,
+            areas: [],
+            times: [],
+            avail: 0
+          };
+          agg.theatreRows.push(row);
+        }
+        row.shows += 1;
+        for (const a of areas) {
+          row.from = Math.min(row.from, a.price);
+          row.to = Math.max(row.to, a.price);
+          if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+        }
+        if (row.avail != null && Number.isFinite(Number(ss?.avail))) row.avail += Number(ss.avail);
+        const clock2 = istClock(String(ss?.showTime || ss?.showtime || "")) || String(ss?.showTime || "").trim();
+        if (clock2 && row.times.length < 8 && !row.times.includes(clock2)) row.times.push(clock2);
+        const rowMin = Math.min(...areas.map((a) => a.price));
+        if (rowMin < (row.link?.price ?? Infinity)) {
+          row.link = {
+            sid: ss?.sid != null ? String(ss.sid) : void 0,
+            mid: mid ? String(mid) : void 0,
+            fid: ss?.fid ? String(ss.fid).toLowerCase() : void 0,
+            contentId: contentByTitle.get(key) ?? void 0,
+            time: clock2 || void 0,
+            price: rowMin
+          };
+        }
+      }
+      if (agg.shows.length < 24) {
         const t = String(ss?.showTime || ss?.showtime || "").trim();
         const tDisplay = istClock(t) || t;
         if (t) {
@@ -26038,6 +31755,9 @@ async function gwCityMovieAggregates(host, citySlug2, maxCinemas = 10, timeoutMs
       }
     }
   }
+  for (const agg of byTitle.values()) {
+    agg.theatreRows = agg.theatreRows.filter((r) => Number.isFinite(r.from) && r.to >= r.from).sort((a, b) => a.from - b.from || a.theatre.localeCompare(b.theatre));
+  }
   return byTitle;
 }
 async function gwCritique(host, contentId, timeoutMs = 12e3) {
@@ -26046,10 +31766,10 @@ async function gwCritique(host, contentId, timeoutMs = 12e3) {
   if (!d) return null;
   const out = { reviews: [], ratings: [] };
   for (const r of d?.reviews || []) {
-    const text = String(r?.text || "").trim();
-    if (!text) continue;
+    const text2 = String(r?.text || "").trim();
+    if (!text2) continue;
     out.reviews.push({
-      text: text.slice(0, 600),
+      text: text2.slice(0, 600),
       reviewer: r?.reviewer ? String(r.reviewer) : null,
       source: r?.dwh_source?.name ? String(r.dwh_source.name) : null
     });
@@ -26100,15 +31820,15 @@ async function fetchWithTimeout(url, ms, init = {}) {
 }
 async function ensureDataset() {
   try {
-    const stale = !(0, import_node_fs4.existsSync)(RATINGS_FILE) || Date.now() - (0, import_node_fs4.statSync)(RATINGS_FILE).mtimeMs > RATINGS_TTL_MS;
+    const stale = !(0, import_node_fs6.existsSync)(RATINGS_FILE) || Date.now() - (0, import_node_fs6.statSync)(RATINGS_FILE).mtimeMs > RATINGS_TTL_MS;
     if (!stale) return true;
     const res = await fetchWithTimeout(RATINGS_URL, 6e4);
-    if (!res.ok || !res.body) return (0, import_node_fs4.existsSync)(RATINGS_FILE);
-    await (0, import_promises.pipeline)(res.body, (0, import_node_fs4.createWriteStream)(RATINGS_FILE));
+    if (!res.ok || !res.body) return (0, import_node_fs6.existsSync)(RATINGS_FILE);
+    await (0, import_promises.pipeline)(res.body, (0, import_node_fs6.createWriteStream)(RATINGS_FILE));
     tconstIndex = null;
     return true;
   } catch {
-    return (0, import_node_fs4.existsSync)(RATINGS_FILE);
+    return (0, import_node_fs6.existsSync)(RATINGS_FILE);
   }
 }
 function datasetPromise() {
@@ -26129,7 +31849,7 @@ async function lookupTconst(tt) {
   for (const k of ratingCache.keys()) if (k) wanted.add(k);
   return new Promise((resolve) => {
     let found = null;
-    const rl = import_node_readline.default.createInterface({ input: (0, import_node_fs4.createReadStream)(RATINGS_FILE).pipe((0, import_node_zlib.createGunzip)()) });
+    const rl = import_node_readline.default.createInterface({ input: (0, import_node_fs6.createReadStream)(RATINGS_FILE).pipe((0, import_node_zlib.createGunzip)()) });
     rl.on("line", (line) => {
       const tab = line.indexOf("	");
       if (tab <= 0) return;
@@ -26159,7 +31879,7 @@ async function imdbTconst(title) {
   const hit = titleCache.get(key);
   if (hit !== void 0) {
     if (hit === null) return null;
-    return Date.now() - hit.at < CACHE_TTL_MS2 ? hit.tt : null;
+    return Date.now() - hit.at < CACHE_TTL_MS5 ? hit.tt : null;
   }
   try {
     const s = await fetchWithTimeout(
@@ -26178,15 +31898,15 @@ async function imdbTconst(title) {
       titleCache.set(key, null);
       return null;
     }
-    const e = await fetchWithTimeout(
+    const e2 = await fetchWithTimeout(
       `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=${encodeURIComponent(pick3)}&props=claims`,
       1e4
     );
-    if (!e.ok) {
+    if (!e2.ok) {
       titleCache.set(key, null);
       return null;
     }
-    const ej = await e.json();
+    const ej = await e2.json();
     const claims = ej?.entities?.[pick3]?.claims || {};
     const p345 = claims?.P345?.[0]?.mainsnak?.datavalue?.value;
     const tt = typeof p345 === "string" && /^tt\d+$/.test(p345) ? p345 : null;
@@ -26202,7 +31922,7 @@ async function imdbRatingFor(title) {
     const tt = await imdbTconst(title);
     if (!tt) return null;
     const row = await lookupTconst(tt);
-    if (!row || Date.now() - row.at > CACHE_TTL_MS2) {
+    if (!row || Date.now() - row.at > CACHE_TTL_MS5) {
       if (row) return { tt, rating: row.rating, votes: row.votes };
     }
     if (!row) return null;
@@ -26211,24 +31931,202 @@ async function imdbRatingFor(title) {
     return null;
   }
 }
-var import_node_zlib, import_node_fs4, import_node_os, import_node_path4, import_promises, import_node_readline, RATINGS_URL, RATINGS_FILE, RATINGS_TTL_MS, CACHE_TTL_MS2, ratingCache, titleCache, tconstIndex, datasetReady, normTitle;
+var import_node_zlib, import_node_fs6, import_node_os, import_node_path6, import_promises, import_node_readline, RATINGS_URL, RATINGS_FILE, RATINGS_TTL_MS, CACHE_TTL_MS5, ratingCache, titleCache, tconstIndex, datasetReady, normTitle;
 var init_imdbRatings = __esm({
   "server/workers/parsers/imdbRatings.ts"() {
     import_node_zlib = require("node:zlib");
-    import_node_fs4 = require("node:fs");
+    import_node_fs6 = require("node:fs");
     import_node_os = require("node:os");
-    import_node_path4 = require("node:path");
+    import_node_path6 = require("node:path");
     import_promises = require("node:stream/promises");
     import_node_readline = __toESM(require("node:readline"), 1);
     RATINGS_URL = "https://datasets.imdbws.com/title.ratings.tsv.gz";
-    RATINGS_FILE = (0, import_node_path4.join)((0, import_node_os.tmpdir)(), "imdb-title-ratings.tsv.gz");
+    RATINGS_FILE = (0, import_node_path6.join)((0, import_node_os.tmpdir)(), "imdb-title-ratings.tsv.gz");
     RATINGS_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
-    CACHE_TTL_MS2 = 24 * 60 * 60 * 1e3;
+    CACHE_TTL_MS5 = 24 * 60 * 60 * 1e3;
     ratingCache = /* @__PURE__ */ new Map();
     titleCache = /* @__PURE__ */ new Map();
     tconstIndex = null;
     datasetReady = null;
     normTitle = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  }
+});
+
+// server/workers/parsers/bmsLive.ts
+function num14(v) {
+  const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/[^\d.]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+function pricesOf(obj) {
+  const out = [];
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (PRICE_KEY.test(k)) {
+      const p = num14(v);
+      if (p != null) out.push({ label: "", price: p });
+      continue;
+    }
+    if (AREA_KEY.test(k) && Array.isArray(v)) {
+      for (const a of v) {
+        if (!a || typeof a !== "object") continue;
+        let price2 = null;
+        for (const [ak, av] of Object.entries(a)) {
+          if (PRICE_KEY.test(ak)) {
+            price2 = num14(av);
+            if (price2 != null) break;
+          }
+        }
+        if (price2 == null) continue;
+        const label = String(a?.label ?? a?.name ?? a?.class ?? a?.category ?? a?.type ?? "").trim();
+        out.push({ label, price: price2 });
+      }
+    }
+  }
+  return out;
+}
+function theatreOf(obj) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (!VENUE_KEY.test(k) || typeof v !== "string") continue;
+    const s = v.trim();
+    if (/^name$/i.test(k) && !Object.keys(obj).some((x) => /cinema|venue|theatre|theater/i.test(x))) continue;
+    if (s && s.length < 120) return s;
+  }
+  return "";
+}
+function timeOf(obj) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (!TIME_KEY.test(k)) continue;
+    const s = String(v ?? "").trim();
+    if (s && CLOCK.test(s)) return s;
+  }
+  return "";
+}
+function extractBmsShows(payload) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const walk2 = (node, depth) => {
+    if (!node || depth > 8) return;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (!item || typeof item !== "object") continue;
+        const theatre = theatreOf(item);
+        const time = timeOf(item);
+        const areas = pricesOf(item);
+        if (theatre && (time || areas.length)) {
+          const price2 = areas.length ? Math.min(...areas.map((a) => a.price)) : null;
+          const key = `${theatre}|${time}|${price2 ?? ""}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            out.push({ theatre, time, areas, price: price2 });
+          }
+        }
+        walk2(item, depth + 1);
+      }
+      return;
+    }
+    if (typeof node === "object") {
+      for (const v of Object.values(node)) walk2(v, depth + 1);
+    }
+  };
+  walk2(payload, 0);
+  return out;
+}
+function bmsTheatreRows(shows) {
+  const byTheatre = /* @__PURE__ */ new Map();
+  for (const s of shows) {
+    let row = byTheatre.get(s.theatre);
+    if (!row) {
+      row = { theatre: s.theatre, from: null, to: null, shows: 0, times: [], areas: [] };
+      byTheatre.set(s.theatre, row);
+    }
+    row.shows += 1;
+    if (s.time && row.times.length < 8 && !row.times.includes(s.time)) row.times.push(s.time);
+    for (const a of s.areas) {
+      row.from = row.from == null ? a.price : Math.min(row.from, a.price);
+      row.to = row.to == null ? a.price : Math.max(row.to, a.price);
+      if (row.areas.length < 6 && !row.areas.some((x) => x.label === a.label && x.price === a.price)) row.areas.push(a);
+    }
+  }
+  return [...byTheatre.values()].sort((a, b) => (a.from ?? Infinity) - (b.from ?? Infinity));
+}
+function bmsExploreUrl(citySlug2) {
+  const slug5 = String(citySlug2 || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return `${BMS_BASE}/explore/movies-${slug5 || "mumbai"}`;
+}
+async function replay(recipe, ep, citySlug2) {
+  const url = ep.url;
+  const headers = { ...ep.headers, Accept: "application/json, text/plain, */*" };
+  try {
+    headers.Referer = `${BMS_BASE}/explore/movies-${citySlug2}`;
+  } catch {
+  }
+  if (recipe.userAgent) headers["User-Agent"] = recipe.userAgent;
+  const res = await cffiFetch(url, {
+    headers,
+    method: ep.method === "POST" ? "POST" : "GET",
+    ...ep.method === "POST" && ep.postData ? { body: ep.postData } : {},
+    cookies: recipe.cookies || {},
+    timeoutMs: 12e3,
+    impersonate: "chrome131"
+  }).catch(() => null);
+  if (!res || res.status !== 200) return null;
+  try {
+    return JSON.parse(res.body);
+  } catch {
+    return null;
+  }
+}
+async function bmsLiveTheatres(opts) {
+  const city = (opts.citySlug || "").toLowerCase().trim();
+  const empty = (reason, error, blocked = false) => ({ ok: false, blocked, reason, error, theatreRows: [], shows: [] });
+  const pageUrl = /^https:\/\/in\.bookmyshow\.com\//.test(String(opts.pageUrl || "")) ? String(opts.pageUrl) : bmsExploreUrl(city);
+  const recipeId = `bms_showtimes|${opts.movieKey || city || "default"}`;
+  const got = await recipeFor(recipeId, {
+    url: pageUrl,
+    want: WANT,
+    maxMs: 25e3
+  }, { waitMs: opts.waitMs ?? 3e3, maxAgeMs: 30 * 6e4 });
+  if (got.blocked) return empty("blocked", got.error || "BMS edge refused the browser", true);
+  if (!got.recipe) {
+    const cap = /capability|playwright|chromium/i.test(String(got.error || ""));
+    return empty(cap ? "capability" : "no_endpoint", got.error);
+  }
+  const recipe = got.recipe;
+  const ordered = [
+    pickEndpoint(recipe, ["showtime"]),
+    pickEndpoint(recipe, ["session"]),
+    pickEndpoint(recipe, ["seat"]),
+    pickEndpoint(recipe, ["cinema"]),
+    pickEndpoint(recipe, [])
+  ].filter((x, i, arr) => !!x && arr.indexOf(x) === i);
+  const shows = [];
+  for (const ep of ordered.slice(0, 3)) {
+    const payload = await replay(recipe, ep, city);
+    if (!payload) continue;
+    const rows = extractBmsShows(payload);
+    if (rows.length) {
+      shows.push(...rows);
+      if (shows.length > 400) break;
+    }
+  }
+  if (!shows.length) {
+    forgetRecipe(recipeId);
+    return empty("empty", "harvested endpoints returned no show-shaped rows");
+  }
+  const theatreRows = bmsTheatreRows(shows);
+  return { ok: true, blocked: false, theatreRows, shows, capturedAt: recipe.capturedAt };
+}
+var BMS_BASE, TIME_KEY, VENUE_KEY, PRICE_KEY, AREA_KEY, CLOCK, WANT;
+var init_bmsLive = __esm({
+  "server/workers/parsers/bmsLive.ts"() {
+    init_curlCffiFetch();
+    init_endpointRecipe();
+    BMS_BASE = "https://in.bookmyshow.com";
+    TIME_KEY = /^(show_?time|showtime|start_?time|starttime|time|slot|datetime|show_?date)$/i;
+    VENUE_KEY = /^(cinema_?name|cinema|venue_?name|venue|theatre|theater|screen_?name|name)$/i;
+    PRICE_KEY = /(price|amt|amount|fare|rate|ticket_?price|minprice|maxprice)/i;
+    AREA_KEY = /^(areas?|seat_?classes?|classes?|categories|price_?classes?|tickets?)$/i;
+    CLOCK = /^(\d{1,2}[:.]\d{2}\s*(am|pm)?|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2})/i;
+    WANT = ["showtime", "show_time", "session", "seat", "cinema", "venue", "book"];
   }
 });
 
@@ -26260,16 +32158,16 @@ function matchAgg(aggs, title) {
   }
   return best;
 }
-function walkGwCity(city, maxCinemas = 6) {
-  const key = `gw|${city}`;
+function walkGwCity(city, maxCinemas = 40, query) {
+  const key = `gw|${city}|${normQuery(query)}`;
   const running = gwAggInflight.get(key);
   if (running) return running;
   const p = (async () => {
     let host = "district";
-    let aggs = await gwCityMovieAggregates("district", city, maxCinemas).catch(() => null);
+    let aggs = await gwCityMovieAggregates("district", city, maxCinemas, 12e3, query).catch(() => null);
     if (!aggs || aggs.size === 0) {
       host = "ticketnew";
-      aggs = await gwCityMovieAggregates("ticketnew", city, Math.min(4, maxCinemas)).catch(() => null);
+      aggs = await gwCityMovieAggregates("ticketnew", city, Math.min(4, maxCinemas), 12e3, query).catch(() => null);
     }
     if (!aggs || aggs.size === 0) return null;
     gwAggCache.set(key, { at: Date.now(), host, aggs });
@@ -26282,21 +32180,21 @@ function walkGwCity(city, maxCinemas = 6) {
   });
   return p;
 }
-async function walkGwCityDeep(city) {
-  const key = `gw|${city}`;
+async function walkGwCityDeep(city, query) {
+  const key = `gw|${city}|${normQuery(query)}`;
   const hit = gwAggCache.get(key);
   if (!hit || Date.now() - hit.at < 6e4) return;
-  const aggs = await gwCityMovieAggregates(hit.host, city, 12).catch(() => null);
+  const aggs = await gwCityMovieAggregates(hit.host, city, 40, 12e3, query).catch(() => null);
   if (aggs && aggs.size >= hit.aggs.size) gwAggCache.set(key, { at: Date.now(), host: hit.host, aggs });
 }
-async function cachedGwAggregates(city, waitMs = GW_COLD_WAIT_MS) {
-  const hit = gwAggCache.get(`gw|${city}`);
+async function cachedGwAggregates(city, waitMs = GW_COLD_WAIT_MS, query) {
+  const hit = gwAggCache.get(`gw|${city}|${normQuery(query)}`);
   const fresh = hit && Date.now() - hit.at < GW_TTL_MS;
   if (fresh) return { host: hit.host, aggs: hit.aggs };
-  const load8 = walkGwCity(city, 6);
+  const load8 = walkGwCity(city, 40, query);
   if (!hit) {
     void load8.then((b) => {
-      if (b) void walkGwCityDeep(city);
+      if (b) void walkGwCityDeep(city, query);
     }).catch(() => {
     });
   }
@@ -26312,20 +32210,47 @@ function applySeatCta(o) {
   if (own && own !== seatUrl && !attrs["listing_url"]) attrs["listing_url"] = own;
   o.sellerUrl = seatUrl;
 }
-async function enrichWithGw(o, aggs, gwHost, forSite) {
+async function enrichWithGw(o, aggs, gwHost, forSite, cityForLinks) {
   const agg = matchAgg(aggs, String(o.title || ""));
   if (agg) {
+    const cityName = String(cityForLinks || o.location?.city || "");
+    const showDate = istTodayISO();
     o.price = agg.minPrice;
     o.attributes = o.attributes || {};
     o.attributes["price_band"] = agg.minPrice < agg.maxPrice ? `\u20B9${agg.minPrice}\u2013\u20B9${agg.maxPrice}` : `\u20B9${agg.minPrice}`;
-    o.attributes["theatres"] = agg.theatres.slice(0, 6).join(" | ");
+    o.attributes["theatres"] = agg.theatres.slice(0, 12).join(" | ");
     o.attributes["theatre_count"] = agg.theatres.length;
     o.attributes["shows_today"] = agg.showCount;
-    o.attributes["showtimes"] = JSON.stringify(agg.shows.slice(0, 5));
-    const cityName = String(o.location?.city || "");
-    const showDate = istTodayISO();
+    o.attributes["showtimes"] = JSON.stringify(agg.shows.slice(0, 24));
+    const theatreRows = agg.theatreRows.length ? agg.theatreRows : theatreRowsFromShows(agg.shows);
+    if (theatreRows.length) {
+      const rows = theatreRows.slice(0, 40).map((r) => {
+        const url = r.link ? movieSeatLink({
+          host: gwHost,
+          city: cityName,
+          cinemaId: r.cinemaId,
+          cinemaName: r.theatre,
+          sid: r.link.sid,
+          mid: r.link.mid,
+          cid: r.cinemaId,
+          fid: r.link.fid,
+          contentId: r.link.contentId ?? agg.contentId ?? void 0,
+          dateISO: showDate
+        }) : "";
+        return {
+          theatre: r.theatre,
+          from: r.from,
+          to: r.to,
+          shows: r.shows,
+          times: r.times,
+          ...url ? { url } : {}
+        };
+      });
+      o.attributes["theatre_rows"] = JSON.stringify(rows);
+      o.evidence.extractedFields = [...o.evidence.extractedFields || [], "theatre_rows"];
+    }
     {
-      const links = agg.shows.slice(0, 8).map((sh) => ({
+      const links = agg.shows.slice(0, 24).map((sh) => ({
         theatre: sh.theatre,
         time: sh.time,
         url: movieSeatLink({
@@ -26381,13 +32306,73 @@ async function enrichWithGw(o, aggs, gwHost, forSite) {
     o.evidence.extractedFields = [...o.evidence.extractedFields || [], "imdb_rating"];
   }
 }
-var import_node_crypto4, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, bmsLastPrice, moviesWorker, MOVIE_WARM_CITIES;
+async function pvrJson(url) {
+  const r = await cffiFetch(url, { impersonate: "chrome", timeoutMs: 15e3, headers: PVR_HEADERS });
+  if (r.status === 403 || r.status === 429) {
+    throw new AcquisitionError(r.status === 403 ? "FORBIDDEN" : "RATE_LIMITED", `PVR INOX refused the request: HTTP ${r.status}`, r.status);
+  }
+  if (r.status !== 200) throw new AcquisitionError("SERVER_ERROR", `PVR INOX ${url.replace(/\?.*$/, "")} -> HTTP ${r.status}`, r.status);
+  try {
+    return JSON.parse(r.body || "{}");
+  } catch {
+    throw new AcquisitionError("EMPTY_RESPONSE", `PVR INOX ${url.replace(/\?.*$/, "")} answered with no JSON`);
+  }
+}
+async function pvrCities() {
+  const now2 = Date.now();
+  if (pvrCityCache && now2 - pvrCityCache.at < PVR_CITY_TTL_MS) return pvrCityCache.cities;
+  const cities = parsePvrCities(await pvrJson(PVR_API.cities));
+  if (cities.length) pvrCityCache = { at: now2, cities };
+  return cities;
+}
+async function pvrCinemasFor(city) {
+  const key = String(city.cityId);
+  const now2 = Date.now();
+  const hit = pvrCinemaCache.get(key);
+  if (hit && now2 - hit.at < PVR_CINEMA_TTL_MS) return hit.cinemas;
+  const lat = city.latitude ?? 0;
+  const long = city.longitude ?? 0;
+  const json = await pvrJson(
+    `${PVR_API.cinemas}?cityId=${city.cityId}&city=${city.cityId}&lat=${lat}&long=${long}&listingType=LIST_VIEW`
+  );
+  const cinemas = parsePvrCinemas(json);
+  if (cinemas.length) pvrCinemaCache.set(key, { at: now2, cinemas });
+  return cinemas;
+}
+async function pvrFilmForCity(city, queryTerm) {
+  const key = `${city.cityId}|${queryTerm.toLowerCase()}`;
+  const now2 = Date.now();
+  const hit = pvrFilmCache.get(key);
+  if (hit && now2 - hit.at < PVR_FILM_TTL_MS) return hit.film;
+  const cinemas = (await pvrCinemasFor(city)).slice(0, PVR_MAX_CINEMAS);
+  if (!cinemas.length) return null;
+  const match = (title) => matchesQuery(title, queryTerm);
+  const deadline = now2 + PVR_FETCH_BUDGET_MS;
+  const settled = await Promise.all(
+    cinemas.map(async (cinema) => {
+      if (Date.now() > deadline) return null;
+      try {
+        const json = await pvrJson(`${PVR_API.listing}?city=${city.cityId}&cinemaId=${cinema.theatreId}`);
+        const film2 = pvrFilmInListing(json, cinema, match);
+        return film2 ? { cinema, film: film2 } : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  const film = mergePvrFilms(settled.filter(Boolean));
+  pvrFilmCache.set(key, { at: Date.now(), film });
+  if (pvrFilmCache.size > 200) pvrFilmCache.delete(pvrFilmCache.keys().next().value);
+  return film;
+}
+var import_node_crypto5, GW_TTL_MS, GW_COLD_WAIT_MS, gwAggCache, gwAggInflight, normQuery, bmsLastPrice, moviesWorker, PVR_CITY_TTL_MS, PVR_CINEMA_TTL_MS, PVR_FILM_TTL_MS, PVR_MAX_CINEMAS, PVR_FETCH_BUDGET_MS, pvrCityCache, pvrCinemaCache, pvrFilmCache, MOVIE_WARM_CITIES;
 var init_movies = __esm({
   "server/workers/verticals/movies.ts"() {
     init_verticalWorker();
     init_httpClient();
     init_selfHeal();
     init_curlCffiFetch();
+    init_pvrinox();
     init_bookmyshow();
     init_ticketnew();
     init_cinepolis();
@@ -26395,11 +32380,13 @@ var init_movies = __esm({
     init_movieSeatLink();
     init_districtGw();
     init_imdbRatings();
-    import_node_crypto4 = require("node:crypto");
-    GW_TTL_MS = 10 * 6e4;
-    GW_COLD_WAIT_MS = 1500;
+    init_bmsLive();
+    import_node_crypto5 = require("node:crypto");
+    GW_TTL_MS = 9e4;
+    GW_COLD_WAIT_MS = 2200;
     gwAggCache = /* @__PURE__ */ new Map();
     gwAggInflight = /* @__PURE__ */ new Map();
+    normQuery = (q5) => (q5 || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     bmsLastPrice = /* @__PURE__ */ new Map();
     moviesWorker = {
       vertical: "movies",
@@ -26435,7 +32422,7 @@ var init_movies = __esm({
             const payload = JSON.parse(res.body);
             const stripTokens = (normCity(region.regionName) + " " + normCity(String(ctx.query.location?.city || ""))).split(" ").filter(Boolean);
             const queryTerm = entity ? effectiveMovieQuery(extractMovieQuery(entity, stripTokens)) : "";
-            const fingerprint = (0, import_node_crypto4.createHash)("sha256").update(res.body).digest("hex").slice(0, 16);
+            const fingerprint = (0, import_node_crypto5.createHash)("sha256").update(res.body).digest("hex").slice(0, 16);
             let cards = parseMovieCards(payload, ctx.source, region, queryTerm, fingerprint);
             if (cards.length === 0 && queryTerm) {
               const playing = parseMovieCards(payload, ctx.source, region, "", fingerprint);
@@ -26447,10 +32434,10 @@ var init_movies = __esm({
               });
             }
             const gwCity = gwCitySlug(typedCity || region.regionName || "");
-            const gwBundle = gwCity ? await cachedGwAggregates(gwCity) : null;
+            const gwBundle = gwCity ? await cachedGwAggregates(gwCity, GW_COLD_WAIT_MS, queryTerm) : null;
             const aggs = gwBundle?.aggs || null;
             const host = gwBundle?.host || "district";
-            const keyOf2 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
+            const keyOf3 = (o) => `${normCity(region.regionName)}|${String(o.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
             for (const o of cards.slice(0, 14)) {
               try {
                 const agg = matchAgg(aggs, String(o.title || ""));
@@ -26474,9 +32461,9 @@ var init_movies = __esm({
                   delete o.attributes["seat_url"];
                   delete o.attributes["book_note"];
                   o.evidence.extractedFields = [...o.evidence.extractedFields || [], "price_min", "price_max", "theatres", "shows_today"];
-                  bmsLastPrice.set(keyOf2(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
+                  bmsLastPrice.set(keyOf3(o), { at: Date.now(), price: agg.minPrice, band: o.attributes["price_band"], note: o.attributes["data_note"] });
                 } else {
-                  const last = bmsLastPrice.get(keyOf2(o));
+                  const last = bmsLastPrice.get(keyOf3(o));
                   if (last && Date.now() - last.at < 24 * 36e5) {
                     o.price = last.price;
                     o.attributes = o.attributes || {};
@@ -26486,6 +32473,48 @@ var init_movies = __esm({
                 }
               } catch {
               }
+            }
+            try {
+              const harvestCard = cards.find((o) => String(o.attributes?.["booking_url"] || "").startsWith("https://in.bookmyshow.com/"));
+              const pageUrl = String(harvestCard?.attributes?.["booking_url"] || "");
+              const bmsCity = gwCitySlug(typedCity || region.regionName || "");
+              if (pageUrl && bmsCity) {
+                const live = await bmsLiveTheatres({
+                  citySlug: bmsCity,
+                  pageUrl,
+                  movieKey: String(harvestCard?.attributes?.["booking_code"] || bmsCity),
+                  waitMs: 1500
+                }).catch(() => null);
+                const title = String(harvestCard?.title || "");
+                if (live?.ok && live.theatreRows.length) {
+                  const rows = live.theatreRows;
+                  const cheapest = rows.find((r) => r.from != null) || null;
+                  const top = rows.reduce((m, r) => Math.max(m, r.to ?? 0), cheapest?.from ?? 0);
+                  for (const o of cards) {
+                    if (String(o.title || "") !== title) continue;
+                    o.attributes = o.attributes || {};
+                    const bmsRows = rows.slice(0, 40).map((r) => ({ ...r, ...pageUrl ? { url: pageUrl } : {} }));
+                    o.attributes["theatre_rows"] = JSON.stringify(bmsRows);
+                    o.attributes["theatre_count"] = rows.length;
+                    o.attributes["shows_today"] = live.shows.length;
+                    if (cheapest?.from != null) {
+                      o.price = cheapest.from;
+                      o.attributes["price_band"] = top > cheapest.from ? `\u20B9${cheapest.from}\u2013\u20B9${top}` : `\u20B9${cheapest.from}`;
+                      o.attributes["price_origin"] = "BookMyShow live seat prices";
+                      o.attributes["data_note"] = `BookMyShow's own fares, read live from its showtime endpoint: \u20B9${cheapest.from}\u2013\u20B9${top} across ${rows.length} theatres in ${region.regionName} today.`;
+                      o.evidence.extractedFields = [...o.evidence.extractedFields || [], "price_min", "price_max", "theatre_rows"];
+                    }
+                  }
+                } else if (live && !live.ok) {
+                  const note = live.blocked ? "BookMyShow refused the browser at its edge, so its own fare is unavailable right now" : live.reason === "capability" ? "BookMyShow live fares need Playwright/Chromium installed on this host" : "BookMyShow showtime endpoint returned no readable fare";
+                  for (const o of cards) {
+                    if (String(o.title || "") !== title) continue;
+                    o.attributes = o.attributes || {};
+                    o.attributes["bms_live_note"] = note;
+                  }
+                }
+              }
+            } catch {
             }
             return cards;
           }
@@ -26505,7 +32534,12 @@ var init_movies = __esm({
             let lastErr = null;
             for (const key of keys.slice(0, 2)) {
               try {
-                const res = await cffiFetch(`${TICKETNEW_BASE}/movies/${key}`, { timeoutMs: 25e3 });
+                let res = await cffiFetch(`${TICKETNEW_BASE}/movies/${key}`, { timeoutMs: 25e3, returnHeaders: true });
+                const redirect = Number(res.status) >= 300 && Number(res.status) < 400 ? String(res.headers?.location || res.headers?.Location || "") : "";
+                if (redirect) {
+                  const next = /^https?:\/\//i.test(redirect) ? redirect : `${TICKETNEW_BASE}${redirect.startsWith("/") ? "" : "/"}${redirect}`;
+                  res = await cffiFetch(next, { timeoutMs: 25e3 });
+                }
                 if (res.status === 403 || res.status === 429) {
                   throw new AcquisitionError(res.status === 403 ? "FORBIDDEN" : "RATE_LIMITED", `TicketNew blocked: ${res.status}`, res.status);
                 }
@@ -26520,11 +32554,11 @@ var init_movies = __esm({
                 }
                 const offers = parseTicketNewMovies(movies, ctx.source, key, queryTerm);
                 const aggs = await gwCityMovieAggregates("ticketnew", key, 8).catch(() => null);
-                for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew");
+                for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew", void 0, city);
                 return offers;
-              } catch (e) {
-                lastErr = e;
-                if (e instanceof AcquisitionError && (e.failureClass === "FORBIDDEN" || e.failureClass === "RATE_LIMITED")) throw e;
+              } catch (e2) {
+                lastErr = e2;
+                if (e2 instanceof AcquisitionError && (e2.failureClass === "FORBIDDEN" || e2.failureClass === "RATE_LIMITED")) throw e2;
               }
             }
             if (lastErr instanceof AcquisitionError) throw lastErr;
@@ -26542,17 +32576,28 @@ var init_movies = __esm({
             const city = await cityFromMovieQuery(String(ctx.query.rawQuery || ""), ctx.query.location?.city, fetchJsonNode) || "";
             const queryTerm = entity ? effectiveMovieQuery(extractMovieQuery(entity, normCity(city).split(" ").filter(Boolean))) : "";
             let data = null;
+            let cityId = null;
+            let cityListRead = false;
             try {
               const citiesRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/cities?all=all`, { timeoutMs: 15e3, impersonate: "chrome", headers: CINEPOLIS_API_HEADERS });
               if (citiesRes.status === 200) {
                 const ids = parseCinepolisCities(JSON.parse(citiesRes.body || "{}"));
-                const cityId = cinepolisCityIdFor(ids, city);
-                if (cityId) {
-                  const npRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/now-playing/?city_id=${cityId}`, { timeoutMs: 2e4, impersonate: "chrome", headers: { ...CINEPOLIS_API_HEADERS, city_id: String(cityId) } });
-                  if (npRes.status === 200) {
-                    const rows = JSON.parse(npRes.body || "{}")?.data || [];
-                    if (Array.isArray(rows) && rows.length) data = splitNowPlaying(rows);
-                  }
+                if (ids.size) {
+                  cityListRead = true;
+                  cityId = cinepolisCityIdFor(ids, city);
+                }
+              }
+            } catch {
+            }
+            if (cityListRead && !cityId) {
+              throw new AcquisitionError("NOT_FOUND", `Cinepolis India has no cinema in "${city}" (its own city list does not include it)`);
+            }
+            try {
+              if (cityId) {
+                const npRes = await cffiFetch(`${CINEPOLIS_API_BASE}/movies/now-playing/?city_id=${cityId}`, { timeoutMs: 2e4, impersonate: "chrome", headers: { ...CINEPOLIS_API_HEADERS, city_id: String(cityId) } });
+                if (npRes.status === 200) {
+                  const rows = JSON.parse(npRes.body || "{}")?.data || [];
+                  if (Array.isArray(rows) && rows.length) data = splitNowPlaying(rows);
                 }
               }
             } catch {
@@ -26569,27 +32614,40 @@ var init_movies = __esm({
             if (!data || data.nowPlaying.length === 0 && data.comingSoon.length === 0) {
               throw new AcquisitionError("EMPTY_RESPONSE", "Cinepolis page carried no parseable movies");
             }
-            const offers = parseCinepolisMovies(data, ctx.source, queryTerm);
+            const offers = parseCinepolisMovies(data, ctx.source, queryTerm, city);
             const tnKeys = ticketnewCityKeys(city);
             if (tnKeys.length) {
               const aggs = await gwCityMovieAggregates("ticketnew", tnKeys[0], 8).catch(() => null);
-              for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew", "Cinepolis India");
+              for (const o of offers.slice(0, 5)) await enrichWithGw(o, aggs, "ticketnew", "Cinepolis India", city);
             }
             return offers;
           }
         },
         {
-          // PVR INOX (mandatory source): pvrinox.com + inoxmovies.com edge-gate datacenter IPs
-          // (403 on every path); pvrx.io / m.inoxmovies.com / api.inoxmovies.com are DNS-dead.
-          // Registered so every movie search attempts it live and reports honestly; if the
-          // gate ever lifts, the HTML parsing work can begin on the returned page.
+          // PVR INOX (mandatory source, owner 2 Dec 2026: "pvr ... fix kro"). This used to be a bare
+          // probe: the chain's site edge-gates datacenter IPs, so it only reported "gate open, parsing
+          // pending" and contributed nothing. The site's data routes are PUBLIC JSON (no cookies, no
+          // token): city list -> cinema list -> per-cinema movie listing, and the listing's show rows
+          // carry the hall's real seat-class fares plus a bookingId. All of it is read live here and
+          // the card opens PVR INOX's own showtime page for the film (see parsers/pvrinox.ts).
           sourceId: "w_movies_pvrinox",
-          name: "Movies worker: PVR INOX (probe)",
+          name: "Movies worker: PVR INOX own site (public city/cinema/showtime JSON, live seat fares)",
           priority: 8,
-          run: async () => {
-            const r = await cffiFetch("https://www.pvrinox.com/", { impersonate: "chrome", timeoutMs: 12e3, headers: { Accept: "text/html", "Accept-Language": "en-IN,en;q=0.9" } });
-            if (r.status === 200) throw new AcquisitionError("ACCESS_CHALLENGE", `PVR INOX gate unexpectedly open (HTTP 200) \u2014 parsing work needed, see docs/LIVE-ENDPOINTS.md`);
-            throw new AcquisitionError("ACCESS_CHALLENGE", `PVR INOX movies is edge-gated (HTTP ${r.status} on pvrinox.com; inoxmovies.com same gate, pvrx.io and m./api. hosts DNS-dead) \u2014 showtimes and seat prices are available only on the PVR INOX app.`);
+          maxPerMinute: 8,
+          timeoutMs: 45e3,
+          run: async (ctx) => {
+            const entity = String(ctx.query.entityName || "").trim();
+            const city = await cityFromMovieQuery(String(ctx.query.rawQuery || ""), ctx.query.location?.city, fetchJsonNode) || "";
+            if (!city) throw new AcquisitionError("EMPTY_RESPONSE", "PVR INOX needs a city: this query names none, so no showtime can be priced");
+            const queryTerm = entity ? effectiveMovieQuery(extractMovieQuery(entity, normCity(city).split(" ").filter(Boolean))) : "";
+            if (!queryTerm) return [];
+            const pvrCity = pvrCityFor(await pvrCities(), city);
+            if (!pvrCity) {
+              return [];
+            }
+            const film = await pvrFilmForCity(pvrCity, queryTerm);
+            if (!film) return [];
+            return [pvrOffer(film, ctx.source, pvrCity.cityName)];
           }
         },
         {
@@ -26611,9 +32669,16 @@ var init_movies = __esm({
             if (movies.length === 0) throw new AcquisitionError("EMPTY_RESPONSE", "District page carried no parseable JSON-LD movies");
             const offers = parseDistrictOffers(movies, ctx.source, queryTerm);
             const gwCity = gwCitySlug(city);
-            const aggs = gwCity ? await gwCityMovieAggregates("district", gwCity, 10).catch(() => null) : null;
+            const aggs = gwCity ? await gwCityMovieAggregates("district", gwCity, 40, 12e3, queryTerm).catch(() => null) : null;
+            if (!aggs || aggs.size === 0) {
+              const note = !gwCity ? "City could not be resolved from this query, so no live seat prices were fetched" : `Live gateway returned no sessions for "${queryTerm || "this film"}" in ${gwCity} right now`;
+              for (const o of offers.slice(0, 5)) {
+                o.attributes = o.attributes || {};
+                o.attributes["gw_note"] = note;
+              }
+            }
             for (const o of offers.slice(0, 5)) {
-              await enrichWithGw(o, aggs, "district");
+              await enrichWithGw(o, aggs, "district", void 0, city);
               const url = String(o.sellerUrl || "");
               if (!/^https:\/\/www\.district\.in\/movies\//.test(url)) continue;
               try {
@@ -26645,6 +32710,14 @@ var init_movies = __esm({
       ]
     };
     registerVerticalWorker(moviesWorker);
+    PVR_CITY_TTL_MS = 6 * 60 * 60 * 1e3;
+    PVR_CINEMA_TTL_MS = 10 * 60 * 1e3;
+    PVR_FILM_TTL_MS = 90 * 1e3;
+    PVR_MAX_CINEMAS = 10;
+    PVR_FETCH_BUDGET_MS = 9e3;
+    pvrCityCache = null;
+    pvrCinemaCache = /* @__PURE__ */ new Map();
+    pvrFilmCache = /* @__PURE__ */ new Map();
     MOVIE_WARM_CITIES = ["indore", "mumbai", "delhi", "bengaluru", "pune", "hyderabad", "chennai", "kolkata", "ahmedabad", "jaipur", "lucknow", "surat"];
     if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
       MOVIE_WARM_CITIES.forEach((city, i) => {
@@ -26662,15 +32735,15 @@ var init_movies = __esm({
 async function resolveAbhiBusCity(fetchJson, city) {
   const raw = String(city || "").trim();
   if (!raw) return null;
-  const q3 = encodeURIComponent(raw.replace(/\s+/g, " ").slice(0, 40));
-  const list = await fetchJson(`https://www.abhibus.com/wap/SearchStations?s=${q3}`);
+  const q5 = encodeURIComponent(raw.replace(/\s+/g, " ").slice(0, 40));
+  const list = await fetchJson(`https://www.abhibus.com/wap/SearchStations?s=${q5}`);
   if (!Array.isArray(list) || !list.length) return null;
   const lower = raw.toLowerCase();
   const exact = list.find((s) => String(s.label || "").toLowerCase() === lower);
   const chosen = exact || list[0];
   return { id: String(chosen.id), label: String(chosen.label || raw) };
 }
-function parseAbhiBusServices(json, source, route) {
+function parseAbhiBusServices(json, source, route2) {
   let d;
   try {
     d = JSON.parse(json);
@@ -26680,7 +32753,7 @@ function parseAbhiBusServices(json, source, route) {
   const services = Array.isArray(d?.services) ? d.services : [];
   if (!services.length) return [];
   const fingerprint = (0, import_crypto14.createHash)("sha256").update(json.slice(0, 5e4)).digest("hex");
-  const searchUrl = `https://www.abhibus.com/bus_search/${encodeURIComponent(route.fromName)}/${route.fromId}/${encodeURIComponent(route.toName)}/${route.toId}/${route.jdate}`;
+  const searchUrl = `https://www.abhibus.com/bus_search/${encodeURIComponent(route2.fromName)}/${route2.fromId}/${encodeURIComponent(route2.toName)}/${route2.toId}/${route2.jdate}`;
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const s of services) {
@@ -26702,7 +32775,7 @@ function parseAbhiBusServices(json, source, route) {
       seller: "AbhiBus",
       sellerUrl: searchUrl,
       availability: seats > 0 ? "in_stock" : "out_of_stock",
-      travel: { route: `${route.fromName} \u2192 ${route.toName}`, date: route.jdate, seatType: busType || "unknown" },
+      travel: { route: `${route2.fromName} \u2192 ${route2.toName}`, date: route2.jdate, seatType: busType || "unknown" },
       attributes: {
         operator: operator || "AbhiBus",
         // AbhiBus service key: the seat screen is addressed by it.
@@ -26755,7 +32828,7 @@ function extractRedBusRouteInfo(html) {
     const m = new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`).exec(html);
     return m ? m[1] : null;
   };
-  const num12 = (key) => {
+  const num15 = (key) => {
     const m = new RegExp(`"${key}"\\s*:\\s*([0-9]+)`).exec(html);
     return m ? m[1] : null;
   };
@@ -26766,8 +32839,8 @@ function extractRedBusRouteInfo(html) {
     source,
     destination: field("destination") || "",
     minFare,
-    servicecount: Number(num12("servicecount")) || 0,
-    operators: field("operators") || num12("operators") || "",
+    servicecount: Number(num15("servicecount")) || 0,
+    operators: field("operators") || num15("operators") || "",
     avgDuration: field("avgDuration") || "",
     firstBus: field("firstBus") || "",
     lastBus: field("lastBus") || ""
@@ -26780,7 +32853,7 @@ function parseRedBusRoute(html, source, pageUrl) {
   const fare = fareM ? Math.round(Number(fareM[1].replace(/,/g, ""))) : null;
   if (!fare || fare <= 0) return [];
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const route = `${info.source} to ${info.destination}`.toLowerCase();
+  const route2 = `${info.source} to ${info.destination}`.toLowerCase();
   return [newRawItem(source, {
     title: `${info.source} to ${info.destination} bus (lowest fare across ${info.servicecount || "all"} services)`,
     brand: "redBus",
@@ -26788,7 +32861,7 @@ function parseRedBusRoute(html, source, pageUrl) {
     currency: "INR",
     seller: "redBus",
     sellerUrl: pageUrl,
-    travel: { route, seatType: "varies (seater/sleeper/AC)" },
+    travel: { route: route2, seatType: "varies (seater/sleeper/AC)" },
     attributes: {
       route: `${info.source} to ${info.destination}`,
       min_fare: String(fare),
@@ -26801,7 +32874,7 @@ function parseRedBusRoute(html, source, pageUrl) {
       price_basis: `minimum route fare as published by redbus.in on ${today2}`,
       data_note: `Route-level fare summary (min fare across ${info.servicecount} services from ${info.operators} operators) scraped from redbus.in on ${today2}`
     },
-    identifiers: { sku: `redbus-${route.replace(/\s+/g, "-")}` },
+    identifiers: { sku: `redbus-${route2.replace(/\s+/g, "-")}` },
     evidence: { sourceUrl: pageUrl, extractedFields: ["dataInfo minFare", "servicecount", "operators", "avgDuration"] }
   })];
 }
@@ -26826,7 +32899,7 @@ function resolveRedBusCity(docs, city) {
   const chosen = exact || pool2[0];
   return chosen ? { id: Number(chosen.ID), name: String(chosen.Name || city) } : null;
 }
-function parseRedBusSearch(json, source, route) {
+function parseRedBusSearch(json, source, route2) {
   let d;
   try {
     d = JSON.parse(json);
@@ -26836,8 +32909,8 @@ function parseRedBusSearch(json, source, route) {
   const inventories = Array.isArray(d?.data?.inventories) ? d.data.inventories : [];
   if (!inventories.length) return [];
   const fingerprint = (0, import_crypto15.createHash)("sha256").update(json.slice(0, 5e4)).digest("hex");
-  const slug4 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
-  const searchUrl = `https://www.redbus.in/bus-tickets/${slug4(route.fromName)}-to-${slug4(route.toName)}.aspx`;
+  const slug5 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
+  const searchUrl = `https://www.redbus.in/bus-tickets/${slug5(route2.fromName)}-to-${slug5(route2.toName)}.aspx`;
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const inv of inventories) {
@@ -26862,7 +32935,7 @@ function parseRedBusSearch(json, source, route) {
       seller: "redBus",
       sellerUrl: searchUrl,
       availability: seats > 0 ? "in_stock" : "out_of_stock",
-      travel: { route: `${route.fromName} \u2192 ${route.toName}`, date: route.doj, seatType: busType || "unknown" },
+      travel: { route: `${route2.fromName} \u2192 ${route2.toName}`, date: route2.doj, seatType: busType || "unknown" },
       attributes: {
         operator,
         // ids redBus published for this service: needed to rebuild its seat page at click time.
@@ -26947,7 +33020,7 @@ function parseZingbusRoute(html, source, pageUrl, fromCity, toCity) {
   const from = String(pTable.fromCityName || fromCity);
   const to = String(pTable.toCityName || toCity);
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const route = `${from} to ${to}`.toLowerCase();
+  const route2 = `${from} to ${to}`.toLowerCase();
   const busTypes = Array.isArray(pTable.busTypeArr) ? pTable.busTypeArr.slice(0, 4).join("; ") : "";
   return [newRawItem(source, {
     title: `${from} to ${to} zingbus (lowest fare across ${pTable.busCount || "all"} services)`,
@@ -26956,9 +33029,9 @@ function parseZingbusRoute(html, source, pageUrl, fromCity, toCity) {
     currency: "INR",
     seller: "zingbus",
     sellerUrl: pageUrl,
-    travel: { route, seatType: busTypes || "varies (seater/sleeper/AC)" },
+    travel: { route: route2, seatType: busTypes || "varies (seater/sleeper/AC)" },
     attributes: {
-      route,
+      route: route2,
       min_fare: String(fare),
       max_fare: String(pTable.maxFare ?? ""),
       service_count: String(pTable.busCount ?? ""),
@@ -26969,7 +33042,7 @@ function parseZingbusRoute(html, source, pageUrl, fromCity, toCity) {
       price_basis: `minimum route fare as published by zingbus.com on ${today2}`,
       data_note: `Route-level fare summary (min Rs${fare}/max Rs${pTable.maxFare ?? "?"} across ${pTable.busCount ?? "?"} services) scraped from zingbus.com on ${today2}`
     },
-    identifiers: { sku: `zingbus-${route.replace(/\s+/g, "-")}` },
+    identifiers: { sku: `zingbus-${route2.replace(/\s+/g, "-")}` },
     evidence: { sourceUrl: pageUrl, extractedFields: ["pTableData minFare", "maxFare", "busCount", "travelTime", "firstBusTime"] }
   })];
 }
@@ -27013,12 +33086,12 @@ function ixigoFlightText(html) {
   }
   return out.join("");
 }
-function parseObjectAt(text, start) {
+function parseObjectAt(text2, start) {
   let depth = 0;
   let inStr = false;
   let esc2 = false;
-  for (let i = start; i < text.length; i += 1) {
-    const ch = text[i];
+  for (let i = start; i < text2.length; i += 1) {
+    const ch = text2[i];
     if (inStr) {
       if (esc2) esc2 = false;
       else if (ch === "\\") esc2 = true;
@@ -27031,7 +33104,7 @@ function parseObjectAt(text, start) {
       depth -= 1;
       if (depth === 0) {
         try {
-          return JSON.parse(text.slice(start, i + 1));
+          return JSON.parse(text2.slice(start, i + 1));
         } catch {
           return null;
         }
@@ -27040,7 +33113,7 @@ function parseObjectAt(text, start) {
   }
   return null;
 }
-function ixigoRouteBlocks(text) {
+function ixigoRouteBlocks(text2) {
   const marker = '"services"';
   const blocks = [];
   const seen = /* @__PURE__ */ new Set();
@@ -27048,12 +33121,12 @@ function ixigoRouteBlocks(text) {
   let guard = 0;
   while (guard < 40) {
     guard += 1;
-    const at = text.indexOf(marker, from);
+    const at = text2.indexOf(marker, from);
     if (at < 0) break;
     from = at + marker.length;
     for (let i = at; i >= 0 && at - i < 5e5; i -= 1) {
-      if (text[i] !== "{") continue;
-      const parsed = parseObjectAt(text, i);
+      if (text2[i] !== "{") continue;
+      const parsed = parseObjectAt(text2, i);
       if (parsed && typeof parsed === "object" && Array.isArray(parsed.services)) {
         const key = `${i}`;
         if (!seen.has(key)) {
@@ -27081,7 +33154,7 @@ function durationMinutes(value) {
   if (!m) return 0;
   return Number(m[1]) * 60 + Number(m[2]);
 }
-function isoDate(value) {
+function isoDate2(value) {
   const v = String(value || "").trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
   const dmy = v.match(/^(\d{2})-(\d{2})-(\d{4})$/);
@@ -27090,9 +33163,9 @@ function isoDate(value) {
 }
 function parseIxigoBusPage(html, source, pageUrl, from, to, depart) {
   const blocks = ixigoRouteBlocks(ixigoFlightText(html));
-  const block = blocks.find((b) => isoDate(b.journeyDate) && isoDate(b.journeyDate) === depart) ?? blocks[0];
+  const block = blocks.find((b) => isoDate2(b.journeyDate) && isoDate2(b.journeyDate) === depart) ?? blocks[0];
   if (!block) return { items: [], journeyDate: "", serviceCount: 0, reason: "ixigo page carried no route payload" };
-  const journeyDate = isoDate(block.journeyDate);
+  const journeyDate = isoDate2(block.journeyDate);
   const services = Array.isArray(block.services) ? block.services : [];
   if (!services.length) return { items: [], journeyDate, serviceCount: 0, reason: `no services published for ${from} to ${to}` };
   if (depart && journeyDate && depart !== journeyDate) {
@@ -27103,7 +33176,7 @@ function parseIxigoBusPage(html, source, pageUrl, from, to, depart) {
       reason: `ixigo route page carries ${journeyDate}, requested ${depart}`
     };
   }
-  const route = `${from} to ${to}`.toLowerCase();
+  const route2 = `${from} to ${to}`.toLowerCase();
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const items = [];
   for (const s of services.slice(0, 14)) {
@@ -27126,12 +33199,12 @@ function parseIxigoBusPage(html, source, pageUrl, from, to, depart) {
       seller: "ixigo",
       sellerUrl: pageUrl,
       travel: {
-        route,
+        route: route2,
         date: journeyDate,
         seatType: busType
       },
       attributes: {
-        route,
+        route: route2,
         operator,
         bus_type: busType,
         departure: departureLabel,
@@ -27146,7 +33219,7 @@ function parseIxigoBusPage(html, source, pageUrl, from, to, depart) {
         price_basis: `per-service fare as published by ixigo.com for ${journeyDate}`,
         data_note: `Ixigo bus service fare scraped from the route page on ${today2}`
       },
-      identifiers: { sku: `ixigo-bus-${route.replace(/\s+/g, "-")}-${String(s.serviceNumber || operator).replace(/[^a-z0-9]+/gi, "-").slice(0, 40)}` },
+      identifiers: { sku: `ixigo-bus-${route2.replace(/\s+/g, "-")}-${String(s.serviceNumber || operator).replace(/[^a-z0-9]+/gi, "-").slice(0, 40)}` },
       evidence: { sourceUrl: pageUrl, extractedFields: ["services[].fares.fare", "travelerAgentName", "busTypeName", "timings"] }
     }));
   }
@@ -27177,11 +33250,11 @@ function mmtDate2(iso2) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
 }
-function mmtBusRequest(fromCode, toCode, isoDate2, supportAltRoutes = true) {
+function mmtBusRequest(fromCode, toCode, isoDate3, supportAltRoutes = true) {
   return {
     query: MMT_BUS_LISTING_QUERY,
     operationName: "BusListing",
-    variables: { req: { from: fromCode, to: toCode, date: mmtDate2(isoDate2), flags: { supportAltRoutes } } }
+    variables: { req: { from: fromCode, to: toCode, date: mmtDate2(isoDate3), flags: { supportAltRoutes } } }
   };
 }
 function parseMmtCitySuggestion(json, city) {
@@ -27219,7 +33292,7 @@ function parseMmtBusListing(json, source, deeplinkUrl, from, to, depart, maxRows
       reason: firstError ? `MMT GraphQL error: ${firstError}` : `no services returned for ${from} to ${to} on ${depart}`
     };
   }
-  const route = `${from} to ${to}`.toLowerCase();
+  const route2 = `${from} to ${to}`.toLowerCase();
   const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const rows = [];
   for (const b of buses) {
@@ -27243,9 +33316,9 @@ function parseMmtBusListing(json, source, deeplinkUrl, from, to, depart, maxRows
         currency: "INR",
         seller: "makemytrip",
         sellerUrl: deeplinkUrl,
-        travel: { route, date: depart || void 0, seatType: mmtBusType(b) },
+        travel: { route: route2, date: depart || void 0, seatType: mmtBusType(b) },
         attributes: {
-          route,
+          route: route2,
           // MMT trip key: the id its own bus page addresses a service by.
           ...key ? { trip_key: key } : {},
           operator,
@@ -27262,7 +33335,7 @@ function parseMmtBusListing(json, source, deeplinkUrl, from, to, depart, maxRows
           price_basis: `per-service fare as published by makemytrip.com for ${depart || "the requested date"}`,
           data_note: `MakeMyTrip bus service fare scraped from bus.makemytrip.com on ${today2}`
         },
-        identifiers: { sku: `mmt-bus-${route.replace(/\s+/g, "-")}-${key}`.slice(0, 90) },
+        identifiers: { sku: `mmt-bus-${route2.replace(/\s+/g, "-")}-${key}`.slice(0, 90) },
         evidence: { sourceUrl: deeplinkUrl, extractedFields: ["data.search.data.buses[].fareDetails", "operatorName", "journeyInfo", "availability"] }
       })
     });
@@ -27278,9 +33351,9 @@ function parseMmtBusListing(json, source, deeplinkUrl, from, to, depart, maxRows
   }
   return { items, busCount: buses.length, status };
 }
-function mmtBusDeeplink(from, to, isoDate2) {
+function mmtBusDeeplink(from, to, isoDate3) {
   const cap = (s) => s.trim().replace(/\s+/g, " ").replace(/(^|\s)\S/g, (c) => c.toUpperCase());
-  return `https://www.makemytrip.com/bus/search/${encodeURIComponent(cap(from))}/${encodeURIComponent(cap(to))}/${mmtDate2(isoDate2)}`;
+  return `https://www.makemytrip.com/bus/search/${encodeURIComponent(cap(from))}/${encodeURIComponent(cap(to))}/${mmtDate2(isoDate3)}`;
 }
 var MMT_GRAPHQL_URL, MMT_AUTOSUGGEST_URL, MMT_BUS_LISTING_QUERY;
 var init_makemytripBus = __esm({
@@ -27352,8 +33425,8 @@ var init_bus = __esm({
             const raw = String(ctx.query.rawQuery || "");
             const rt = routeFromQuery3(raw);
             if (!rt) return [];
-            const slug4 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
-            const pageUrl = `https://www.redbus.in/bus-tickets/${slug4(rt.from)}-to-${slug4(rt.to)}.aspx`;
+            const slug5 = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim().replace(/\s+/g, "-");
+            const pageUrl = `https://www.redbus.in/bus-tickets/${slug5(rt.from)}-to-${slug5(rt.to)}.aspx`;
             const steps = [];
             const t0 = Date.now();
             let resolved = {};
@@ -27374,8 +33447,8 @@ var init_bus = __esm({
                 getJson2(`https://www.redbus.in/rpw/api/citySuggestion?search=${encodeURIComponent(rt.to.slice(0, 40))}&limit=3`)
               ]);
               resolved = { from: resolveRedBusCity(fromDocs?.response?.docs, rt.from), to: resolveRedBusCity(toDocs?.response?.docs, rt.to) };
-            } catch (e) {
-              if (e instanceof AcquisitionError && e.failureClass === "TIMEOUT") steps.push(`suggest=TIMEOUT(${steps.join(" ") || "none"})`);
+            } catch (e2) {
+              if (e2 instanceof AcquisitionError && e2.failureClass === "TIMEOUT") steps.push(`suggest=TIMEOUT(${steps.join(" ") || "none"})`);
             }
             const depart = String(ctx.query.travelDates?.depart || "");
             const doj = /^\d{4}-\d{2}-\d{2}$/.test(depart) ? depart : new Date(Date.now() + 864e5).toISOString().slice(0, 10);
@@ -27385,7 +33458,7 @@ var init_bus = __esm({
               let r;
               try {
                 r = await cffiFetch(pageUrl, { impersonate: "chrome", timeoutMs: 15e3 });
-              } catch (e) {
+              } catch (e2) {
                 throw new AcquisitionError("TIMEOUT", `redBus domain unresponsive (tarpit) from this IP after ${Date.now() - t0}ms [${steps.join(" ") || "no steps recorded"}]`);
               }
               steps.push(`routePage=${Date.now() - rp}ms/${r.status}`);
@@ -27403,8 +33476,8 @@ var init_bus = __esm({
               routeP = p;
             };
             if (resolved.from && resolved.to) {
-              const route = { fromName: resolved.from.name, fromId: resolved.from.id, toName: resolved.to.name, toId: resolved.to.id, doj };
-              const u = `https://www.redbus.in/rpw/api/searchResults?fromCity=${route.fromId}&toCity=${route.toId}&DOJ=${doj}&limit=15&offset=0&sort=0&sortOrder=0&from=web&meta=false&bT=1&getUuid=false`;
+              const route2 = { fromName: resolved.from.name, fromId: resolved.from.id, toName: resolved.to.name, toId: resolved.to.id, doj };
+              const u = `https://www.redbus.in/rpw/api/searchResults?fromCity=${route2.fromId}&toCity=${route2.toId}&DOJ=${doj}&limit=15&offset=0&sort=0&sortOrder=0&from=web&meta=false&bT=1&getUuid=false`;
               const warmup = setTimeout(startRoutePage, 3e3);
               let r = { status: 0, body: "" };
               for (let attempt = 1; attempt <= 3; attempt++) {
@@ -27416,8 +33489,8 @@ var init_bus = __esm({
                   steps.push(`searchResults#${attempt}=cffi${Date.now() - sr}ms/${cr.status}`);
                   if (r.status === 200) break;
                   if (r.status === 403 || r.status === 429) break;
-                } catch (e) {
-                  steps.push(`searchResults#${attempt}=cffi${e instanceof AcquisitionError && e.failureClass || "ERROR"}@${Date.now() - sr}ms`);
+                } catch (e2) {
+                  steps.push(`searchResults#${attempt}=cffi${e2 instanceof AcquisitionError && e2.failureClass || "ERROR"}@${Date.now() - sr}ms`);
                 }
                 if (attempt === 3) {
                   const sr2 = Date.now();
@@ -27431,15 +33504,15 @@ var init_bus = __esm({
                       body: "{}"
                     });
                     steps.push(`searchResults#fallback=${r.latencyMs ?? Date.now() - sr2}ms/${r.status}`);
-                  } catch (e) {
-                    steps.push(`searchResults#fallback=${e instanceof AcquisitionError && e.failureClass || "ERROR"}@${Date.now() - sr2}ms`);
+                  } catch (e2) {
+                    steps.push(`searchResults#fallback=${e2 instanceof AcquisitionError && e2.failureClass || "ERROR"}@${Date.now() - sr2}ms`);
                   }
                 }
                 await new Promise((z) => setTimeout(z, 800));
               }
               clearTimeout(warmup);
               if (r.status === 200) {
-                const items = parseRedBusSearch(r.body, ctx.source, route);
+                const items = parseRedBusSearch(r.body, ctx.source, route2);
                 if (items.length) return items;
                 return [];
               }
@@ -27514,8 +33587,8 @@ var init_bus = __esm({
               const r = await cffiFetch("https://www.yatra.com/bus-booking/delhi-to-jaipur-buses", { impersonate: "chrome", timeoutMs: 12e3 });
               const gated = r.status !== 200 || r.body.length < 5e3;
               throw new AcquisitionError(gated ? "ACCESS_CHALLENGE" : "EMPTY_RESPONSE", "Yatra bus pages fail/reset the HTTP/2 stream to browserless HTTP clients; no SSR fare data available.");
-            } catch (e) {
-              if (e instanceof AcquisitionError) throw e;
+            } catch (e2) {
+              if (e2 instanceof AcquisitionError) throw e2;
               throw new AcquisitionError("ACCESS_CHALLENGE", "Yatra bus pages fail/reset the HTTP/2 stream to browserless HTTP clients; no SSR fare data available.");
             }
           }
@@ -27580,7 +33653,7 @@ var init_bus = __esm({
             if (!from || !to) throw new AcquisitionError("NOT_FOUND", `AbhiBus: could not resolve '${rt.from}'/'${rt.to}' as stations`);
             const depart = String(ctx.query.travelDates?.depart || "");
             const jdate = /^\d{4}-\d{2}-\d{2}$/.test(depart) ? depart : new Date(Date.now() + 864e5).toISOString().slice(0, 10);
-            const route = { fromName: from.label, fromId: from.id, toName: to.label, toId: to.id, jdate };
+            const route2 = { fromName: from.label, fromId: from.id, toName: to.label, toId: to.id, jdate };
             const payload = JSON.stringify({
               source: from.label,
               sourceid: Number(from.id),
@@ -27608,8 +33681,8 @@ var init_bus = __esm({
                 r = { status: cr.status, body: cr.body };
                 if (r.status === 200) break;
                 if (r.status === 403 || r.status === 429) break;
-              } catch (e) {
-                steps.push(`services#${attempt}=cffi${e instanceof AcquisitionError && e.failureClass || "ERROR"}@${Date.now() - sr}ms`);
+              } catch (e2) {
+                steps.push(`services#${attempt}=cffi${e2 instanceof AcquisitionError && e2.failureClass || "ERROR"}@${Date.now() - sr}ms`);
               }
               if (attempt === 3) {
                 const sr2 = Date.now();
@@ -27624,14 +33697,14 @@ var init_bus = __esm({
                   });
                   r = { status: fr.status, body: fr.body };
                   steps.push(`services#fallback=${fr.latencyMs ?? Date.now() - sr2}ms/${fr.status}`);
-                } catch (e) {
-                  steps.push(`services#fallback=${e instanceof AcquisitionError && e.failureClass || "ERROR"}@${Date.now() - sr2}ms`);
+                } catch (e2) {
+                  steps.push(`services#fallback=${e2 instanceof AcquisitionError && e2.failureClass || "ERROR"}@${Date.now() - sr2}ms`);
                 }
               }
               await new Promise((z) => setTimeout(z, 800));
             }
             if (r.status !== 200) throw new AcquisitionError("FORBIDDEN", `AbhiBus services HTTP ${r.status || "no-response"} [${steps.join(" ")}]`, r.status || void 0);
-            return parseAbhiBusServices(r.body, ctx.source, route);
+            return parseAbhiBusServices(r.body, ctx.source, route2);
           }
         },
         {
@@ -27683,12 +33756,12 @@ function valueAfter(lines, label, from = 0, to = lines.length) {
   if (!v || NA.test(v)) return void 0;
   return v;
 }
-function detectNetwork(text) {
-  if (/rupay/i.test(text)) return "RuPay";
-  if (/diners/i.test(text)) return "Diners Club";
-  if (/american express|\bamex\b/i.test(text)) return "American Express";
-  if (/mastercard|master card/i.test(text)) return "Mastercard";
-  if (/\bvisa\b/i.test(text)) return "Visa";
+function detectNetwork(text2) {
+  if (/rupay/i.test(text2)) return "RuPay";
+  if (/diners/i.test(text2)) return "Diners Club";
+  if (/american express|\bamex\b/i.test(text2)) return "American Express";
+  if (/mastercard|master card/i.test(text2)) return "Mastercard";
+  if (/\bvisa\b/i.test(text2)) return "Visa";
   return void 0;
 }
 function parseApr(interest) {
@@ -27753,15 +33826,15 @@ function parseIssuerIndex(html, bankSlug) {
   const re = new RegExp(`https://cardinsider\\.com/${bankSlug}/([a-z0-9-]+)/`, "gi");
   const out = /* @__PURE__ */ new Set();
   for (const m of html.matchAll(re)) {
-    const slug4 = m[1];
-    if (!/credit-card$/.test(slug4)) continue;
-    if (/^(best|check|credit-card|hdfc-bank-credit-cards|how|add-on|.*-vs-.*|.*lifetime-free.*|.*forex.*|.*lounge.*|.*customer-care.*|.*bill-payment.*|.*pin-generation.*|.*eligibility.*|.*application-status.*|.*limit.*|.*login.*)/.test(slug4)) continue;
+    const slug5 = m[1];
+    if (!/credit-card$/.test(slug5)) continue;
+    if (/^(best|check|credit-card|hdfc-bank-credit-cards|how|add-on|.*-vs-.*|.*lifetime-free.*|.*forex.*|.*lounge.*|.*customer-care.*|.*bill-payment.*|.*pin-generation.*|.*eligibility.*|.*application-status.*|.*limit.*|.*login.*)/.test(slug5)) continue;
     out.add(m[0]);
   }
   return [...out];
 }
 function bankCardUrl(bankSlug, cardName) {
-  const q3 = encodeURIComponent(cardName);
+  const q5 = encodeURIComponent(cardName);
   const BASE = {
     "hdfc-bank": "https://www.hdfc.bank.in/credit-cards",
     "sbi-card": "https://www.sbicard.com/en/personal/credit-cards.page",
@@ -27856,11 +33929,11 @@ function parsePaisabazaarCard(html, url) {
   const name = h1 ? clean2(h1[1].replace(/<[^>]+>/g, " ")) : "";
   if (!name || !/credit card/i.test(name)) return null;
   const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/gi, " ");
-  const L = body.replace(/<[^>]+>/g, "\n").split("\n").map(clean2).filter(Boolean);
-  const feesAt = L.findIndex((l) => /^fees\s*&\s*charges$/i.test(l));
+  const L2 = body.replace(/<[^>]+>/g, "\n").split("\n").map(clean2).filter(Boolean);
+  const feesAt = L2.findIndex((l) => /^fees\s*&\s*charges$/i.test(l));
   const val = (label) => {
-    const i = L.findIndex((l, k) => k >= Math.max(0, feesAt - 6) && l.toLowerCase() === label.toLowerCase());
-    return i >= 0 ? L[i + 1] : void 0;
+    const i = L2.findIndex((l, k) => k >= Math.max(0, feesAt - 6) && l.toLowerCase() === label.toLowerCase());
+    return i >= 0 ? L2[i + 1] : void 0;
   };
   const joining = val("Joining Fee");
   const annual = val("Annual Fee");
@@ -27941,11 +34014,11 @@ async function bankCardIndex(bankSlug) {
       let h = raw;
       if (h.startsWith(hub.base)) h = h.slice(hub.base.length);
       if (!h.startsWith("/") || !hub.pathRe.test(h)) continue;
-      const slug4 = h.split("/").pop().replace(/\.page$/, "");
-      if (NOISE.test(slug4)) continue;
-      seen.set(hub.base + h, slug4);
+      const slug5 = h.split("/").pop().replace(/\.page$/, "");
+      if (NOISE.test(slug5)) continue;
+      seen.set(hub.base + h, slug5);
     }
-    const links = [...seen].map(([url, slug4]) => ({ url, slug: slug4 }));
+    const links = [...seen].map(([url, slug5]) => ({ url, slug: slug5 }));
     CACHE.set(bankSlug, { at: Date.now(), links });
     return links;
   } catch {
@@ -27989,10 +34062,10 @@ var init_bankCardLinks = __esm({
 
 // server/workers/verticals/creditcards.ts
 function queryPlan(raw) {
-  const q3 = raw || "";
-  const banks = BANK_ALIASES.filter((b) => b.re.test(q3)).map((b) => b.slug);
-  const tokens2 = q3.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t) && !BANK_ALIASES.some((b) => b.re.test(t)));
-  return { banks, tokens: tokens2, intents: INTENTS.filter((i) => i.re.test(q3)) };
+  const q5 = raw || "";
+  const banks = BANK_ALIASES.filter((b) => b.re.test(q5)).map((b) => b.slug);
+  const tokens2 = q5.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((t) => t.length > 2 && !STOP2.has(t) && !BANK_ALIASES.some((b) => b.re.test(t)));
+  return { banks, tokens: tokens2, intents: INTENTS.filter((i) => i.re.test(q5)) };
 }
 function banksFor(plan, universe, map = (s) => s) {
   const wanted = plan.banks.map((b) => universe.find((u) => map(u) === b) || b).filter((b) => universe.includes(b));
@@ -28000,10 +34073,10 @@ function banksFor(plan, universe, map = (s) => s) {
 }
 function pickTargets(targets, tokens2) {
   if (!tokens2.length || !targets.length) return targets;
-  const slug4 = (t) => t.u.split("/").filter(Boolean).pop().replace(/-/g, " ").toLowerCase();
-  const all = targets.filter((t) => nameMatches(slug4(t), tokens2));
+  const slug5 = (t) => t.u.split("/").filter(Boolean).pop().replace(/-/g, " ").toLowerCase();
+  const all = targets.filter((t) => nameMatches(slug5(t), tokens2));
   if (all.length) return all;
-  const any = targets.filter((t) => tokens2.some((tok) => slug4(t).includes(tok)));
+  const any = targets.filter((t) => tokens2.some((tok) => slug5(t).includes(tok)));
   return any.length ? any : targets;
 }
 async function pool(items, size, fn) {
@@ -28089,7 +34162,7 @@ async function pbTask(ctx) {
   if (!out.length) throw new AcquisitionError("EMPTY_RESPONSE", "No Paisabazaar card page matched this search");
   return out;
 }
-var CI_BANKS, PB_BANKS, PB_TO_CI, BANK_ALIASES, INTENTS, STOP, nameMatches, intentOk, MAX_CARDS, creditCardsWorker;
+var CI_BANKS, PB_BANKS, PB_TO_CI, BANK_ALIASES, INTENTS, STOP2, nameMatches, intentOk, MAX_CARDS, creditCardsWorker;
 var init_creditcards = __esm({
   "server/workers/verticals/creditcards.ts"() {
     init_verticalWorker();
@@ -28125,7 +34198,7 @@ var init_creditcards = __esm({
       { re: /dining|food|swiggy|zomato/i, test: (t) => /dining|swiggy|zomato|food/i.test(t) },
       { re: /rupay|upi/i, test: (t) => /rupay/i.test(t) }
     ];
-    STOP = /* @__PURE__ */ new Set(["credit", "card", "cards", "best", "top", "compare", "comparison", "india", "bank", "for", "with", "the", "and", "in", "a", "of", "to", "me", "my", "cc", "free", "lifetime", "travel", "cashback", "cash", "back", "fuel", "shopping", "online", "dining", "rupay", "lounge"]);
+    STOP2 = /* @__PURE__ */ new Set(["credit", "card", "cards", "best", "top", "compare", "comparison", "india", "bank", "for", "with", "the", "and", "in", "a", "of", "to", "me", "my", "cc", "free", "lifetime", "travel", "cashback", "cash", "back", "fuel", "shopping", "online", "dining", "rupay", "lounge"]);
     nameMatches = (name, tokens2) => !tokens2.length || tokens2.every((t) => name.toLowerCase().includes(t));
     intentOk = (hay, intents) => !intents.length || intents.some((i) => i.test(hay));
     MAX_CARDS = 40;
@@ -28151,16 +34224,321 @@ var init_creditcards = __esm({
   }
 });
 
+// server/workers/parsers/grabon.ts
+function realCouponCode(raw) {
+  const code = String(raw || "").trim();
+  if (!code || code.length > 20) return null;
+  if (/\s/.test(code)) return null;
+  if (!CODE_SHAPE.test(code)) return null;
+  if (CODE_NOISE.test(code)) return null;
+  return code;
+}
+function isSellerOffer(title) {
+  return !SELF_PROMO.test(String(title || ""));
+}
+function text(html) {
+  return String(html || "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+}
+function parseGrabonCoupons(html, pageUrl) {
+  const body = String(html || "");
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const cardRe = /id="cpn_(\d+)"([\s\S]{0,6000}?)(?=id="cpn_\d+"|<\/section>|$)/g;
+  let m;
+  while (m = cardRe.exec(body)) {
+    const id = m[1];
+    const block = m[2];
+    const titleRaw = block.match(/<p[^>]*class="[^"]*title[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+    const title = text(titleRaw ? titleRaw[1] : "").slice(0, 200);
+    if (!title) continue;
+    if (!isSellerOffer(title)) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const offerType = (block.match(/data-gcpn-type="([^"]*)"/i) || [])[1] || "";
+    const validTill = (block.match(/data-date="([^"]*)"/i) || [])[1] || "";
+    const rawCode = (block.match(/data-code="([^"]*)"/i) || [])[1] || "";
+    const code = realCouponCode(rawCode) || "";
+    const discountRaw = block.match(/<span[^>]*class="[^"]*\bbm\b[^"]*"[^>]*>([\s\S]*?)<\/span>\s*<div/i);
+    const discount = text(discountRaw ? discountRaw[1] : "").slice(0, 60);
+    out.push({
+      id,
+      title,
+      ...discount ? { discount } : {},
+      ...offerType ? { offerType } : {},
+      ...code ? { code } : {},
+      ...validTill ? { validTill } : {},
+      url: pageUrl
+    });
+  }
+  return out;
+}
+function storeSlugFromQuery(query) {
+  const cleaned = String(query || "").toLowerCase().replace(/\b(coupons?|promo codes?|vouchers?|offers?|discount codes?|deals?|codes?|india|for|on|the|best|today)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleaned) return null;
+  const slug5 = cleaned.split(" ")[0];
+  return slug5.length >= 3 ? slug5 : null;
+}
+var CODE_NOISE, CODE_SHAPE, SELF_PROMO;
+var init_grabon = __esm({
+  "server/workers/parsers/grabon.ts"() {
+    CODE_NOISE = /^(deal activated|activate offer|get deal|show coupon|view deal|grab deal)$/i;
+    CODE_SHAPE = /^[A-Z0-9][A-Z0-9_-]{2,19}$/;
+    SELF_PROMO = /grabon\s*(app|telegram|channel|whatsapp|newsletter)|join\s+(our|us on)\s+telegram|download\s+the\s+grabon/i;
+  }
+});
+
+// server/workers/verticals/coupons.ts
+function q3(ctx) {
+  return String(ctx.query?.rawQuery || "").trim();
+}
+var STORE_LABELS, couponsWorker;
+var init_coupons = __esm({
+  "server/workers/verticals/coupons.ts"() {
+    init_verticalWorker();
+    init_httpClient();
+    init_contract();
+    init_grabon();
+    STORE_LABELS = {
+      amazon: "Amazon",
+      flipkart: "Flipkart",
+      myntra: "Myntra",
+      ajio: "AJIO",
+      swiggy: "Swiggy",
+      zomato: "Zomato",
+      bigbasket: "BigBasket",
+      nykaa: "Nykaa",
+      tatacliq: "Tata CLiQ",
+      croma: "Croma",
+      makemytrip: "MakeMyTrip",
+      goibibo: "Goibibo",
+      ixigo: "ixigo",
+      agoda: "Agoda",
+      booking: "Booking.com",
+      dominos: "Domino's",
+      pizzahut: "Pizza Hut",
+      kfc: "KFC",
+      uber: "Uber",
+      ola: "Ola",
+      paytm: "Paytm",
+      phonepe: "PhonePe",
+      zepto: "Zepto",
+      blinkit: "Blinkit",
+      jiomart: "JioMart",
+      dmart: "DMart"
+    };
+    couponsWorker = {
+      vertical: "coupons",
+      tasks: [
+        {
+          sourceId: "w_coupons_grabon",
+          name: "Coupons worker: GrabOn store pages",
+          priority: 12,
+          timeoutMs: 2e4,
+          run: async (ctx) => {
+            const query = q3(ctx);
+            if (!query) return [];
+            const slug5 = storeSlugFromQuery(query);
+            if (!slug5) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `Coupons need a store name (e.g. "amazon coupons"); "${query}" names none.`);
+            }
+            const url = `https://www.grabon.in/${slug5}-coupons/`;
+            const r = await ctx.fetch(url, { headers: { "Accept-Language": "en-IN,en;q=0.9" } });
+            if (r.status === 404 || r.status === 410) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn has no coupon page for "${slug5}" (HTTP ${r.status}).`);
+            }
+            if (r.status !== 200 || !r.body) {
+              throw new AcquisitionError("ACCESS_CHALLENGE", `GrabOn HTTP ${r.status} for ${url}`, r.status);
+            }
+            if (looksLikeChallenge(r.body)) throw new AcquisitionError("ACCESS_CHALLENGE", "GrabOn presented a challenge page");
+            const offers = parseGrabonCoupons(r.body, url);
+            if (!offers.length) {
+              throw new AcquisitionError("EMPTY_RESPONSE", `GrabOn page for "${slug5}" carried no readable offers.`);
+            }
+            const seller = STORE_LABELS[slug5] || slug5.charAt(0).toUpperCase() + slug5.slice(1);
+            return offers.slice(0, 20).map((o) => newRawItem(ctx.source, {
+              title: o.title,
+              seller,
+              sellerUrl: url,
+              currency: "INR",
+              brand: seller,
+              attributes: {
+                store: seller,
+                ...o.discount ? { discount_text: o.discount } : {},
+                ...o.offerType ? { offer_type: o.offerType } : {},
+                ...o.validTill ? { valid_till: o.validTill } : {},
+                ...o.code ? { coupon_code: o.code } : {},
+                offer_page: url,
+                price_basis: "a coupon is a discount, not a priced product: the offer text, code and validity are the comparable facts",
+                data_note: `Offer as published by GrabOn for ${seller}, observed ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}; the store decides the final discount at checkout`
+              },
+              evidence: {
+                sourceUrl: url,
+                sourceReference: `grabon:${slug5}:${o.id}`,
+                extractedFields: ["title", ...o.discount ? ["discount_text"] : [], ...o.code ? ["coupon_code"] : [], ...o.validTill ? ["valid_till"] : []]
+              }
+            }));
+          }
+        }
+      ]
+    };
+    registerVerticalWorker(couponsWorker);
+  }
+});
+
+// server/workers/verticals/giftcards.ts
+function q4(ctx) {
+  return String(ctx.query?.rawQuery || "").trim();
+}
+function brandFromQuery(query) {
+  const t = String(query || "").toLowerCase();
+  return BRANDS.find((b) => t.includes(b)) || null;
+}
+function shape(rows, source, brand, url) {
+  return rows.slice(0, 20).map((it) => ({
+    ...it,
+    brand: it.brand || (brand ? brand.replace(/\b\w/g, (c) => c.toUpperCase()) : "Gift card"),
+    attributes: {
+      ...it.attributes || {},
+      product_type: "gift_card",
+      denomination: it.price ? `\u20B9${it.price}` : "",
+      gift_card_page: url,
+      data_note: `Gift-card SKU as listed by the seller, observed ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}; the issuer's terms decide where it can be redeemed`
+    }
+  }));
+}
+var BRANDS, giftCardsWorker;
+var init_giftcards = __esm({
+  "server/workers/verticals/giftcards.ts"() {
+    init_verticalWorker();
+    init_httpClient();
+    init_flipkart();
+    init_amazonIn();
+    BRANDS = [
+      "amazon",
+      "flipkart",
+      "myntra",
+      "ajio",
+      "nykaa",
+      "swiggy",
+      "zomato",
+      "bigbasket",
+      "dmart",
+      "jiomart",
+      "taj",
+      "marriott",
+      "itc",
+      "radisson",
+      "oyo",
+      "makemytrip",
+      "goibibo",
+      "cleartrip",
+      "yatra",
+      "ixigo",
+      "bookmyshow",
+      "pvr",
+      "inox",
+      "croma",
+      "reliance",
+      "tata",
+      "westside",
+      "lifestyle",
+      "shoppers stop",
+      "starbucks",
+      "dominos",
+      "pizzahut",
+      "kfc",
+      "burger king",
+      "google play",
+      "apple",
+      "netflix",
+      "spotify",
+      "uber",
+      "ola",
+      "paytm",
+      "phonepe",
+      "freecharge",
+      "mobikwik"
+    ];
+    giftCardsWorker = {
+      vertical: "giftcards",
+      tasks: [
+        {
+          sourceId: "w_giftcards_flipkart",
+          name: "Gift cards worker: Flipkart gift-card search",
+          priority: 12,
+          timeoutMs: 25e3,
+          run: async (ctx) => {
+            const query = q4(ctx);
+            if (!query) return [];
+            const term = /gift\s*card/i.test(query) ? query : `${query} gift card`;
+            const url = `https://www.flipkart.com/search?q=${encodeURIComponent(term)}`;
+            const r = await ctx.fetch(url, { headers: { "Accept-Language": "en-IN,en;q=0.9" } });
+            if (r.status !== 200 || !r.body) {
+              throw new AcquisitionError("ACCESS_CHALLENGE", `Flipkart gift-card search HTTP ${r.status}`, r.status);
+            }
+            if (looksLikeChallenge(r.body)) throw new AcquisitionError("ACCESS_CHALLENGE", "Flipkart presented a challenge page");
+            const parsed = parseFlipkart(r.body, ctx.source, url);
+            const cards = parsed.filter((it) => /gift\s*card/i.test(String(it.title || "")));
+            const brand = brandFromQuery(query);
+            const wanted = brand ? cards.filter((it) => new RegExp(brand.replace(/\s+/g, "\\s*"), "i").test(String(it.title || ""))) : cards;
+            if (!wanted.length) {
+              throw new AcquisitionError(
+                "EMPTY_RESPONSE",
+                brand ? `Flipkart has no ${brand} gift card on its search page right now (${cards.length} other gift cards found, none ${brand}).` : "Flipkart gift-card search returned no gift-card rows."
+              );
+            }
+            return shape(wanted, ctx.source, brand, url);
+          }
+        },
+        {
+          // Amazon.in: verified 9 Dec 2026 — a plain request gets a 1.3 KB stub, but with a full browser header set the
+          // search page is 872 KB of real Amazon Pay gift cards. This is what makes "amazon gift card" answer with
+          // AMAZON cards instead of being refused for brand accuracy.
+          sourceId: "w_giftcards_amazon",
+          name: "Gift cards worker: Amazon.in gift-card search",
+          priority: 12,
+          timeoutMs: 25e3,
+          run: async (ctx) => {
+            const query = q4(ctx);
+            if (!query) return [];
+            const term = /gift\s*card/i.test(query) ? query : `${query} gift card`;
+            const url = `https://www.amazon.in/s?k=${encodeURIComponent(term)}`;
+            const r = await ctx.fetch(url, {
+              headers: {
+                Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Accept-Language": "en-IN,en-GB;q=0.9,en;q=0.8",
+                "Upgrade-Insecure-Requests": "1"
+              }
+            });
+            if (r.status !== 200 || !r.body) throw new AcquisitionError("ACCESS_CHALLENGE", `Amazon gift-card search HTTP ${r.status}`, r.status);
+            if (looksLikeChallenge(r.body)) throw new AcquisitionError("ACCESS_CHALLENGE", "Amazon presented a challenge page");
+            const parsed = parseAmazonIn(r.body, ctx.source, url);
+            const cards = parsed.filter((it) => /gift\s*card/i.test(String(it.title || "")));
+            const brand = brandFromQuery(query);
+            const wanted = brand ? cards.filter((it) => new RegExp(brand.replace(/\s+/g, "\\s*"), "i").test(String(it.title || ""))) : cards;
+            if (!wanted.length) {
+              throw new AcquisitionError("EMPTY_RESPONSE", brand ? `Amazon has no ${brand} gift card on this search page right now.` : "Amazon gift-card search returned no gift-card rows.");
+            }
+            return shape(wanted, ctx.source, brand, url);
+          }
+        }
+      ]
+    };
+    registerVerticalWorker(giftCardsWorker);
+  }
+});
+
 // server/workers/parsers/bankbazaarAccounts.ts
-function rateSlabs(text) {
-  const nums = [...text.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 15);
+function rateSlabs(text2) {
+  const nums = [...text2.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*%/g)].map((m) => Number(m[1])).filter((n) => n > 0 && n < 15);
   if (!nums.length) return {};
   return { min: Math.min(...nums), max: Math.max(...nums) };
 }
-function rupees2(text) {
-  const lakh = /(\d+(?:\.\d+)?)\s*(?:lakh|lac)/i.exec(text);
+function rupees2(text2) {
+  const lakh = /(\d+(?:\.\d+)?)\s*(?:lakh|lac)/i.exec(text2);
   if (lakh) return Math.round(Number(lakh[1]) * 1e5);
-  const m = /(?:₹|rs\.?\s*)\s*([\d,]+(?:\.\d+)?)/i.exec(text.replace(/&#8377;/g, "\u20B9"));
+  const m = /(?:₹|rs\.?\s*)\s*([\d,]+(?:\.\d+)?)/i.exec(text2.replace(/&#8377;/g, "\u20B9"));
   if (!m) return void 0;
   const n = Number(m[1].replace(/,/g, ""));
   return Number.isFinite(n) ? n : void 0;
@@ -28314,10 +34692,10 @@ function parsePaisabazaarSavings(html, source, pageUrl) {
   return out;
 }
 function parseZerodhaCharges(html, source, pageUrl) {
-  const text = html.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
-  const m = /₹\s*(\d{2,5})[^₹]{0,80}Demat AMC/i.exec(text) || /Demat AMC[^₹]{0,80}₹\s*(\d{2,5})/i.exec(text);
+  const text2 = html.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
+  const m = /₹\s*(\d{2,5})[^₹]{0,80}Demat AMC/i.exec(text2) || /Demat AMC[^₹]{0,80}₹\s*(\d{2,5})/i.exec(text2);
   const amc = m ? Number(m[1]) : void 0;
-  const freeFirstYear = /free for first year/i.test(text);
+  const freeFirstYear = /free for first year/i.test(text2);
   if (amc === void 0 && !freeFirstYear) return [];
   return [newRawItem(source, {
     title: "Zerodha Demat Account",
@@ -28339,10 +34717,10 @@ function parseZerodhaCharges(html, source, pageUrl) {
   })];
 }
 function parseGrowwCharges(html, source, pageUrl) {
-  const text = html.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
-  const m = /Account Maintenance Charges[^₹0-9]{0,30}(₹|Rs\.?\s*)\s*([\d,]+)/i.exec(text) || /Account Maintenance Charges[^"]{0,10}"amount":"(\d+)"/i.exec(text);
+  const text2 = html.replace(/<[^>]+>/g, " ").replace(/&#8377;/g, "\u20B9").replace(/\s+/g, " ");
+  const m = /Account Maintenance Charges[^₹0-9]{0,30}(₹|Rs\.?\s*)\s*([\d,]+)/i.exec(text2) || /Account Maintenance Charges[^"]{0,10}"amount":"(\d+)"/i.exec(text2);
   const amount = m ? Number((m[2] ?? m[1]).replace(/,/g, "")) : void 0;
-  const brokerage = /equity brokerage[^₹]{0,10}₹\s*([\d.]+)/i.exec(text);
+  const brokerage = /equity brokerage[^₹]{0,10}₹\s*([\d.]+)/i.exec(text2);
   if (amount === void 0 && !brokerage) return [];
   return [newRawItem(source, {
     title: "Groww Demat Account",
@@ -28374,9 +34752,9 @@ var init_bankbazaarAccounts = __esm({
 
 // server/workers/verticals/account.ts
 function accountTypeOf(ctx) {
-  const q3 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`.toLowerCase();
-  if (/demat|trading|share market|stock|broker|invest/.test(q3)) return "demat";
-  if (/current|business account|msme|firm account/.test(q3)) return "current";
+  const q5 = `${ctx.query.rawQuery || ""} ${ctx.query.entityName || ""}`.toLowerCase();
+  if (/demat|trading|share market|stock|broker|invest/.test(q5)) return "demat";
+  if (/current|business account|msme|firm account/.test(q5)) return "current";
   return "savings";
 }
 async function acquire(ctx, url, parse, label) {
@@ -28396,9 +34774,9 @@ async function acquire(ctx, url, parse, label) {
       const items = parse(r.body);
       if (!items.length) throw new AcquisitionError("EMPTY_RESPONSE", `${label} page carried no publishable account data`);
       return items;
-    } catch (e) {
-      if (e instanceof AcquisitionError && ["ACCESS_CHALLENGE", "FORBIDDEN", "EMPTY_RESPONSE"].includes(e.failureClass)) throw e;
-      lastErr = e;
+    } catch (e2) {
+      if (e2 instanceof AcquisitionError && ["ACCESS_CHALLENGE", "FORBIDDEN", "EMPTY_RESPONSE"].includes(e2.failureClass)) throw e2;
+      lastErr = e2;
       await new Promise((res) => setTimeout(res, 2500));
     }
   }
@@ -28483,6 +34861,8 @@ var init_verticals = __esm({
     init_movies();
     init_bus();
     init_creditcards();
+    init_coupons();
+    init_giftcards();
     init_account();
     init_verticalWorker();
   }
@@ -28493,6 +34873,8 @@ var registry_exports = {};
 __export(registry_exports, {
   getSource: () => getSource,
   getSources: () => getSources,
+  isMandatedSource: () => isMandatedSource,
+  isSlowSource: () => isSlowSource,
   loadSourcesFromDb: () => loadSourcesFromDb,
   selectSources: () => selectSources,
   sourcesStatusReport: () => sourcesStatusReport,
@@ -28623,8 +35005,9 @@ async function loadSourcesFromDb() {
     const rows = await store2.query("SELECT id, name, method, verticals, enabled, priority, config, rate_limit_pm, max_concurrency FROM source_adapters");
     for (const row of rows) {
       const existing = sources.find((s) => s.id === row.id);
+      const wantsOff = existing && isMandatedSource(existing.id) && !Boolean(row.enabled);
       if (!existing) continue;
-      existing.enabled = Boolean(row.enabled);
+      existing.enabled = wantsOff ? true : Boolean(row.enabled);
       existing.priority = Number(row.priority);
       if (row.config) {
         try {
@@ -28635,6 +35018,7 @@ async function loadSourcesFromDb() {
       }
       if (row.rate_limit_pm) existing.rateLimit.maxRequestsPerMinute = Number(row.rate_limit_pm);
       if (row.max_concurrency) existing.rateLimit.maxConcurrency = Number(row.max_concurrency);
+      if (wantsOff) log.warn("Registry", `mandated partner ${existing.id} was stored as disabled; kept enabled (owner mandate)`);
     }
     return { loaded: rows.length, dbKind: store2.kind };
   } catch {
@@ -28660,12 +35044,33 @@ function updateSource(id, patch) {
   })();
   return s;
 }
+function isMandatedSource(id) {
+  return MANDATED_SOURCE_IDS.has(id);
+}
+function devicePoolCanFetch() {
+  try {
+    if (deviceEgressAvailable("")) return true;
+    return devicePoolHasOptedIn();
+  } catch {
+    return false;
+  }
+}
+function isSlowSource(id) {
+  return SLOW_SOURCE_IDS.has(id);
+}
 function selectSources(query, opts = {}) {
   const vertical = query.vertical;
   const candidates = sources.filter((s) => {
-    if (!s.enabled) return false;
-    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical)) return false;
-    if (!canAttempt(s.id)) return false;
+    const mandated = isMandatedSource(s.id);
+    if (!s.enabled && !mandated) return false;
+    if (!opts.includeSlow && SLOW_SOURCE_IDS.has(s.id) && !devicePoolCanFetch()) return false;
+    const GROCERY_CAPABLE = /amazon|flipkart|jiomart|snapdeal|dmart|bigbasket|instamart|zepto|blinkit/i;
+    const groceryViaMarketplace = vertical === "grocery" && s.verticals.includes("ecommerce") && GROCERY_CAPABLE.test(s.id);
+    const ECOM_VIA_MARKETPLACE = /amazon|flipkart|blinkit|zepto|instamart|bigbasket|dmart|jiomart|snapdeal/i;
+    const ecomViaMarketplace = vertical === "ecommerce" && s.verticals.includes("grocery") && ECOM_VIA_MARKETPLACE.test(s.id);
+    if (vertical && s.verticals.length > 0 && !s.verticals.includes(vertical) && !groceryViaMarketplace && !ecomViaMarketplace) return false;
+    if (!mandated && !canAttempt(s.id)) return false;
+    if (mandated && !canAttempt(s.id) && !mandatedProbeDue(s.id)) return false;
     if (s.requiresAuthorization && !s.config.apiKey && s.method !== "partner_feed") return false;
     return true;
   });
@@ -28701,14 +35106,299 @@ function sourcesStatusReport() {
     };
   });
 }
-var DEFAULT_FRESHNESS, sources;
+var DEFAULT_FRESHNESS, sources, MANDATED_SOURCE_IDS, SLOW_SOURCE_IDS;
 var init_registry = __esm({
   "server/sources/registry.ts"() {
     init_settings();
     init_health();
+    init_devicePool();
     init_verticals();
+    init_logger();
     DEFAULT_FRESHNESS = { liveVerifiedTtlSec: 900, freshTtlSec: 3600, maxStaleSec: 86400 };
     sources = seedSources();
+    MANDATED_SOURCE_IDS = /* @__PURE__ */ new Set([
+      "w_hotels_goibibo",
+      "w_hotels_booking",
+      "w_hotels_booking_demand",
+      "w_hotels_booking_apify",
+      "w_flights_goibibo",
+      "w_flights_booking",
+      // OWNER 4 Dec ("result aane chaiye rapido, ola, uber compulsory aana chaiye"): a cab search was answering
+      // sourcesAttempted: [] - the three partners were filtered out entirely (disabled row / open circuit / stale
+      // health), so the screen showed "no live data" without ever asking them. A mandated partner is never hidden
+      // from the answer; it is still rate-limited (maxRequestsPerMinute) so this cannot stampede the partner.
+      "w_cab_uber",
+      "w_cab_ola",
+      "w_cab_rapido",
+      // OWNER 9 Dec ("har ecommerce search Flipkart, Amazon, Blinkit, Zepto, Instamart, BigBasket, DMart, Croma,
+      // Reliance sabse poochti hai"): measured on production, an ecommerce query reported 22 attempted sources but
+      // Flipkart never appeared in the list at all - a disabled source_adapters row (or an open circuit from one bad
+      // minute) silently removed the two shops that matter most, and the answer fell back to ONDC sellers. The same
+      // rule the cab and hotel partners already have now covers the marketplaces: never hidden, still rate-limited,
+      // and when the circuit is open they are probed on their own clock instead of every search.
+      "w_ecom_flipkart",
+      "w_ecom_amazon_in",
+      "w_ecom_croma",
+      "w_ecom_reliance_digital",
+      "w_ecom_jiomart",
+      "w_ecom_snapdeal",
+      "w_grocery_dmart",
+      "w_grocery_bigbasket",
+      "w_grocery_blinkit",
+      "w_grocery_zepto",
+      "w_grocery_instamart",
+      "w_grocery_flipkart_minutes"
+    ]);
+    SLOW_SOURCE_IDS = /* @__PURE__ */ new Set(["w_hotels_goibibo", "w_hotels_booking", "w_hotels_mmt"]);
+  }
+});
+
+// server/pipeline/normalization.ts
+var normalization_exports = {};
+__export(normalization_exports, {
+  dedupeOffers: () => dedupeOffers,
+  normalizeAttributes: () => normalizeAttributes,
+  normalizeCurrency: () => normalizeCurrency,
+  normalizeIdentifier: () => normalizeIdentifier,
+  normalizeOffer: () => normalizeOffer,
+  normalizeTitle: () => normalizeTitle,
+  offerDedupKey: () => offerDedupKey
+});
+function normalizeTitle(raw) {
+  return raw.replace(/\s+/g, " ").replace(NOISE_RE, "").trim().slice(0, 400);
+}
+function normalizeIdentifier(type, value) {
+  const v = value.trim();
+  if (/^(gtin|ean|upc|mpn)$/i.test(type)) return v.replace(/\D/g, "");
+  return v.toLowerCase();
+}
+function normalizeAttributes(attrs) {
+  const out = {};
+  for (const [k, v] of Object.entries(attrs || {})) {
+    const key = k.trim().toLowerCase().replace(/\s+/g, "_");
+    if (key && v !== void 0 && v !== null && String(v).trim() !== "") out[key] = String(v).trim();
+  }
+  if (!out["image_url"]) {
+    for (const k of ["image", "imageurl", "image_src", "img", "img_url", "thumbnail", "thumb", "poster", "poster_url", "photo", "picture"]) {
+      let u = out[k];
+      if (!u) continue;
+      if (u.startsWith("//")) u = "https:" + u;
+      u = u.replace(/^http:\/\//i, "https://");
+      if (/^https:\/\//i.test(u)) {
+        out["image_url"] = u;
+        break;
+      }
+    }
+  }
+  if (out["image_urls"]) {
+    const list = out["image_urls"].split("|").map((u) => u.trim().replace(/^\/\//, "https://").replace(/^http:\/\//i, "https://")).filter((u) => /^https:\/\//i.test(u));
+    const uniq = [...new Set(list)].slice(0, 8);
+    if (uniq.length) out["image_urls"] = uniq.join("|");
+    else delete out["image_urls"];
+  }
+  return out;
+}
+function normalizeCurrency(cur) {
+  const c = (cur || "INR").trim().toUpperCase();
+  if (["INR", "\u20B9", "RS", "RUPEE", "RUPEES"].includes(c)) return "INR";
+  return c;
+}
+function normalizeOffer(raw, source, vertical) {
+  const attributes = normalizeAttributes(raw.attributes);
+  const identifiers = {};
+  for (const [k, v] of Object.entries(raw.identifiers || {})) {
+    if (v) identifiers[k] = normalizeIdentifier(k, v);
+  }
+  const title = normalizeTitle(raw.title);
+  return {
+    id: `off_${source.id}_${hashOf(title, raw.seller || "", String(raw.price ?? ""))}`,
+    canonicalEntityId: null,
+    canonicalVariantId: null,
+    vertical,
+    title,
+    brand: raw.brand?.trim(),
+    model: raw.model?.trim(),
+    identifiers,
+    attributes,
+    vendor: (raw.seller || source.name).trim(),
+    seller: (raw.seller || source.name).trim(),
+    sellerUrl: raw.sellerUrl || raw.evidence?.sourceUrl,
+    location: raw.location,
+    travel: raw.travel,
+    prices: {
+      listPrice: raw.listPrice,
+      currency: normalizeCurrency(raw.currency),
+      fees: {
+        basePrice: raw.price,
+        ...raw.fees || {}
+      }
+    },
+    availability: raw.availability || "unknown",
+    matchState: "NOT_MATCHED",
+    freshnessStatus: "UNVERIFIED",
+    validationStatus: "PARTIAL",
+    confidence: 0,
+    provenance: {
+      sourceId: source.id,
+      sourceMethod: source.method,
+      adapterVersion: source.adapterVersion,
+      parserVersion: source.parserVersion,
+      sourceUrl: raw.evidence?.sourceUrl,
+      sourceReference: raw.evidence?.sourceReference,
+      fetchedAt: raw.fetchedAt
+    },
+    expiresAt: raw.expiresAt
+  };
+}
+function hashOf(...parts) {
+  const s = parts.join("|").toLowerCase();
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = h * 31 + s.charCodeAt(i) | 0;
+  }
+  return Math.abs(h).toString(36).slice(0, 12);
+}
+function offerDedupKey(o) {
+  const identity = o.identifiers.gtin || o.identifiers.ean || o.identifiers.upc || o.identifiers.sku || `${o.brand || ""}:${o.title}`.toLowerCase();
+  if (["hotels", "flights", "bus", "cab", "movies"].includes(String(o.vertical))) {
+    const svc = String(o.attributes?.["flight_number"] ?? o.attributes?.["flight number"] ?? o.attributes?.["departure"] ?? o.attributes?.["departure_time"] ?? o.attributes?.["departure time"] ?? "");
+    const price2 = String(o.prices?.effectivePrice ?? "");
+    const dated = String(o.vertical) !== "cab";
+    return `${o.vertical}|${identity}|${o.seller.toLowerCase()}|${dated ? o.travel?.date || "" : ""}|${o.travel?.route || ""}|${svc}|${o.vertical === "hotels" ? "" : price2}`;
+  }
+  const stableAttrs = o.attributes && Object.keys(o.attributes).length ? JSON.stringify(Object.fromEntries(Object.entries(o.attributes).filter(([k]) => k !== "data_note"))) : "";
+  const pin = ["loans", "insurance", "creditcards", "banking"].includes(String(o.vertical)) ? "" : o.location?.pincode || "";
+  return `${identity}|${o.seller.toLowerCase()}|${pin}|${stableAttrs}`;
+}
+function dedupeOffers(offers) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const o of offers) {
+    const key = offerDedupKey(o);
+    const existing = seen.get(key);
+    if (!existing) {
+      seen.set(key, o);
+      continue;
+    }
+    if (new Date(o.provenance.fetchedAt) > new Date(existing.provenance.fetchedAt)) seen.set(key, o);
+  }
+  return [...seen.values()];
+}
+var NOISE_RE;
+var init_normalization = __esm({
+  "server/pipeline/normalization.ts"() {
+    NOISE_RE = /\s*\((?:pack of \d+|set of \d+|1 each)\)\s*$/i;
+  }
+});
+
+// server/pipeline/pricing.ts
+var pricing_exports = {};
+__export(pricing_exports, {
+  computeEffectivePrice: () => computeEffectivePrice,
+  computeMandatoryTotal: () => computeMandatoryTotal,
+  isSupportedCurrency: () => isSupportedCurrency,
+  round2: () => round2
+});
+function computeMandatoryTotal(fees) {
+  const base = fees.basePrice;
+  if (base === void 0 || base === null || !Number.isFinite(base)) return void 0;
+  const sum = base + (fees.tax || 0) + (fees.deliveryFee || 0) + (fees.platformFee || 0) + (fees.serviceFee || 0) + (fees.otherMandatoryFee || 0);
+  return round2(sum);
+}
+function computeEffectivePrice(fees, currency, verified = {}) {
+  const warnings = [];
+  const mandatoryTotal = computeMandatoryTotal(fees);
+  const couponDiscount = verified.coupon && fees.couponDiscount && fees.couponDiscount > 0 ? fees.couponDiscount : 0;
+  const bankDiscount = verified.bank && fees.bankDiscount && fees.bankDiscount > 0 ? fees.bankDiscount : 0;
+  const vendorCashback = verified.cashback && fees.vendorCashback && fees.vendorCashback > 0 ? fees.vendorCashback : 0;
+  const giftCardSaving = verified.giftCard && fees.giftCardSaving && fees.giftCardSaving > 0 ? fees.giftCardSaving : 0;
+  if (fees.couponDiscount && !verified.coupon) warnings.push("Coupon discount present but unverified \u2014 not applied");
+  if (fees.bankDiscount && !verified.bank) warnings.push("Bank discount present but unverified \u2014 not applied");
+  if (fees.vendorCashback && !verified.cashback) warnings.push("Vendor cashback unverified \u2014 not applied");
+  const totalVerifiedSavings = round2(couponDiscount + bankDiscount + vendorCashback + giftCardSaving);
+  const effectivePrice = mandatoryTotal === void 0 ? void 0 : round2(Math.max(0, mandatoryTotal - totalVerifiedSavings));
+  if (effectivePrice !== void 0 && mandatoryTotal !== void 0 && effectivePrice > mandatoryTotal) {
+    warnings.push("Savings exceed mandatory total \u2014 capped at mandatory total");
+  }
+  return {
+    currency,
+    listPrice: fees.listPrice,
+    mandatoryTotal,
+    savingsBreakdown: { couponDiscount, bankDiscount, vendorCashback, giftCardSaving, totalVerifiedSavings },
+    effectivePrice,
+    finalPayablePrice: effectivePrice,
+    // payable at checkout (vendor cashback arrives later, not deducted at pay time — but we surface it transparently above)
+    verifiedSavings: totalVerifiedSavings > 0 && effectivePrice !== void 0 && mandatoryTotal !== void 0 ? round2(mandatoryTotal - effectivePrice) : 0,
+    warnings
+  };
+}
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+function isSupportedCurrency(cur) {
+  return KNOWN_CURRENCIES.has(cur.toUpperCase());
+}
+var KNOWN_CURRENCIES;
+var init_pricing = __esm({
+  "server/pipeline/pricing.ts"() {
+    KNOWN_CURRENCIES = /* @__PURE__ */ new Set([
+      "INR",
+      "USD",
+      "EUR",
+      "GBP",
+      "AED",
+      "SGD",
+      "AUD",
+      "CAD",
+      "JPY",
+      "CNY",
+      "CHF",
+      "THB",
+      "MYR",
+      "LKR",
+      "NPR",
+      "BHD",
+      "KWD",
+      "SAR",
+      "QAR",
+      "OMR"
+    ]);
+  }
+});
+
+// server/pipeline/freshness.ts
+function computeFreshness(offer, clock2, policy, isLiveAcquisition, validated) {
+  const now2 = Date.now();
+  const fetched = new Date(clock2.fetchedAt).getTime();
+  const sourceUpdated = clock2.sourceUpdatedAt ? new Date(clock2.sourceUpdatedAt).getTime() : null;
+  if (clock2.expiresAt && new Date(clock2.expiresAt).getTime() < now2) return "EXPIRED";
+  if (sourceUpdated && sourceUpdated > fetched) return "UNVERIFIED";
+  if (validated && isLiveAcquisition && (now2 - fetched) / 1e3 <= policy.liveVerifiedTtlSec) return "LIVE_VERIFIED";
+  if ((now2 - fetched) / 1e3 <= policy.freshTtlSec) return validated ? "FRESH" : "UNVERIFIED";
+  if ((now2 - fetched) / 1e3 <= policy.maxStaleSec) return validated ? "AGING" : "STALE";
+  return validated ? "STALE" : "EXPIRED";
+}
+function isServable(status) {
+  return !["EXPIRED", "SOURCE_UNAVAILABLE", "INVALID", "UNKNOWN"].includes(status);
+}
+function isComparable(status) {
+  return ["LIVE_VERIFIED", "FRESH", "CACHED_VERIFIED"].includes(status);
+}
+function buildEvidence(offer, raw) {
+  return {
+    offerId: offer.id,
+    sourceId: offer.provenance.sourceId,
+    sourceMethod: offer.provenance.sourceMethod,
+    sourceUrl: raw.evidence?.sourceUrl || offer.sellerUrl,
+    sourceReference: raw.evidence?.sourceReference,
+    fetchedAt: raw.fetchedAt,
+    extractedFields: raw.evidence?.extractedFields || [],
+    evidenceHash: raw.evidence?.rawFingerprint || (0, import_crypto21.createHash)("sha256").update(raw.title).digest("hex")
+  };
+}
+var import_crypto21;
+var init_freshness = __esm({
+  "server/pipeline/freshness.ts"() {
+    import_crypto21 = require("crypto");
   }
 });
 
@@ -28779,12 +35469,382 @@ var init_cuelinksCid = __esm({
 });
 
 // server/affiliate/merchantLinks.ts
-var LINK_MEMO_MAX, LINK_MEMO_TTL_MS;
+function dates(d) {
+  const s = String(d || "");
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const [, yyyy, mm, dd] = m;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return { iso: s, ymd: `${yyyy}${mm}${dd}`, dmy: `${dd}/${mm}/${yyyy}`, dMonY: `${dd}-${months[Number(mm) - 1] || "Jan"}-${yyyy}`, dd, mm, yyyy };
+}
+function route(t) {
+  const legs2 = String(t || "").split(/\s+to\s+/i);
+  if (legs2.length !== 2) return null;
+  const from = legs2[0].trim();
+  const to = legs2[1].trim();
+  return from && to ? { from, to } : null;
+}
+function hotelCity(title, ctx) {
+  if (ctx.city) return canonicalCity(String(ctx.city)) || String(ctx.city).trim();
+  const r = route(ctx.route);
+  if (!r) {
+    const single = String(ctx.route || "").trim();
+    if (single && !/\s/.test(single)) return single;
+  } else if (r.to) {
+    return canonicalCity(r.to) || r.to;
+  }
+  const m = String(title || "").match(/\b(?:hotels?|stays?)\s+in\s+([a-z\s]{3,24})/i);
+  return m ? canonicalCity(m[1]) || m[1].trim() : "";
+}
+function merchantDeepLink(merchant, title, vertical, ctx = {}) {
+  const memoKey = `${String(merchant || "").toLowerCase()}|${String(vertical || "")}|${String(title || "")}|${String(ctx.city || "")}|${String(ctx.route || "")}|${String(ctx.date || "")}|${String(ctx.return || "")}|${ctx.lat ?? ""}|${ctx.lng ?? ""}`;
+  const cached = linkMemo.get(memoKey);
+  if (cached && Date.now() - cached.at < LINK_MEMO_TTL_MS) return cached.url;
+  const built = buildMerchantDeepLink(merchant, title, vertical, ctx);
+  if (linkMemo.size >= LINK_MEMO_MAX) linkMemo.clear();
+  linkMemo.set(memoKey, { at: Date.now(), url: built });
+  return built;
+}
+function buildMerchantDeepLink(merchant, title, vertical, ctx = {}) {
+  const v = String(merchant || "").toLowerCase();
+  if (!v) return "";
+  if (!String(title || "").trim() && !String(ctx.route || "").trim() && !String(ctx.city || "").trim()) return "";
+  const has = (...keys) => keys.some((k) => v.includes(k));
+  const q5 = e(String(title || "").trim().slice(0, 80));
+  const t = String(title || "").trim();
+  const r = route(ctx.route);
+  const d = dates(ctx.date);
+  const city = hotelCity(t, ctx);
+  const cq = city ? e(city) : "";
+  const from = r ? cityCode(r.from) || r.from : "";
+  const to = r ? cityCode(r.to) || r.to : "";
+  if (has("amazon")) return `https://www.amazon.in/s?k=${q5}`;
+  if (has("flipkart") && has("minute")) return `https://www.flipkart.com/search?q=${q5}&marketplace=GROCERY`;
+  if (has("flipkart")) return `https://www.flipkart.com/search?q=${q5}`;
+  if (has("shopsy")) return `https://www.shopsy.in/search?q=${q5}`;
+  if (has("digihaat")) return `https://digihaat.in/en/search?q=${q5}`;
+  if (has("myntra")) return `https://www.myntra.com/${slug2(t)}`;
+  if (has("ajio")) return `https://www.ajio.com/search/?text=${q5}`;
+  if (has("tata") && has("cliq")) return `https://www.tatacliq.com/search/?searchCategory=all&text=${q5}`;
+  if (has("nykaa")) return `https://www.nykaa.com/search/result/?q=${q5}`;
+  if (has("croma")) return `https://www.croma.com/searchB?q=${q5}`;
+  if (has("xiaomi") || has("mi.com")) return `https://www.mi.com/in/search/?keyword=${q5}`;
+  if (has("oppo")) return `https://www.oppo.com/in/search/?q=${q5}`;
+  if (has("realme")) return `https://www.realme.com/in/search?keyword=${q5}`;
+  if (has("lenovo")) return `https://www.lenovo.com/in/en/search?fq=${q5}`;
+  if (has("instamart")) return `https://www.swiggy.com/instamart/search?query=${q5}`;
+  if (has("blinkit")) return `https://blinkit.com/s/?q=${q5}`;
+  if (has("zepto")) return `https://www.zepto.com/search?query=${q5}`;
+  if (has("bigbasket", "bb now", "bbnow")) return `https://www.bigbasket.com/ps/?q=${q5}`;
+  if (has("swiggy")) return `https://www.swiggy.com/search?query=${q5}`;
+  if (has("zomato")) return `https://www.zomato.com/search?query=${q5}`;
+  if (has("domino")) return `https://www.dominos.co.in/menu`;
+  if (has("ovenstory", "oven story")) return `https://www.ovenstory.in/menu`;
+  if (has("eatsure", "eat sure")) return `https://www.eatsure.com/search?q=${q5}`;
+  if (has("bookmyshow", "book my show")) return city ? `https://in.bookmyshow.com/explore/movies-${slug2(city)}` : "https://in.bookmyshow.com/explore/movies";
+  if (has("district")) return "https://www.district.in/movies";
+  if (has("paytm")) return "https://paytm.com/movies/";
+  if (has("pvr")) return "https://www.pvrcinemas.com/";
+  if (has("cinepolis")) return "https://www.cinepolisindia.com/";
+  if (has("ticketnew", "ticket new")) return "https://www.ticketnew.com/";
+  if (!has("hotel") && (vertical === "flights" || has("air", "airline", "goindigo", "indigo", "akasa", "spicejet", "vistara"))) {
+    const dd = d ? d.dmy : "";
+    const isoD = d ? d.iso : "";
+    const ymd = d ? d.ymd : "";
+    if (has("makemytrip")) {
+      if (from && to && d && cityCode(r.from) && cityCode(r.to)) {
+        return `https://www.makemytrip.com/flight/search?itinerary=${e(`${from}-${to}-${d.dd}/${d.mm}/${d.yyyy}`)}&tripType=O&paxType=1-A-C&intl=false&cabinClass=E&cc=INR`;
+      }
+      return "https://www.makemytrip.com/flights/";
+    }
+    if (has("easemytrip", "ease my trip")) {
+      return from && to && dd ? `https://www.easemytrip.com/flight-search/?from=${e(from)}&to=${e(to)}&ddate=${e(dd)}` : "https://www.easemytrip.com/flights.html";
+    }
+    if (has("goibibo")) {
+      return from && to && d ? `https://www.goibibo.com/flights/air-${e(from)}-${e(to)}-${d.ymd}--1-0-0-E-D/` : "https://www.goibibo.com/flights/";
+    }
+    if (has("kiwi")) {
+      return from && to && isoD ? `https://www.kiwi.com/en/search/results/${e(from.toLowerCase())}/${e(to.toLowerCase())}/${isoD}` : "https://www.kiwi.com/en/";
+    }
+    if (has("ixigo")) {
+      return from && to && isoD ? `https://www.ixigo.com/search/flight/${e(from)}/${e(to)}/${e(isoD)}/1/0` : "https://www.ixigo.com/flights";
+    }
+    if (has("yatra")) {
+      return from && to && dd ? `https://www.yatra.com/flight/search?flight-type=on&from=${e(from)}&to=${e(to)}&departDate=${e(dd)}&adults=1&child=0&infant=0&class=Economy&flexi=0` : "https://www.yatra.com/flights";
+    }
+    if (has("cleartrip")) {
+      return from && to && isoD ? `https://www.cleartrip.com/flights/results?from=${e(from)}&to=${e(to)}&depart_date=${isoD}&adults=1&childs=0&infants=0&class=Economy` : "https://www.cleartrip.com/flights";
+    }
+    if (has("akasa")) {
+      return from && to && isoD ? `https://www.akasaair.com/booking/search?from=${e(from)}&to=${e(to)}&date=${isoD}&adults=1` : "https://www.akasaair.com/";
+    }
+    if (has("goindigo", "indigo")) {
+      return from && to && isoD ? `https://www.goindigo.in/booking.html?from=${e(from)}&to=${e(to)}&date=${isoD}` : "https://www.goindigo.in/booking.html";
+    }
+    if (has("agoda") && from && to && isoD) {
+      return `https://www.agoda.com/flights?origin=${e(from)}&destination=${e(to)}&departDate=${e(isoD)}&adults=1`;
+    }
+    if (has("flightnetwork", "flight network") && from && to && d) {
+      return `https://in.flightnetwork.com/air/${e(from)}${e(to)}${d.dd}${(d.dMonY.split("-")[1] || "").toUpperCase()}/1/-/-/c:Y`;
+    }
+    if (has("gotogate") && from && to && d) {
+      return `https://in.gotogate.com/air/${e(from)}${e(to)}${d.dd}${(d.dMonY.split("-")[1] || "").toUpperCase()}/1/-/-/c:Y`;
+    }
+    if (has("emirates")) return "https://www.emirates.com/in/english/book/";
+    if (has("qatar")) return "https://www.qatarairways.com/en-in/book.html";
+    if (has("singapore")) return "https://www.singaporeair.com/en_UK/in/plan-travel/";
+    if (has("airindia", "air india")) return "https://www.airindia.com/";
+  }
+  if (vertical === "bus" || has("bus")) {
+    if (has("redbus")) {
+      return r ? `https://www.redbus.in/bus-tickets/${slug2(r.from)}-to-${slug2(r.to)}${d ? `?onward=${e(d.dMonY)}` : ""}` : "https://www.redbus.in/bus-tickets";
+    }
+    if (has("intrcity", "intr city")) return "https://www.intrcity.com/";
+    if (has("zingbus")) {
+      return r ? `https://www.zingbus.com/bus-tickets/${slug2(r.from)}-to-${slug2(r.to)}-bus-route` : "https://www.zingbus.com/";
+    }
+    if (has("abhibus")) {
+      return r ? `https://www.abhibus.com/bus_search/${slug2(r.from)}/${slug2(r.to)}/${d ? d.iso : ""}/1` : "https://www.abhibus.com/";
+    }
+    if (has("ixigo")) {
+      return r ? `https://www.ixigo.com/buses/${slug2(r.from)}-to-${slug2(r.to)}${d ? `-${d.ymd}` : ""}` : "https://www.ixigo.com/buses";
+    }
+    if (has("yatra")) {
+      return r ? `https://www.yatra.com/bus/search?from=${e(r.from)}&to=${e(r.to)}${d ? `&date=${e(d.dmy)}` : ""}` : "https://www.yatra.com/bus";
+    }
+    if (has("makemytrip")) {
+      return r && d ? `https://www.makemytrip.com/bus/search/${slug2(r.from)}/${slug2(r.to)}/${d.dd}-${d.mm}-${d.yyyy}` : "https://www.makemytrip.com/bus/";
+    }
+  }
+  if (vertical === "hotels" || has("hotel", "stay", "rooms", "oyo")) {
+    const ci = d ? d.iso : "";
+    const nights = (() => {
+      if (!d) return 0;
+      const r0 = dates(ctx.return);
+      if (r0) {
+        const a = Date.parse(`${d.iso}T00:00:00Z`);
+        const b = Date.parse(`${r0.iso}T00:00:00Z`);
+        const n = Math.round((b - a) / 864e5);
+        if (Number.isFinite(n) && n > 0) return Math.min(n, 30);
+      }
+      return 1;
+    })();
+    const co = (() => {
+      if (!d) return "";
+      if (nights > 0) {
+        const dt2 = /* @__PURE__ */ new Date(`${d.iso}T00:00:00Z`);
+        dt2.setUTCDate(dt2.getUTCDate() + nights);
+        return dt2.toISOString().slice(0, 10);
+      }
+      const dt = /* @__PURE__ */ new Date(`${d.iso}T00:00:00Z`);
+      dt.setUTCDate(dt.getUTCDate() + 1);
+      return dt.toISOString().slice(0, 10);
+    })();
+    if (has("hotels.com")) return `https://www.hotels.com/Hotel-Search?destination=${cq || "Goa"}${ci ? `&startDate=${ci}&endDate=${co}` : ""}&adults=2`;
+    if (has("hotwire")) return `https://www.hotwire.com/hotels/search?destination=${cq}${ci ? `&startDate=${ci}&endDate=${co}` : ""}`;
+    if (has("orbitz")) return `https://www.orbitz.com/Hotel-Search?destination=${cq}${ci ? `&startDate=${ci}&endDate=${co}` : ""}`;
+    if (has("traveloka")) return "https://www.traveloka.com/en-in/hotel";
+    if (has("hostelworld")) return "https://www.hostelworld.com/";
+    if (has("destinia")) return "https://www.destinia.com/hotels";
+    if (has("tiket")) return "https://www.tiket.com/en-us/hotel";
+    if (has("lastminute")) return "https://www.lastminute.com/hotels";
+    if (has("marriott")) return `https://www.marriott.com/search/findHotels.mi${city ? `?destinationAddress.destination=${cq}` : ""}`;
+    if (has("hilton")) return `https://www.hilton.com/en/search/${city ? `?q=${cq}` : ""}`;
+    if (has("ihg")) return "https://www.ihg.com/hotels/us/en/reservation";
+    if (has("happyeasygo", "happy easy go")) return "https://www.happyeasygo.com/";
+    if (has("makemytrip")) {
+      return city ? `https://www.makemytrip.com/hotels/hotel-listing/?city=${e(city.toUpperCase())}${ci ? `&checkin=${d.ymd}&checkout=${co.replace(/-/g, "")}` : ""}` : "https://www.makemytrip.com/hotels/";
+    }
+    if (has("goibibo")) {
+      return city ? `https://www.goibibo.com/hotels/hotels-in-${slug2(city)}-ct/${ci && co ? `?checkin=${d.ymd}&checkout=${co.replace(/-/g, "")}` : ""}` : "https://www.goibibo.com/hotels/";
+    }
+    if (has("booking")) {
+      return city ? `https://www.booking.com/searchresults.html?ss=${cq}${ci ? `&checkin=${ci}&checkout=${co}` : ""}&group_adults=2&no_rooms=1&group_children=0` : "https://www.booking.com/searchresults.html";
+    }
+    if (has("agoda")) {
+      return city ? `https://www.agoda.com/search?q=${cq}${ci ? `&checkIn=${ci}&checkOut=${co}&los=${nights || 1}&adults=2&rooms=1` : ""}` : "https://www.agoda.com/";
+    }
+    if (has("yatra")) {
+      if (!city) return "https://www.yatra.com/hotels";
+      const base = "https://hotel.yatra.com/nextui/hotel-search/dom/search";
+      if (!d || !co) return `${base}?source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${cq}&country.name=IND&country.code=IND`;
+      const ddmmyyyy4 = (iso2) => iso2.split("-").reverse().join("/");
+      return `${base}?checkoutDate=${e(ddmmyyyy4(co))}&checkinDate=${e(ddmmyyyy4(d.iso))}&source=BOOKING_ENGINE&pg=1&tenant=B2C&city.name=${cq}&country.name=IND&country.code=IND&roomRequests%5B0%5D.id=1&roomRequests%5B0%5D.noOfAdults=2&roomRequests%5B0%5D.noOfChildren=0`;
+    }
+    if (has("cleartrip")) {
+      return city ? `https://www.cleartrip.com/hotels/india/${slug2(city)}-hotels${ci ? `?checkin=${d.dmy.replace(/\//g, "-")}&checkout=${co.split("-").reverse().join("-")}&rooms=1&adults=2` : ""}` : "https://www.cleartrip.com/hotels";
+    }
+    if (has("easemytrip", "ease my trip")) {
+      const emtCi = d ? d.dmy.replace(/\//g, "-") : "";
+      const emtCo = co ? co.split("-").reverse().join("-") : "";
+      return city ? `https://www.easemytrip.com/hotels/hotel-listing/?city=${cq}${emtCi ? `&cin=${emtCi}&cout=${emtCo}&rooms=1&guests=2` : ""}` : "https://www.easemytrip.com/hotels/";
+    }
+    if (has("oyo")) {
+      return city ? `https://www.oyorooms.com/hotels-in-${slug2(city)}/${ci ? `?checkin=${ci}&checkout=${co}&rooms=1&guests=2` : ""}` : "https://www.oyorooms.com/";
+    }
+    if (has("saffron")) {
+      return city ? `https://www.saffronstays.com/search?q=${cq}${ci ? `&checkin=${ci}&checkout=${co}` : ""}` : "https://www.saffronstays.com/";
+    }
+    if (has("treebo")) {
+      return city ? `https://www.treebo.com/hotels-in-${slug2(city)}/${ci ? `?checkin=${ci}&checkout=${co}` : ""}` : "https://www.treebo.com/";
+    }
+    if (has("trip.com", "trip com", "trip")) {
+      return city ? `https://www.trip.com/hotels/list?keyword=${cq}${ci ? `&checkIn=${ci}&checkOut=${co}` : ""}` : "https://www.trip.com/hotels/";
+    }
+    if (has("ixigo")) {
+      return city ? `https://www.ixigo.com/hotels/india/${slug2(city)}-hotels${ci ? `?checkIn=${ci}&checkOut=${co}` : ""}` : "https://www.ixigo.com/hotels";
+    }
+    if (has("airbnb")) {
+      return city ? `https://www.airbnb.co.in/s/${e(city)}/homes${ci ? `?checkin=${ci}&checkout=${co}&adults=2` : ""}` : "https://www.airbnb.co.in/";
+    }
+    if (has("trivago")) {
+      return city ? `https://www.trivago.in/en-IN/srl?query=${cq}` : "https://www.trivago.in/";
+    }
+    if (has("expedia")) {
+      return city ? `https://www.expedia.co.in/Hotel-Search?destination=${cq}${ci ? `&startDate=${ci}&endDate=${co}` : ""}&adults=2` : "https://www.expedia.co.in/Hotels";
+    }
+  }
+  if (vertical === "cab" || has("cab", "ride", "taxi", "ola", "uber")) {
+    const plat = Number(ctx.lat);
+    const plng = Number(ctx.lng);
+    const point = Number.isFinite(plat) && Number.isFinite(plng) && Math.abs(plat) <= 90 && Math.abs(plng) <= 180;
+    if (has("uber")) {
+      if (!point) return "https://m.uber.com/looking";
+      const q6 = new URLSearchParams({
+        "pickup[latitude]": String(plat),
+        "pickup[longitude]": String(plng),
+        ...ctx.city ? { "pickup[formatted_address]": String(ctx.city) } : {}
+      });
+      return `https://m.uber.com/looking?${q6.toString()}`;
+    }
+    if (has("ola")) {
+      if (!point) return "https://book.olacabs.com/";
+      const q6 = new URLSearchParams({ lat: String(plat), lng: String(plng) });
+      if (ctx.city) q6.set("pickup_name", String(ctx.city));
+      return `https://book.olacabs.com/?${q6.toString()}`;
+    }
+    if (has("indrive", "in drive")) return "https://indrive.com/";
+    if (has("meru")) return "https://www.meru.in/";
+    if (has("bharat") && has("taxi") && r) {
+      return `https://www.bharattaxi.com/outstation-taxi/${slug2(r.from)}-to-${slug2(r.to)}`;
+    }
+    if (has("savaari") && r) {
+      return `https://www.savaari.com/${slug2(r.from)}-to-${slug2(r.to)}-taxi`;
+    }
+    if (has("fastdeal", "snap")) return "https://www.fastdeals.in/";
+    if (has("blusmart", "blu smart")) return "https://blusmart.in/";
+    if (has("rapido")) {
+      const lat = ctx.city ? "" : "";
+      return `https://m.rapido.bike/${lat}`.replace(/\/$/, "");
+    }
+  }
+  const loanish = /loan|credit\s*card|personal\s*loan|home\s*loan/i.test(`${t} ${vertical || ""}`);
+  const insurish = /insurance|policy|cover/i.test(`${t} ${vertical || ""}`);
+  const insKind = /two\s*wheeler|bike|scooter/i.test(t) ? "bike" : /car|motor|vehicle/i.test(t) ? "car" : /health|mediclaim|hospital/i.test(t) ? "health" : /term|life/i.test(t) ? "life" : /travel/i.test(t) ? "travel" : "";
+  const loanKind = /home\s*loan/i.test(t) ? "home-loan" : /car\s*loan|auto\s*loan/i.test(t) ? "car-loan" : /business\s*loan/i.test(t) ? "business-loan" : /credit\s*card/i.test(t) ? "credit-card" : "personal-loan";
+  if (loanish || insurish || vertical === "loans" || vertical === "insurance" || vertical === "creditcards") {
+    if (has("paisabazaar")) return insurish ? `https://www.paisabazaar.com/insurance/${insKind ? insKind + "-insurance/" : ""}` : `https://www.paisabazaar.com/${loanKind}/`;
+    if (has("bankbazaar")) return insurish ? "https://www.bankbazaar.com/insurance.html" : `https://www.bankbazaar.com/${loanKind}.html`;
+    if (has("policybazaar")) return insurish ? `https://www.policybazaar.com/insurance/${insKind ? insKind + "-insurance/" : ""}` : "https://www.policybazaar.com/";
+    if (has("moneyview", "money view")) return "https://moneyview.in/loans";
+    if (has("kreditbee", "kredit bee")) return "https://www.kreditbee.in/";
+    if (has("navi")) return "https://navi.com/loans";
+    if (has("ditto")) return "https://joinditto.in/health-insurance/";
+    if (has("insurancedekho", "insurance dekho")) return insKind ? `https://www.insurancedekho.com/${insKind}-insurance` : "https://www.insurancedekho.com/";
+    if (has("acko")) return insKind ? `https://www.acko.com/${insKind}-insurance/` : "https://www.acko.com/";
+    if (has("godigit", "digit")) return insKind ? `https://www.godigit.com/${insKind}-insurance` : "https://www.godigit.com/";
+    if (has("coverfox")) return insKind ? `https://www.coverfox.com/${insKind}-insurance/` : "https://www.coverfox.com/";
+    if (has("cashe")) return "https://www.cashe.co.in/";
+    if (has("mpokket", "m pokket")) return "https://www.mpokket.in/";
+  }
+  if (has("makemytrip")) return "https://www.makemytrip.com/";
+  return "";
+}
+function withDeliveryArea(url, area) {
+  const raw = String(url || "");
+  if (!raw || !area) return raw;
+  let host = "";
+  try {
+    host = new URL(raw).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return raw;
+  }
+  if (!AREA_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return raw;
+  const lat = Number(area.lat);
+  const lng = Number(area.lng);
+  try {
+    const u = new URL(raw);
+    let touched = false;
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      if (!u.searchParams.has("lat")) {
+        u.searchParams.set("lat", String(lat));
+        touched = true;
+      }
+      if (!u.searchParams.has("lng")) {
+        u.searchParams.set("lng", String(lng));
+        touched = true;
+      }
+    }
+    const pin = String(area.pincode || "").trim();
+    if (/^\d{5,6}$/.test(pin) && !u.searchParams.has("pincode")) {
+      u.searchParams.set("pincode", pin);
+      touched = true;
+    }
+    return touched ? u.toString() : raw;
+  } catch {
+    return raw;
+  }
+}
+var IATA2, cityCode, slug2, e, linkMemo, LINK_MEMO_MAX, LINK_MEMO_TTL_MS, AREA_HOSTS;
 var init_merchantLinks = __esm({
   "server/affiliate/merchantLinks.ts"() {
     init_cityAlias();
+    IATA2 = {
+      // shared subset used by the airline/OTA SRPs
+      delhi: "DEL",
+      "new delhi": "DEL",
+      mumbai: "BOM",
+      bengaluru: "BLR",
+      bangalore: "BLR",
+      hyderabad: "HYD",
+      chennai: "MAA",
+      kolkata: "CCU",
+      pune: "PNQ",
+      ahmedabad: "AMD",
+      goa: "GOI",
+      jaipur: "JAI",
+      lucknow: "LKO",
+      indore: "IDR",
+      bhopal: "BHO",
+      patna: "PAT",
+      chandigarh: "IXC",
+      kochi: "COK",
+      coimbatore: "CJB",
+      varanasi: "VNS",
+      nagpur: "NAG",
+      surat: "STV",
+      visakhapatnam: "VTZ",
+      bhubaneswar: "BBI",
+      guwahati: "GAU",
+      srinagar: "SXR",
+      dibrugarh: "DIB",
+      ranchi: "IXR",
+      raipur: "RPR",
+      trivandrum: "TRV",
+      amritsar: "ATQ",
+      udaipur: "UDR",
+      manali: "KUU",
+      dehradun: "DED",
+      bagdogra: "IXB",
+      madurai: "IXM"
+    };
+    cityCode = (name) => IATA2[String(name || "").toLowerCase().trim()] || "";
+    slug2 = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-").slice(0, 60);
+    e = encodeURIComponent;
+    linkMemo = /* @__PURE__ */ new Map();
     LINK_MEMO_MAX = Math.max(100, Number(process.env.T1S_DEEPLINK_MEMO_MAX) || 4e3);
     LINK_MEMO_TTL_MS = Math.max(1e3, Number(process.env.T1S_DEEPLINK_MEMO_TTL_MS) || 6e5);
+    AREA_HOSTS = ["swiggy.com", "blinkit.com", "zepto.com", "bigbasket.com", "dunzo.com", "zeptonow.com"];
   }
 });
 
@@ -28795,8 +35855,25 @@ function secret() {
 function b64url(s) {
   return Buffer.from(s, "utf8").toString("base64url");
 }
+function unb64url(s) {
+  return Buffer.from(s, "base64url").toString("utf8");
+}
+function repairAirlineDeepLink(destination) {
+  if (!AIR_INDIA_IBE.test(destination)) return destination;
+  try {
+    const u = new URL(destination);
+    const origin = String(u.searchParams.get("origin") || "").toUpperCase();
+    const to = String(u.searchParams.get("destination") || "").toUpperCase();
+    const departDate = String(u.searchParams.get("departDate") || "");
+    if (/^[A-Z]{3}$/.test(origin) && /^[A-Z]{3}$/.test(to) && /^\d{4}-\d{2}-\d{2}$/.test(departDate)) {
+      return `https://www.airindia.com/?origin=${origin}&destination=${to}&departDate=${departDate}&tripType=O&cabinClass=ECONOMY&adults=1`;
+    }
+  } catch {
+  }
+  return "https://www.airindia.com/";
+}
 function createMaskingPointer(destination, opts = {}) {
-  const dest = String(destination || "").trim();
+  const dest = repairAirlineDeepLink(String(destination || "").trim());
   try {
     const u = new URL(dest);
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
@@ -28805,11 +35882,32 @@ function createMaskingPointer(destination, opts = {}) {
     return "";
   }
   const vertical = String(opts.vertical || "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 16);
-  const payload = b64url(JSON.stringify({ d: dest.slice(0, 2e3), o: (opts.offerId || "").slice(0, 64), e: Date.now() + AFFILIATE_TTL_SEC * 1e3, ...opts.trusted ? { t: 1 } : {}, ...vertical ? { v: vertical } : {} }));
+  const payload = b64url(JSON.stringify({ d: dest.slice(0, 2e3), o: (opts.offerId || "").slice(0, 64), e: Date.now() + AFFILIATE_TTL_SEC * 1e3, ...opts.trusted ? { t: 1 } : {}, ...vertical ? { v: vertical } : {}, ...opts.direct ? { n: 1 } : {} }));
   const sig = import_crypto22.default.createHmac("sha256", secret()).update(payload).digest("base64url").slice(0, 32);
   return `/api/out?t=${payload}.${sig}`;
 }
-var import_crypto22, AFFILIATE_TTL_SEC, CUELINKS_BASE_MERCHANTS, CUELINKS_MERCHANTS;
+function resolveMaskingPointer(token) {
+  const m = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(String(token || ""));
+  if (!m) return null;
+  const [payload, sig] = [m[1], m[2]];
+  const expect = import_crypto22.default.createHmac("sha256", secret()).update(payload).digest("base64url").slice(0, 32);
+  if (sig.length !== expect.length || !import_crypto22.default.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return null;
+  try {
+    const j = JSON.parse(unb64url(payload));
+    if (!j?.d || typeof j.d !== "string" || Number(j.e) < Date.now()) return null;
+    return {
+      destination: String(j.d),
+      offerId: j.o ? String(j.o) : void 0,
+      trusted: j.t === 1,
+      vertical: j.v ? String(j.v) : void 0,
+      // `n: 1` = a discovery exit (Nearby card): skip our own interstitial and go straight to the partner.
+      direct: j.n === 1
+    };
+  } catch {
+    return null;
+  }
+}
+var import_crypto22, AFFILIATE_TTL_SEC, AIR_INDIA_IBE, CUELINKS_BASE_MERCHANTS, CUELINKS_MERCHANTS;
 var init_deeplink = __esm({
   "server/affiliate/deeplink.ts"() {
     init_airportLookup();
@@ -28824,6 +35922,7 @@ var init_deeplink = __esm({
     init_cuelinksCid();
     init_merchantLinks();
     AFFILIATE_TTL_SEC = 24 * 60 * 60;
+    AIR_INDIA_IBE = /^https?:\/\/(www\.)?airindia\.com\/in\/en\/ibe\/booking\.html/i;
     CUELINKS_BASE_MERCHANTS = [
       // open (approved on this publisher account, measured via pub_api/v3/campaigns 10 Nov)
       "makemytrip.com",
@@ -28833,6 +35932,9 @@ var init_deeplink = __esm({
       "nykaa.com",
       "croma.com",
       "easemytrip.com",
+      // OWNER 17 Nov: DigiHaat (digihaat.in) is our partner through Cuelinks - added here so every DigiHaat exit is
+      // wrapped by the linkkit hop and pays on click/conversion, on the website and in the app alike.
+      "digihaat.in",
       // applied / pending approval (access_status=pending) - wrapped so the day approval lands the click already pays,
       // and measured safe today: linksredirect passes the exact deep path straight through while unapproved
       "myntra.com",
@@ -29109,6 +36211,7 @@ var init_merchantLogos = __esm({
       tatacliq: "tatacliq.com",
       tata: "tatacliq.com",
       shopsy: "shopsy.in",
+      digihaat: "digihaat.in",
       nykaa: "nykaa.com",
       snapdeal: "snapdeal.com",
       jiomart: "jiomart.com",
@@ -29237,6 +36340,734 @@ var init_merchantLogos = __esm({
   }
 });
 
+// server/common/resourceGuard.ts
+function sample() {
+  const now2 = Date.now();
+  const usage = process.cpuUsage(lastCpu);
+  const elapsedMs = Math.max(1, now2 - lastCpuAt);
+  const instant = (usage.user + usage.system) / 1e3 / elapsedMs * 100;
+  cpuPct = cpuPct === 0 ? instant : cpuPct * 0.6 + instant * 0.4;
+  lastCpu = process.cpuUsage();
+  lastCpuAt = now2;
+  const cores = Math.max(1, import_node_os2.default.cpus().length);
+  const loadPerCore = import_node_os2.default.loadavg()[0] / cores;
+  const heap = heapPct();
+  if (cpuPct >= CPU_CRITICAL || loadPerCore >= LOAD_CRITICAL || heap >= HEAP_HIGH) {
+    pressure = "critical";
+    lastReason = `cpu ${cpuPct.toFixed(0)}% load/core ${loadPerCore.toFixed(2)} heap ${(heap * 100).toFixed(0)}%`;
+  } else if (cpuPct >= CPU_HIGH || loadPerCore >= LOAD_HIGH) {
+    pressure = "high";
+    lastReason = `cpu ${cpuPct.toFixed(0)}% load/core ${loadPerCore.toFixed(2)} heap ${(heap * 100).toFixed(0)}%`;
+  } else {
+    pressure = "ok";
+    lastReason = `cpu ${cpuPct.toFixed(0)}% load/core ${loadPerCore.toFixed(2)} heap ${(heap * 100).toFixed(0)}%`;
+  }
+}
+function backgroundAllowed() {
+  if (envOff()) return false;
+  if (quietBoot()) return false;
+  if (deleteHoldActive()) return false;
+  return pressure !== "critical";
+}
+function readBoots() {
+  try {
+    const raw = JSON.parse(import_node_fs8.default.readFileSync(BOOT_FILE(), "utf8"));
+    return { boots: Array.isArray(raw?.boots) ? raw.boots.filter((n) => Number.isFinite(n)) : [], quietUntil: Number(raw?.quietUntil) || void 0 };
+  } catch {
+    return { boots: [] };
+  }
+}
+function quietBoot(now2 = Date.now()) {
+  const logged = readBoots();
+  return Boolean(logged.quietUntil && now2 < logged.quietUntil);
+}
+function deleteHoldActive(now2 = Date.now()) {
+  try {
+    const raw = JSON.parse(import_node_fs8.default.readFileSync(HOLD_FILE(), "utf8"));
+    return Number(raw?.until) > now2;
+  } catch {
+    return false;
+  }
+}
+var import_node_fs8, import_node_os2, import_node_path8, import_node_v8, CPU_HIGH, CPU_CRITICAL, LOAD_HIGH, LOAD_CRITICAL, HEAP_HIGH, cpuPct, pressure, lastCpu, lastCpuAt, lastReason, envOff, heapPct, resourceSnapshot, BOOT_FILE, STORM_WINDOW_MS, QUIET_HOLD_MS, HOLD_FILE;
+var init_resourceGuard = __esm({
+  "server/common/resourceGuard.ts"() {
+    import_node_fs8 = __toESM(require("node:fs"), 1);
+    import_node_os2 = __toESM(require("node:os"), 1);
+    import_node_path8 = __toESM(require("node:path"), 1);
+    import_node_v8 = __toESM(require("node:v8"), 1);
+    init_settings();
+    init_logger();
+    CPU_HIGH = 70;
+    CPU_CRITICAL = 88;
+    LOAD_HIGH = 1.5;
+    LOAD_CRITICAL = 3;
+    HEAP_HIGH = 0.85;
+    cpuPct = 0;
+    pressure = "ok";
+    lastCpu = process.cpuUsage();
+    lastCpuAt = Date.now();
+    lastReason = "not sampled yet";
+    envOff = () => {
+      const v = String(process.env.T1S_BACKGROUND || process.env.T1S_QUIET || "").trim().toLowerCase();
+      return v === "off" || v === "0" || v === "false" || v === "1" || v === "on";
+    };
+    heapPct = () => {
+      const m = process.memoryUsage();
+      const limit = import_node_v8.default.getHeapStatistics?.().heap_size_limit || 0;
+      return limit > 0 ? m.heapUsed / limit : 0;
+    };
+    resourceSnapshot = () => {
+      if (lastReason === "not sampled yet") {
+        try {
+          sample();
+        } catch {
+        }
+      }
+      return {
+        cpuPct: Math.round(cpuPct),
+        loadPerCore: Math.round(import_node_os2.default.loadavg()[0] / Math.max(1, import_node_os2.default.cpus().length) * 100) / 100,
+        heapPct: Math.round(heapPct() * 100),
+        rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+        pressure,
+        backgroundAllowed: backgroundAllowed(),
+        reason: lastReason
+      };
+    };
+    BOOT_FILE = () => import_node_path8.default.join(dataDir, "boots.json");
+    STORM_WINDOW_MS = 30 * 6e4;
+    QUIET_HOLD_MS = 30 * 6e4;
+    HOLD_FILE = () => import_node_path8.default.join(dataDir, "background-hold.json");
+  }
+});
+
+// server/catalogue/prune.ts
+async function batchedDelete(sql, params) {
+  const store2 = getStore();
+  let total = 0;
+  for (let i = 0; i < MAX_BATCHES; i++) {
+    const res = await store2.execute(`${sql} LIMIT ${BATCH}`, params);
+    const n = res.affectedRows || 0;
+    total += n;
+    if (n < BATCH) break;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  return total;
+}
+async function pruneCatalogue(scale = 1) {
+  const store2 = getStore();
+  if (store2.kind !== "mysql") return 0;
+  let removed = 0;
+  const steps = [
+    ["offers", "DELETE FROM offers WHERE fetched_at < ?", [daysAgo(RETENTION.offersDays, scale)]],
+    ["source_evidence", "DELETE FROM source_evidence WHERE fetched_at < ?", [daysAgo(RETENTION.evidenceDays, scale)]],
+    ["price_history", "DELETE FROM price_history WHERE captured_at < ?", [daysAgo(RETENTION.priceHistoryDays, scale)]],
+    // 21 Oct prod log: column is captured_at, not created_at
+    // source_health: REMOVED 21 Oct — it is a bounded one-row-per-source state table
+    // (PK source_id, updated_at ON UPDATE), not an append log. The old
+    // created_at prune failed every pass ("Unknown column") and would have
+    // deleted live circuit-breaker state had the column existed.
+    // searches: emergency scale must NEVER cut below the 7-day warm window
+    ["searches", "DELETE FROM searches WHERE created_at < ?", [daysAgo(Math.max(RETENTION.searchesDays * scale, 8))]],
+    ["affiliate_offers", "DELETE FROM affiliate_offers WHERE last_seen_at < ?", [daysAgo(RETENTION.affiliateSeenDays, scale)]],
+    ["deals (auto)", "DELETE FROM deals WHERE source = ? AND last_seen_at < ?", ["auto", daysAgo(RETENTION.autoDealsSeenDays, scale)]],
+    ["source_acceptance_tests", "DELETE FROM source_acceptance_tests WHERE tested_at < ?", [daysAgo(RETENTION.acceptanceDays, scale)]],
+    // OWNER 5 Dec (log: "DB 2223 MB EMERGENCY -> 2226 MB, 23648 rows removed", largest table
+    // seller_memory 1744.3 MB / 32823 rows): the table that blows the host cap was never pruned
+    // and never compacted, so every retention pass shrank the small tables, the DB stayed over
+    // the hard cap, and the emergency branch kept rebuilding offers for nothing. A remembered
+    // seller row older than a few days only costs one re-scrape, so it goes.
+    ["seller_memory", "DELETE FROM seller_memory WHERE fetched_at < ?", [daysAgo(RETENTION.sellerMemoryDays, scale)]],
+    ["ai_outputs", "DELETE FROM ai_outputs WHERE created_at < ?", [daysAgo(RETENTION.aiOutputsDays, scale)]],
+    ["audit_logs", "DELETE FROM audit_logs WHERE created_at < ?", [daysAgo(RETENTION.auditDays, scale)]],
+    ["sessions", "DELETE FROM sessions WHERE expires_at < ?", [/* @__PURE__ */ new Date()]],
+    ["otp_codes", "DELETE FROM otp_codes WHERE expires_at < ?", [/* @__PURE__ */ new Date()]],
+    [
+      "canonical_entities",
+      `DELETE ce FROM canonical_entities ce
+        LEFT JOIN offers o ON o.canonical_entity_id = ce.id
+        WHERE o.id IS NULL AND ce.created_at < ?`,
+      [daysAgo(RETENTION.orphanEntityDays, scale)]
+    ]
+  ];
+  for (const [name, sql, params] of steps) {
+    try {
+      const n = await batchedDelete(sql, params);
+      removed += n;
+      if (n > 0) log.info("Prune", `Deleted ${n} stale rows from ${name}`);
+    } catch (e2) {
+      if (/Queue limit reached|ER_CON_COUNT_ERROR|Too many connections/i.test(String(e2?.message || e2))) {
+        try {
+          await new Promise((r) => setTimeout(r, 1500));
+          const n = await batchedDelete(sql, params);
+          removed += n;
+          if (n > 0) log.info("Prune", `Deleted ${n} stale rows from ${name}`);
+          continue;
+        } catch (retryErr) {
+          log.warn("Prune", `${name} prune skipped`, { error: String(retryErr?.message || retryErr).slice(0, 140) });
+          continue;
+        }
+      }
+      log.warn("Prune", `${name} prune skipped`, { error: String(e2?.message || e2).slice(0, 140) });
+    }
+  }
+  if (removed > 0) log.info("Prune", `Catalogue pruned: ${removed} dead rows removed`);
+  return removed;
+}
+async function databaseSizeMb() {
+  const store2 = getStore();
+  if (store2.kind !== "mysql") return 0;
+  try {
+    const rows = await store2.query(
+      `SELECT COALESCE(SUM(data_length + index_length) / 1048576, 0) AS mb
+         FROM information_schema.tables WHERE table_schema = DATABASE()`
+    );
+    const first = Array.isArray(rows) ? rows[0] : rows?.[0];
+    return Number(first?.mb ?? 0);
+  } catch {
+    return 0;
+  }
+}
+function notifyWriteDenied(err) {
+  if (!/command denied|read.only/i.test(err)) return;
+  const now2 = Date.now();
+  if (emergencyShrinkRunning || now2 - lastEmergencyShrinkAt < 10 * 6e4) return;
+  lastEmergencyShrinkAt = now2;
+  emergencyShrinkRunning = true;
+  log.error(
+    "Prune",
+    "Hostinger DB size cap engaged: INSERT/UPDATE denied (read-only). Auto-shrink started \u2014 writes resume automatically once the host re-checks size. Optional accelerant: OPTIMIZE TABLE on offers/source_evidence/price_history in phpMyAdmin."
+  );
+  void (async () => {
+    const store2 = getStore();
+    try {
+      if (store2.kind === "mysql") {
+        await pruneCatalogue(0.5);
+        const done = [];
+        const now3 = Date.now();
+        for (const table of COMPACTABLE) {
+          if (now3 - (lastCompactedAt.get(table) || 0) < COMPACT_COOLDOWN_MS) continue;
+          try {
+            await store2.query(`OPTIMIZE TABLE \`${table}\``);
+            lastCompactedAt.set(table, Date.now());
+            done.push(table);
+          } catch {
+          }
+        }
+        if (done.length) log.info("Prune", `Emergency compaction done: ${done.join(", ")}`);
+      }
+      const sizeMb = await databaseSizeMb();
+      log.info("Prune", `Emergency shrink pass complete (DB now ${sizeMb.toFixed(0)} MB)`);
+    } catch {
+    } finally {
+      emergencyShrinkRunning = false;
+    }
+  })();
+}
+var BATCH, MAX_BATCHES, DAY, RETENTION, daysAgo, COMPACTABLE, lastCompactedAt, COMPACT_COOLDOWN_MS, lastEmergencyShrinkAt, emergencyShrinkRunning;
+var init_prune = __esm({
+  "server/catalogue/prune.ts"() {
+    init_db();
+    init_logger();
+    init_resourceGuard();
+    BATCH = 2e3;
+    MAX_BATCHES = 500;
+    DAY = 864e5;
+    RETENTION = {
+      offersDays: 1,
+      // catalogue rows older than this can never be served
+      evidenceDays: 1,
+      // mirrors offers
+      priceHistoryDays: 1,
+      // historical snapshots; 1 day is ample for trend display
+      sourceHealthDays: 2,
+      // health probes fire constantly, tiny rows but millions of them
+      searchesDays: 8,
+      // warm seeds read a 7-day window
+      affiliateSeenDays: 7,
+      // affiliate offer not seen by any sync in 7d is dead
+      autoDealsSeenDays: 7,
+      // auto deals churn every sync; curated deals are kept forever
+      acceptanceDays: 7,
+      // source acceptance test rows
+      aiOutputsDays: 7,
+      // generated text outputs
+      sellerMemoryDays: 3,
+      // last-known seller rows; a stale row only costs one re-scrape
+      auditDays: 30,
+      // admin audit trail
+      orphanEntityDays: 15
+      // canonical entities with no live offer and no recent use
+    };
+    daysAgo = (d, scale = 1) => new Date(Date.now() - d * DAY * Math.max(scale, 0.25));
+    COMPACTABLE = ["seller_memory", "offers", "source_evidence", "price_history", "source_health", "affiliate_offers", "deals"];
+    lastCompactedAt = /* @__PURE__ */ new Map();
+    COMPACT_COOLDOWN_MS = Math.max(30 * 6e4, Number(process.env.T1S_COMPACT_COOLDOWN_MS || 6 * 60 * 6e4));
+    lastEmergencyShrinkAt = 0;
+    emergencyShrinkRunning = false;
+  }
+});
+
+// server/registry/verticalExclusions.ts
+function excludedMerchantsFor(vertical) {
+  const v = String(vertical || "").toLowerCase();
+  return EXCLUSIONS[v] || [];
+}
+function isExcludedMerchant(vertical, ...texts) {
+  const tokens2 = excludedMerchantsFor(vertical);
+  if (!tokens2.length) return false;
+  const hay = texts.filter(Boolean).map((t) => String(t).toLowerCase()).join(" ");
+  if (!hay) return false;
+  return tokens2.some((t) => hay.includes(t));
+}
+function merchantTexts(o) {
+  if (!o) return [];
+  const quotes = Array.isArray(o.sellerQuotes) ? o.sellerQuotes : Array.isArray(o.quotes) ? o.quotes : [];
+  return [
+    o.vendor,
+    o.seller,
+    o.site,
+    o.provider,
+    o.merchant,
+    o.sourceId,
+    o.source_id,
+    o.title,
+    o.url,
+    o.exitUrl,
+    ...quotes.flatMap((q5) => [q5?.sellerName, q5?.seller, q5?.provider, q5?.site])
+  ];
+}
+function dropExcludedOffers(vertical, offers) {
+  if (!offers?.length) return offers || [];
+  if (!excludedMerchantsFor(vertical).length) return offers;
+  return offers.filter((o) => !isExcludedMerchant(vertical, ...merchantTexts(o)));
+}
+var EXCLUSIONS;
+var init_verticalExclusions = __esm({
+  "server/registry/verticalExclusions.ts"() {
+    EXCLUSIONS = {
+      grocery: ["digihaat", "digi haat"],
+      food: ["digihaat", "digi haat"]
+    };
+  }
+});
+
+// server/catalogue/catalogueService.ts
+var catalogueService_exports = {};
+__export(catalogueService_exports, {
+  PURGE_BAD_HOTEL_ART_SQL: () => PURGE_BAD_HOTEL_ART_SQL,
+  findCatalogueOffers: () => findCatalogueOffers,
+  persistOffer: () => persistOffer,
+  priceHistoryForEntity: () => priceHistoryForEntity,
+  purgePhotolessHotelOffers: () => purgePhotolessHotelOffers,
+  purgeStaleBankingOffers: () => purgeStaleBankingOffers,
+  recordPriceSnapshot: () => recordPriceSnapshot,
+  refreshCandidates: () => refreshCandidates,
+  updateVolatileFields: () => updateVolatileFields
+});
+async function persistOffer(offer, raw, source) {
+  const store2 = getStore();
+  try {
+    const res = await store2.execute(
+      `INSERT INTO offers (
+         canonical_entity_id, vertical, title, brand, identifiers, attributes, vendor, seller, seller_url,
+         location_pincode, location_city, list_price, mandatory_total, effective_price, verified_savings,
+         currency, fees, availability, match_state, freshness_status, validation_status, confidence,
+         source_id, source_method, source_url, fetched_at, validated_at, expires_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        offer.canonicalEntityId,
+        offer.vertical,
+        offer.title,
+        offer.brand,
+        JSON.stringify(offer.identifiers),
+        JSON.stringify(offer.attributes),
+        offer.vendor,
+        offer.seller,
+        offer.sellerUrl,
+        offer.location?.pincode || null,
+        offer.location?.city || null,
+        offer.prices.listPrice ?? null,
+        offer.prices.mandatoryTotal ?? null,
+        offer.prices.effectivePrice ?? null,
+        offer.prices.verifiedSavings ?? 0,
+        offer.prices.currency,
+        JSON.stringify(offer.prices.fees),
+        offer.availability,
+        offer.matchState,
+        offer.freshnessStatus,
+        offer.validationStatus,
+        offer.confidence,
+        source.id,
+        source.method,
+        offer.provenance.sourceUrl || raw.evidence?.sourceUrl || null,
+        offer.provenance.fetchedAt,
+        offer.provenance.validatedAt || null,
+        offer.expiresAt || null
+      ]
+    );
+    const evidence = buildEvidence(offer, raw);
+    try {
+      await store2.execute(
+        `INSERT INTO source_evidence (offer_id, source_id, source_method, source_url, source_reference, fetched_at, extracted_fields, evidence_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          res.insertId || 0,
+          evidence.sourceId,
+          evidence.sourceMethod,
+          evidence.sourceUrl || null,
+          evidence.sourceReference || null,
+          evidence.fetchedAt,
+          JSON.stringify(evidence.extractedFields),
+          evidence.evidenceHash
+        ]
+      );
+    } catch {
+    }
+    return res.insertId || 0;
+  } catch (e2) {
+    notifyWriteDenied(String(e2));
+    log.warn("Catalogue", "Offer persist failed", { error: String(e2).slice(0, 150) });
+    return 0;
+  }
+}
+async function recordPriceSnapshot(offer, rowId) {
+  const store2 = getStore();
+  try {
+    await store2.execute(
+      `INSERT INTO price_history (offer_id, canonical_entity_id, mandatory_total, effective_price, currency, source_id, freshness_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        rowId || 0,
+        offer.canonicalEntityId,
+        offer.prices.mandatoryTotal ?? null,
+        offer.prices.effectivePrice ?? null,
+        offer.prices.currency,
+        offer.provenance.sourceId,
+        offer.freshnessStatus
+      ]
+    );
+  } catch {
+  }
+}
+async function findCatalogueOffers(vertical, opts = {}) {
+  const store2 = getStore();
+  try {
+    const params = [vertical];
+    let where = "vertical = ? AND validation_status != ?";
+    params.push("INVALID");
+    if (opts.pincode) {
+      where += " AND (location_pincode = ? OR location_pincode IS NULL)";
+      params.push(opts.pincode);
+    } else if (opts.city) {
+      where += " AND (location_city = ? OR location_city IS NULL)";
+      params.push(opts.city);
+    }
+    for (const m of excludedMerchantsFor(vertical)) {
+      where += " AND (vendor IS NULL OR LOWER(vendor) NOT LIKE ?) AND (seller IS NULL OR LOWER(seller) NOT LIKE ?)";
+      params.push(`%${m}%`, `%${m}%`);
+    }
+    const terms = (opts.queryTerms || []).map((t) => String(t || "").trim().toLowerCase()).filter((t) => t.length >= 3).slice(0, 3);
+    for (const t of terms) {
+      where += " AND title LIKE ?";
+      params.push(`%${t}%`);
+    }
+    params.push(opts.limit ?? 50);
+    return await store2.query(
+      `SELECT id, vertical, title, vendor, seller, location_pincode, location_city, mandatory_total, effective_price,
+              currency, availability, freshness_status, validation_status, confidence, fetched_at, source_id, canonical_entity_id,
+              seller_url, brand, attributes
+       FROM offers WHERE ${where} ORDER BY fetched_at DESC LIMIT ?`,
+      params
+    );
+  } catch (e2) {
+    log.debug("Catalogue", "Lookup failed (store unavailable)", { error: String(e2).slice(0, 100) });
+    return [];
+  }
+}
+async function refreshCandidates(opts) {
+  const store2 = getStore();
+  if (store2.kind !== "mysql") return [];
+  try {
+    return await store2.query(
+      `SELECT o.id, o.vertical, o.title, o.vendor, o.seller, o.mandatory_total, o.effective_price, o.currency,
+              o.availability, o.freshness_status, o.validation_status, o.fetched_at, o.source_id, o.canonical_entity_id
+       FROM offers o
+       LEFT JOIN (
+         SELECT vertical, COUNT(*) AS demand FROM searches
+         WHERE created_at >= NOW() - INTERVAL 24 HOUR GROUP BY vertical
+       ) d ON d.vertical = o.vertical
+       WHERE o.validation_status != 'INVALID'
+       AND TIMESTAMPDIFF(SECOND, COALESCE(o.fetched_at, '1970-01-01'), NOW()) > ?
+       ORDER BY COALESCE(d.demand, 0) DESC,
+                (o.expires_at IS NULL OR o.expires_at < NOW() + INTERVAL 6 HOUR) DESC,
+                o.fetched_at ASC
+       LIMIT ?`,
+      [opts.minAgeSec, opts.limit]
+    );
+  } catch {
+    return [];
+  }
+}
+async function updateVolatileFields(rowId, patch) {
+  const store2 = getStore();
+  try {
+    await store2.execute(
+      `UPDATE offers SET mandatory_total = ?, effective_price = ?, availability = ?, freshness_status = ?, validated_at = ?, expires_at = ?, fetched_at = NOW() WHERE id = ?`,
+      [
+        patch.mandatoryTotal ?? null,
+        patch.effectivePrice ?? null,
+        patch.availability || "unknown",
+        patch.freshnessStatus || "UNVERIFIED",
+        patch.validatedAt || null,
+        patch.expiresAt || null,
+        rowId
+      ]
+    );
+  } catch (e2) {
+    log.debug("Catalogue", "Volatile update failed", { error: String(e2).slice(0, 100) });
+  }
+}
+async function priceHistoryForEntity(canonicalEntityId, limit = 60) {
+  const store2 = getStore();
+  try {
+    return await store2.query(
+      `SELECT effective_price, captured_at FROM price_history WHERE canonical_entity_id = ? ORDER BY captured_at DESC LIMIT ?`,
+      [canonicalEntityId, limit]
+    );
+  } catch {
+    return [];
+  }
+}
+async function purgePhotolessHotelOffers() {
+  const store2 = getStore();
+  try {
+    await store2.execute(PURGE_BAD_HOTEL_ART_SQL);
+  } catch (e2) {
+    log.debug("Catalogue", "Hotel art hygiene skipped", { error: String(e2).slice(0, 100) });
+  }
+}
+async function purgeStaleBankingOffers() {
+  const store2 = getStore();
+  try {
+    await store2.execute(
+      `DELETE FROM offers WHERE vertical = 'banking' AND (attributes IS NULL OR attributes NOT LIKE '%"account_type"%')`
+    );
+  } catch (e2) {
+    log.debug("Catalogue", "Stale banking purge failed", { error: String(e2).slice(0, 100) });
+  }
+}
+var PURGE_BAD_HOTEL_ART_SQL;
+var init_catalogueService = __esm({
+  "server/catalogue/catalogueService.ts"() {
+    init_prune();
+    init_db();
+    init_logger();
+    init_freshness();
+    init_verticalExclusions();
+    PURGE_BAD_HOTEL_ART_SQL = `DELETE FROM offers WHERE vertical = 'hotels' AND (
+     JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.image_url')) LIKE '%s2/favicons%'
+     OR JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.image_url')) LIKE '%brand-logos%'
+   )`;
+  }
+});
+
+// server/marketing/financeFields.ts
+function fieldsForVertical(vertical) {
+  return FINANCE_FIELDS[String(vertical || "").trim().toLowerCase()] || [];
+}
+function financeNumber(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const cleaned = String(v ?? "").replace(/[^0-9.-]/g, "").replace(/[.-]+$/, "");
+  if (!cleaned || cleaned === "-" || cleaned === ".") return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+function applyFinanceFields(vertical, raw, opts) {
+  const fields = fieldsForVertical(vertical);
+  const input = raw && typeof raw === "object" ? raw : {};
+  const extras = {};
+  let price2;
+  let unit;
+  for (const f of fields) {
+    const rawVal = input[f.key];
+    let val = rawVal === null || rawVal === void 0 ? "" : String(rawVal).trim();
+    if (!val) {
+      if (f.key === "bank" && f.required && opts?.seller) val = String(opts.seller).trim();
+      if (!val) {
+        if (f.required) return { ok: false, error: `${f.label} required hai`, extras, price: price2, unit };
+        continue;
+      }
+    }
+    if (f.type === "number") {
+      const n = financeNumber(val);
+      if (n === null) return { ok: false, error: `${f.label}: sirf number daalo`, extras, price: price2, unit };
+      if (f.key === "rating" && (n < 0 || n > 5)) return { ok: false, error: "Rating 0 se 5 ke beech honi chahiye", extras, price: price2, unit };
+      val = String(n);
+      if (f.price) price2 = n;
+    }
+    if (f.type === "select" && f.options) {
+      const match = f.options.find((o) => o.toLowerCase() === val.toLowerCase());
+      if (!match) return { ok: false, error: `${f.label}: ${f.options.join(" / ")} me se chuno`, extras, price: price2, unit };
+      val = match;
+    }
+    const cut = val.slice(0, f.maxLen || 160);
+    extras[f.key] = cut;
+    if (f.unit) unit = cut;
+  }
+  return { ok: true, extras, price: price2, unit };
+}
+var L, FINANCE_FIELDS;
+var init_financeFields = __esm({
+  "server/marketing/financeFields.ts"() {
+    L = (f) => ({ maxLen: 160, ...f });
+    FINANCE_FIELDS = {
+      loans: [
+        L({
+          key: "loan_type",
+          label: "Loan type",
+          type: "select",
+          required: true,
+          maxLen: 60,
+          options: ["personal loan", "home loan", "car loan", "business loan", "gold loan", "education loan"],
+          hint: "Card isi type ki list me jaayegi (personal / home / car \u2026)"
+        }),
+        L({
+          key: "interest_rate",
+          label: "Interest rate shown",
+          type: "text",
+          required: true,
+          unit: true,
+          placeholder: "10.25% p.a.",
+          hint: "Card pe bada number ke neeche yahi label chhapta hai"
+        }),
+        L({
+          key: "interest_rate_min",
+          label: "Lowest rate (number)",
+          type: "number",
+          required: true,
+          price: true,
+          placeholder: "10.25",
+          hint: "Feed isi number par sort hoti hai \u2014 sirf number, % nahi"
+        }),
+        L({ key: "interest_rate_max", label: "Highest rate (number)", type: "number", placeholder: "14.5" }),
+        L({ key: "processing_fee", label: "Processing fee", type: "text", placeholder: "\u20B91,999 + GST / 0.5%" }),
+        L({ key: "tenure_or_amount", label: "Tenure / amount", type: "text", placeholder: "1\u20135 yrs \xB7 \u20B950,000\u2013\u20B97.5L" }),
+        L({ key: "foreclosure_charges", label: "Foreclosure / prepayment", type: "text", placeholder: "Nil after 12 EMIs" }),
+        L({ key: "disbursal_time", label: "Disbursal time", type: "text", placeholder: "24 hours" }),
+        L({ key: "eligibility", label: "Eligibility", type: "text", placeholder: "Salaried \xB7 \u20B925,000/mo \xB7 21\u201360 yrs" })
+      ],
+      creditcards: [
+        L({
+          key: "bank",
+          label: "Card issuer (bank)",
+          type: "text",
+          required: true,
+          placeholder: "HDFC Bank",
+          hint: 'Khali chhodo to "Bank / insurer / broker" wala naam le liya jaayega'
+        }),
+        L({
+          key: "network",
+          label: "Card network",
+          type: "select",
+          maxLen: 40,
+          options: ["Visa", "Mastercard", "RuPay", "American Express", "Diners Club"]
+        }),
+        L({ key: "joining_fee", label: "Joining fee", type: "text", required: true, placeholder: "\u20B999 + GST" }),
+        L({ key: "joining_fee_inr", label: "Joining fee (number)", type: "number", placeholder: "99" }),
+        // unit: the fee line also labels the entry in the admin list and under the big number if this row ever
+        // renders through the generic card (the credit-card card itself prints its own ₹x / yr ring).
+        L({ key: "annual_fee", label: "Annual / renewal fee", type: "text", required: true, unit: true, placeholder: "\u20B999 + GST ya Lifetime Free" }),
+        L({
+          key: "annual_fee_inr",
+          label: "Annual fee (number)",
+          type: "number",
+          price: true,
+          placeholder: "99",
+          hint: "Card par \u20B999 / yr ring aur feed sorting isi se banti hai"
+        }),
+        L({ key: "reward_rate", label: "Reward rate", type: "text", placeholder: "1\u20133%" }),
+        L({ key: "apr", label: "APR", type: "text", placeholder: "43.2%" }),
+        L({ key: "forex_markup", label: "Forex markup", type: "text", placeholder: "3.5%" }),
+        L({ key: "best_for", label: "Best for", type: "text", placeholder: "Shopping / Travel / Fuel" }),
+        L({ key: "welcome_benefit", label: "Welcome benefit", type: "text", placeholder: "\u20B9500 Amazon voucher" }),
+        L({ key: "domestic_lounge", label: "Domestic lounge", type: "text", placeholder: "2 per quarter" }),
+        L({ key: "international_lounge", label: "International lounge", type: "text", placeholder: "1 per year" }),
+        L({ key: "fuel_surcharge_waiver", label: "Fuel surcharge waiver", type: "text", placeholder: "1% up to \u20B9250" }),
+        L({ key: "rating", label: "Rating (0\u20135)", type: "number", placeholder: "4.5" })
+      ],
+      insurance: [
+        L({
+          key: "insurance_type",
+          label: "Insurance type",
+          type: "select",
+          required: true,
+          maxLen: 60,
+          options: ["health insurance", "term life insurance", "motor insurance", "travel insurance", "personal accident"],
+          hint: "Health / term / motor / travel \u2014 card isi category me dikhega"
+        }),
+        L({
+          key: "claim_settlement_ratio",
+          label: "Claim settlement ratio (%)",
+          type: "number",
+          required: true,
+          price: true,
+          placeholder: "98",
+          hint: "Insurance feed isi % par sort hoti hai (scraped rows bhi yehi dete hain)"
+        }),
+        L({
+          key: "premium",
+          label: "Premium from",
+          type: "text",
+          required: true,
+          unit: true,
+          placeholder: "from \u20B9499/mo",
+          hint: "Card par bade number ke neeche yahi line chhapti hai"
+        }),
+        L({ key: "sum_insured", label: "Sum insured / cover", type: "text", placeholder: "\u20B95L\u2013\u20B91Cr" }),
+        L({ key: "network", label: "Network hospitals", type: "text", placeholder: "8,000+ cashless hospitals" }),
+        L({ key: "waiting_period", label: "Waiting period", type: "text", placeholder: "30 days" }),
+        L({ key: "age_limit", label: "Entry age", type: "text", placeholder: "18\u201365 yrs" }),
+        L({ key: "policy_term", label: "Policy term", type: "text", placeholder: "1 year renewable" })
+      ],
+      account: [
+        L({
+          key: "account_type",
+          label: "Account type",
+          type: "select",
+          required: true,
+          maxLen: 60,
+          options: ["savings", "zero-balance savings", "current", "demat", "trading"],
+          hint: "Savings / current / demat \u2014 card apni list me jaayega"
+        }),
+        L({
+          key: "interest_rate",
+          label: "Rate label shown",
+          type: "text",
+          required: true,
+          unit: true,
+          placeholder: "2.5% p.a. (highest slab)",
+          hint: 'Demat/trading ke liye AMC likh do, jaise "\u20B9300 AMC per year"'
+        }),
+        L({
+          key: "interest_rate_max",
+          label: "Rate / charge (number)",
+          type: "number",
+          required: true,
+          price: true,
+          placeholder: "2.5",
+          hint: "Savings: highest slab % \xB7 Demat: AMC rupees"
+        }),
+        L({ key: "interest_rate_min", label: "Lowest slab (number)", type: "number", placeholder: "2.5" }),
+        L({ key: "monthly_average_balance", label: "Monthly average balance", type: "text", placeholder: "\u20B910,000" }),
+        L({ key: "debit_card", label: "Debit card / perks", type: "text", placeholder: "Visa Platinum \xB7 5% cashback" }),
+        L({ key: "benefits", label: "Other benefits", type: "text", placeholder: "Free NEFT/RTGS \xB7 airport lounge" }),
+        L({ key: "maintenance_charges", label: "Charges", type: "text", placeholder: "\u20B90 with MAB" })
+      ]
+    };
+  }
+});
+
 // server/marketing/financeOffers.ts
 var financeOffers_exports = {};
 __export(financeOffers_exports, {
@@ -29271,8 +37102,12 @@ function validateFinanceOffer(i) {
     return { ok: false, error: "URL must be a full https:// link" };
   }
   if (probe.protocol !== "https:") return { ok: false, error: "URL must start with https://" };
-  const price2 = i.price === null || i.price === void 0 || i.price === "" ? null : Number(i.price);
-  if (price2 !== null && !Number.isFinite(price2)) return { ok: false, error: "Price/rate value must be a number" };
+  const explicitPrice = i.price === null || i.price === void 0 || i.price === "" ? null : Number(i.price);
+  if (explicitPrice !== null && !Number.isFinite(explicitPrice)) return { ok: false, error: "Price/rate value must be a number" };
+  const sellerName = String(i.seller || "").trim().slice(0, 160) || title;
+  const fx = applyFinanceFields(vertical, i.fields, { seller: sellerName });
+  if (!fx.ok) return { ok: false, error: fx.error };
+  const price2 = explicitPrice !== null ? explicitPrice : fx.price !== void 0 ? fx.price : null;
   const image = String(i.image_url || "").trim();
   if (image) {
     const okImage = /^https:\/\//i.test(image) || /^\/api\/logos\/[A-Za-z0-9._-]+$/.test(image);
@@ -29290,8 +37125,10 @@ function validateFinanceOffer(i) {
       id: i.id ? Number(i.id) : void 0,
       vertical,
       title,
-      seller: String(i.seller || "").trim().slice(0, 160) || title,
-      rate_label: String(i.rate_label || "").trim().slice(0, 80) || null,
+      seller: sellerName,
+      // The vertical's own rate field doubles as the label the admin list shows.
+      rate_label: String(i.rate_label || "").trim().slice(0, 80) || fx.unit || null,
+      fields: fx.extras,
       price: price2 === null ? null : Math.max(0, price2),
       highlights: String(i.highlights || "").trim().slice(0, 300) || null,
       url: rawUrl.slice(0, 1500),
@@ -29324,6 +37161,10 @@ async function listManualFinanceOffers(vertical) {
       city: r.location_city || null,
       image_url: a.image || "",
       affiliate_url: a.affiliate_template || "",
+      // OWNER 18 Nov: the vertical's own fields come back so Edit reopens the same form filled in.
+      fields: Object.fromEntries(
+        fieldsForVertical(String(r.vertical || "")).map((f) => [f.key, a[f.key] === void 0 || a[f.key] === null ? "" : String(a[f.key])]).filter(([, v2]) => String(v2).length > 0)
+      ),
       active: r.freshness_status !== "INVALID",
       created_at: r.created_at,
       updated_at: r.updated_at
@@ -29342,19 +37183,22 @@ async function saveManualFinanceOffer(input) {
   if (!v.ok) return { ok: false, error: v.error };
   const c = v.clean;
   const store2 = getStore();
+  const fieldAttrs = { ...c.fields || {} };
+  if (c.vertical === "creditcards" && !fieldAttrs.bank && c.seller) fieldAttrs.bank = String(c.seller);
   const attributes = JSON.stringify({
     manual: 1,
     rate_label: c.rate_label,
     highlights: c.highlights,
+    ...fieldAttrs,
     // Card photo + our own tracking template (rendered at click, see deeplink guard).
     ...c.image_url ? { image: c.image_url } : {},
     ...c.affiliate_url ? { affiliate_template: c.affiliate_url } : {},
     // Finance summary rows carry their category in attributes on the scraped side too,
     // so the vertical engine treats a manual row exactly like a published-rate page.
-    ...c.vertical === "loans" ? { loan_type: "personal loan" } : {},
+    ...c.vertical === "loans" && !fieldAttrs.loan_type ? { loan_type: "personal loan" } : {},
     ...c.vertical === "creditcards" ? { card_type: "credit card" } : {},
-    ...c.vertical === "insurance" ? { insurance_type: "insurance plan" } : {},
-    ...c.vertical === "account" ? { account_type: "savings account" } : {},
+    ...c.vertical === "insurance" && !fieldAttrs.insurance_type ? { insurance_type: "insurance plan" } : {},
+    ...c.vertical === "account" && !fieldAttrs.account_type ? { account_type: "savings account" } : {},
     ...c.rate_label ? { unit: c.rate_label } : {}
   });
   if (c.id) {
@@ -29421,8 +37265,8 @@ async function manualFinanceFeedRows(vertical) {
     };
   });
 }
-function withManualFinanceRows(results, vertical, manual) {
-  const base = Array.isArray(results) ? results : [];
+function withManualFinanceRows(results2, vertical, manual) {
+  const base = Array.isArray(results2) ? results2 : [];
   const have = new Set(base.map((r) => String(r?.id || "")));
   const add = manual.filter((m) => !have.has(String(m.id)));
   return add.length ? [...add, ...base] : base;
@@ -29449,6 +37293,7 @@ var init_financeOffers = __esm({
   "server/marketing/financeOffers.ts"() {
     init_db();
     init_deeplink();
+    init_financeFields();
     FINANCE_VERTICALS = ["loans", "creditcards", "insurance", "account"];
     SOURCE_ID = "admin_manual";
     attrsOf = (row) => {
@@ -29472,10 +37317,15 @@ __export(warm_exports, {
   catalogueCities: () => catalogueCities,
   hourlyCatalogueSeeds: () => hourlyCatalogueSeeds,
   keepWarmDefaults: () => keepWarmDefaults,
-  keepWarmDestinations: () => keepWarmDestinations
+  keepWarmDestinations: () => keepWarmDestinations,
+  keepWarmFlightDates: () => keepWarmFlightDates,
+  markWarmDone: () => markWarmDone
 });
 module.exports = __toCommonJS(warm_exports);
 init_db();
+
+// server/search/searchOrchestrator.ts
+init_cityAlias();
 
 // server/common/lastPrice.ts
 var import_node_fs = __toESM(require("node:fs"), 1);
@@ -29516,180 +37366,24 @@ function recordSourcePrices(vertical, query, offers) {
     if (!(p > 0)) continue;
     perSource.set(sid, Math.min(perSource.get(sid) ?? Infinity, p));
   }
-  const now = Date.now();
+  const now2 = Date.now();
   for (const [sid, price2] of perSource) {
-    store2[`${vertical}|${sid}`] = { price: Math.round(price2 * 100) / 100, query: String(query || "").slice(0, 80), at: now };
+    store2[`${vertical}|${sid}`] = { price: Math.round(price2 * 100) / 100, query: String(query || "").slice(0, 80), at: now2 };
   }
   if (perSource.size) persistSoon();
 }
 function enrichFailedWithLastPrice(vertical, failed) {
   const store2 = load();
   return (failed || []).map((f) => {
-    const e = store2[`${vertical}|${f.sourceId}`];
-    return e ? { ...f, lastPrice: { ...e } } : f;
+    const e2 = store2[`${vertical}|${f.sourceId}`];
+    return e2 ? { ...f, lastPrice: { ...e2 } } : f;
   });
 }
 
-// server/common/cache.ts
-var import_crypto = __toESM(require("crypto"), 1);
-init_settings();
-init_logger();
-var l1 = /* @__PURE__ */ new Map();
-var inflight = /* @__PURE__ */ new Map();
-var locks = /* @__PURE__ */ new Set();
-var redis = null;
-var redisTried = false;
-async function getRedis() {
-  if (redisTried) return redis;
-  redisTried = true;
-  if (!settings.redisUrl) return null;
-  try {
-    const mod = await import("ioredis");
-    const Redis = mod.default;
-    redis = new Redis(settings.redisUrl, { maxRetriesPerRequest: 2, lazyConnect: false });
-    redis.on("error", (e) => log.warn("Cache", "Redis error", { error: e.message }));
-    log.info("Cache", "L2 Redis connected");
-  } catch (e) {
-    log.warn("Cache", "L2 Redis unavailable, running with L1 only", { error: e.message });
-    redis = null;
-  }
-  return redis;
-}
-var MAX_L2_BYTES = 900 * 1024;
-async function restGet(key) {
-  if (!settings.redisRestUrl) return null;
-  try {
-    const r = await fetch(`${settings.redisRestUrl}/get/${encodeURIComponent(key)}`, {
-      headers: settings.redisRestToken ? { Authorization: `Bearer ${settings.redisRestToken}` } : {}
-    });
-    if (!r.ok) return null;
-    const j = await r.json();
-    return typeof j?.result === "string" ? j.result : null;
-  } catch {
-    return null;
-  }
-}
-async function restSet(key, value, ttlSec) {
-  if (!settings.redisRestUrl) return;
-  try {
-    await fetch(settings.redisRestUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...settings.redisRestToken ? { Authorization: `Bearer ${settings.redisRestToken}` } : {}
-      },
-      body: JSON.stringify(["SET", key, value, "EX", Math.max(60, ttlSec)])
-    });
-  } catch {
-  }
-}
-async function l2Get(key) {
-  const r = await getRedis();
-  if (r) {
-    try {
-      const v = await r.get(`t1s:${key}`);
-      if (v) return v;
-    } catch {
-    }
-  }
-  return restGet(`t1s:${key}`);
-}
-async function l2Del(key) {
-  const r = await getRedis();
-  if (r) {
-    try {
-      await r.del(`t1s:${key}`);
-    } catch {
-    }
-  }
-  if (settings.redisRestUrl) {
-    try {
-      await fetch(`${settings.redisRestUrl}/del/${encodeURIComponent(`t1s:${key}`)}`, {
-        headers: settings.redisRestToken ? { Authorization: `Bearer ${settings.redisRestToken}` } : {}
-      });
-    } catch {
-    }
-  }
-}
-async function l2Set(key, value, ttlSec) {
-  if (value.length > MAX_L2_BYTES) return;
-  const r = await getRedis();
-  if (r) {
-    try {
-      await r.set(`t1s:${key}`, value, "EX", ttlSec);
-    } catch {
-    }
-  }
-  if (!r || settings.redisRestUrl) await restSet(`t1s:${key}`, value, ttlSec);
-}
-async function cacheGet(key) {
-  const now = Date.now();
-  const l1e = l1.get(key);
-  if (l1e && l1e.expiresAt > now) return { value: l1e.value, fresh: true, stale: false };
-  if (l1e && l1e.staleUntil > now) return { value: l1e.value, fresh: false, stale: true };
-  const raw = await l2Get(key);
-  if (raw) {
-    try {
-      return { value: JSON.parse(raw), fresh: false, stale: true };
-    } catch {
-      return { value: null, fresh: false, stale: false };
-    }
-  }
-  return { value: null, fresh: false, stale: false };
-}
-function cachePut(key, value, ttlSec, staleSec) {
-  const stale = (staleSec ?? ttlSec * 3) * 1e3;
-  l1.set(key, { value, expiresAt: Date.now() + ttlSec * 1e3, staleUntil: Date.now() + stale });
-  const payload = JSON.stringify(value);
-  void l2Set(key, payload, ttlSec);
-}
-function cacheDel(key) {
-  l1.delete(key);
-  inflight.delete(key);
-  void l2Del(key);
-}
-function revalidateInBackground(key, ttlSec, refresh) {
-  if (inflight.has(key)) return;
-  const p = (async () => {
-    const done = await withLock(`swr:${key}`, async () => {
-      const v = await refresh();
-      if (v !== void 0 && v !== null) cachePut(key, v, ttlSec);
-      return true;
-    });
-    return done;
-  })().finally(() => inflight.delete(key));
-  inflight.set(key, p);
-  p.catch(() => void 0);
-}
-function buildCacheKey(parts) {
-  const normalized = Object.keys(parts).sort().map((k) => `${k}=${parts[k] ?? ""}`).join("|");
-  return import_crypto.default.createHash("sha1").update(normalized).digest("hex").slice(0, 32);
-}
-async function withLock(name, fn, opts = {}) {
-  if (locks.has(name)) return null;
-  const r = await getRedis();
-  if (r) {
-    const token = import_crypto.default.randomUUID();
-    const ok2 = await r.set(`lock:${name}`, token, "PX", opts.ttlMs ?? 3e4, "NX");
-    if (!ok2) return null;
-    locks.add(name);
-    try {
-      return await fn();
-    } finally {
-      locks.delete(name);
-      await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, `lock:${name}`, token).catch(() => void 0);
-    }
-  }
-  locks.add(name);
-  try {
-    return await fn();
-  } finally {
-    locks.delete(name);
-  }
-}
-
 // server/search/searchOrchestrator.ts
+init_cache();
 init_logger();
+init_devicePool();
 
 // server/search/latencyBudget.ts
 var OWNER_RESULT_DEADLINE_MS = 3e3;
@@ -29703,233 +37397,8 @@ function firstPaintMs(env = process.env) {
   return Math.max(250, resultDeadlineMs(env) - 150);
 }
 
-// server/types.ts
-var ALL_VERTICALS = [
-  "food",
-  "grocery",
-  "ecommerce",
-  "flights",
-  "hotels",
-  "cab",
-  "loans",
-  "insurance",
-  "movies",
-  "bus",
-  "creditcards",
-  "coupons",
-  "giftcards",
-  "banking"
-];
-
-// server/query/queryUnderstanding.ts
-init_settings();
-var VERTICAL_KEYWORDS = {
-  food: ["pizza", "biryani", "order food", "swiggy", "zomato", "restaurant", "dosa", "burger", "meal", "thali", "combo", "sandwich", "pasta"],
-  grocery: ["grocery", "milk", "atta", "vegetable", "fruit", "zepto", "blinkit", "instamart", "insta mart", "quick commerce", "paneer", "curd", "bread", "egg", "rice", "dal", "oil", "ghee", "maggi", "chips", "cold drink", "snacks", "detergent", "shampoo", "soap"],
-  ecommerce: ["buy", "price of", "under", "shopping", "amazon", "flipkart", "myntra", "laptop", "phone", "mobile", "headphone", "earbud", "tv", "watch", "shoe", "shirt", "camera", "speaker", "power bank", "tablet"],
-  flights: ["flight", "flights", "air ticket", "fly to", "delhi to mumbai", "airline", "indigo", "air india", "airfare", "plane"],
-  hotels: ["hotel", "hotels", "stay in", "resort", "room in", "check in", "accommodation", "oyo", "night stay"],
-  cab: ["cab", "taxi", "uber", "ola", "rapido", "ride to", "auto", "drop to", "pick up", "pickup and drop"],
-  loans: ["loan", "personal loan", "home loan", "car loan", "credit line", "borrow", "lender", "interest rate", "emi"],
-  insurance: ["insurance", "policy", "premium", "term plan", "health cover", "bike insurance", "car insurance", "insurer"],
-  creditcards: ["credit card", "credit cards", "creditcard", "cc for", "best credit card", "lifetime free card", "travel card", "cashback card", "regalia", "millennia", "infinia", "amex", "rupay card", "annual fee card", "forex card"],
-  movies: ["movie", "cinema", "pvr", "showtime", "show", "ticket for", "film", "concert", "event", "bookmyshow"],
-  bus: ["bus", "buses", "volvo", "redbus", "sleeper bus", "bus ticket", "bus to"],
-  coupons: ["coupon", "coupons", "promo code", "voucher", "discount code", "offer code", "cashback offer", "deal"],
-  giftcards: ["gift card", "gift cards", "giftcard", "voucher card", "gift voucher"],
-  banking: ["credit card offer", "credit card offers", "credit card discount", "credit card emi", "debit card", "card offer", "bank offer", "hdfc offer", "sbi offer", "axis offer", "icici offer", "no cost emi", "card discount"]
-};
-var PINCODE_RE = /\b(\d{6})\b/;
-var MAJOR_CITIES = [
-  "delhi",
-  "mumbai",
-  "bangalore",
-  "bengaluru",
-  "hyderabad",
-  "chennai",
-  "kolkata",
-  "pune",
-  "ahmedabad",
-  "jaipur",
-  "lucknow",
-  "goa",
-  "noida",
-  "gurgaon",
-  "gurugram",
-  "indore",
-  "chandigarh"
-];
-var STOPWORDS = /* @__PURE__ */ new Set(["price", "best", "cheap", "cheapest", "compare", "comparison", "for", "in", "the", "a", "an", "of", "to", "near", "me", "under", "buy", "order", "book", "find", "show", "on", "and", "with", "under", "rs", "rupees", "today", "now", "deals", "deal", "offer", "offers"]);
-function detectVertical(q3) {
-  const lower = ` ${q3.toLowerCase()} `;
-  const scores = [];
-  for (const v of ALL_VERTICALS) {
-    let s = 0;
-    for (const kw of VERTICAL_KEYWORDS[v]) {
-      if (lower.includes(` ${kw}`)) s += kw.split(" ").length;
-    }
-    if (s > 0) scores.push({ v, s });
-  }
-  scores.sort((a, b) => b.s - a.s);
-  if (scores.length === 0) return { vertical: null, confidence: 0 };
-  const top = scores[0];
-  const second = scores[1];
-  const conf = second ? Math.min(0.9, 0.5 + 0.2 * (top.s - second.s)) : 0.85;
-  return { vertical: top.v, confidence: conf };
-}
-function extractEntity(q3) {
-  const cleaned = q3.replace(/\b(under|below|less than)\s*₹?\s*\d+(\s*k)?\b/gi, "").replace(/₹\s*\d+(\.\d+)?/g, "").replace(/\bfrom\s+(amazon|flipkart|blinkit|zepto|swiggy|zomato|amazon)\b/gi, "").trim();
-  const tokens2 = cleaned.split(/\s+/).filter((t) => t && !STOPWORDS.has(t.toLowerCase()));
-  return tokens2.length > 0 ? tokens2.join(" ").slice(0, 160) : null;
-}
-function extractLocation(q3) {
-  const loc = {};
-  const pin = q3.match(PINCODE_RE);
-  if (pin) loc.pincode = pin[1];
-  const lower = q3.toLowerCase();
-  const city = MAJOR_CITIES.find((c) => lower.includes(c));
-  if (city) loc.city = city === "bengaluru" ? "Bengaluru" : city.charAt(0).toUpperCase() + city.slice(1);
-  return loc;
-}
-var MONTH_NAMES = {
-  jan: 1,
-  january: 1,
-  feb: 2,
-  february: 2,
-  mar: 3,
-  march: 3,
-  apr: 4,
-  april: 4,
-  may: 5,
-  jun: 6,
-  june: 6,
-  jul: 7,
-  july: 7,
-  aug: 8,
-  august: 8,
-  sep: 9,
-  sept: 9,
-  september: 9,
-  oct: 10,
-  october: 10,
-  nov: 11,
-  november: 11,
-  dec: 12,
-  december: 12
-};
-function extractMonthNameDate(q3) {
-  const lower = q3.toLowerCase();
-  let m = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b(?:\s+(20\d{2}))?/);
-  if (!m) m = lower.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:\s+(20\d{2}))?/);
-  if (!m) return null;
-  let day, mon, year;
-  if (/^(\d{1,2})/.test(m[1]) && !MONTH_NAMES[m[1]]) {
-    day = Number(m[1]);
-    mon = MONTH_NAMES[m[2]];
-    year = m[3] ? Number(m[3]) : void 0;
-  } else {
-    mon = MONTH_NAMES[m[1]];
-    day = Number(m[2]);
-    year = m[3] ? Number(m[3]) : void 0;
-  }
-  if (!(day >= 1 && day <= 31) || !mon) return null;
-  const today2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const [ty, tm] = today2.split("-").map(Number);
-  if (!year) year = mon < tm || mon === tm && day < Number(today2.slice(8, 10)) ? ty + 1 : ty;
-  const iso2 = `${year}-${String(mon).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  const check = /* @__PURE__ */ new Date(`${iso2}T00:00:00Z`);
-  if (Number.isNaN(check.getTime()) || check.getUTCMonth() !== mon - 1 || check.getUTCDate() !== day) return null;
-  return iso2;
-}
-function extractDates(q3) {
-  const dateMatch = q3.match(/\b(20\d{2}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/);
-  const tomorrow = /\b(tomorrow|today|tonight)\b/i.test(q3);
-  const monthName = extractMonthNameDate(q3);
-  if (!dateMatch && !tomorrow && !monthName) return void 0;
-  if (tomorrow) return { depart: /today|tonight/i.test(q3) ? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) : new Date(Date.now() + 864e5).toISOString().slice(0, 10) };
-  return { depart: dateMatch?.[1] || monthName || void 0 };
-}
-function extractParties(q3) {
-  const pax = q3.match(/\b(\d+)\s*(?:passengers?|pax|guests?|people|adults?|seats?)\b/i);
-  if (!pax) return void 0;
-  const n = Number(pax[1]);
-  if (/\b(passenger|pax)\b/i.test(q3)) return { passengers: n };
-  return { guests: n };
-}
-function extractConfiguration(q3) {
-  const cfg = {};
-  const storage = q3.match(/\b(\d+)\s*(?:gb|tb)\b/i);
-  if (storage) cfg["storage"] = storage[0];
-  const color = q3.match(/\b(black|white|blue|red|green|gold|silver|grey|gray|graphite|midnight)\b/i);
-  if (color) cfg["color"] = color[1];
-  const size = q3.match(/\b(xl|xxl|large|medium|small|size \d+)\b/i);
-  if (size) cfg["size"] = size[1];
-  const room = q3.match(/\b(deluxe|luxury|suite|standard|ac room|non-ac)\b/i);
-  if (room) cfg["room_type"] = room[1];
-  const seat = q3.match(/\b(sleeper|seater|semi-sleeper|window seat)\b/i);
-  if (seat) cfg["seat_type"] = seat[1];
-  return Object.keys(cfg).length > 0 ? cfg : void 0;
-}
-function detectIntent(q3) {
-  const lower = q3.toLowerCase();
-  if (/\b(compare|vs\.?|versus|difference between)\b/.test(lower)) return "compare";
-  if (/\b(book|reserve|ticket)\b/.test(lower)) return "book";
-  if (/\b(buy|order|purchase)\b/.test(lower)) return "buy";
-  if (/\b(review|rating|worth it|should i)\b/.test(lower)) return "research";
-  return "browse";
-}
-function understandQuery(rawQuery, provided) {
-  const { vertical, confidence } = detectVertical(rawQuery);
-  const loc = { ...extractLocation(rawQuery) };
-  if (provided) {
-    if (provided.pincode) loc.pincode = provided.pincode;
-    if (provided.city) loc.city = provided.city;
-    if (typeof provided.lat === "number") loc.lat = provided.lat;
-    if (typeof provided.lng === "number") loc.lng = provided.lng;
-  }
-  return {
-    rawQuery,
-    vertical,
-    verticalConfidence: confidence,
-    entityName: extractEntity(rawQuery),
-    intent: detectIntent(rawQuery),
-    location: loc,
-    travelDates: extractDates(rawQuery),
-    parties: extractParties(rawQuery),
-    configuration: extractConfiguration(rawQuery)
-  };
-}
-async function aiAssistedUnderstanding(query) {
-  if (!settings.aiAssistEnabled || !settings.geminiApiKey) return query;
-  try {
-    const { GoogleGenAI } = await import("@google/genai");
-    const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
-    const prompt = `Classify this Indian shopping/travel search query. Return strict JSON only:
-{"vertical":"one of food|grocery|ecommerce|flights|hotels|cab|loans|insurance|movies|bus|creditcards|coupons|giftcards|banking","entity":"product/service name","city":"city if mentioned","pincode":"6-digit pincode if mentioned","dates":{"depart":"YYYY-MM-DD if mentioned"},"attributes":{"key":"value only for explicit configuration mentions"}}
-Rules: Do NOT include prices, stock, or availability. Do NOT guess unstated fields.
-Query: ${query.rawQuery}`;
-    const res = await ai.models.generateContent({ model: "gemini-2.5-flash", contents: prompt });
-    const text = res.text || "";
-    const json = JSON.parse(text.replace(/```json|```/g, "").trim());
-    const refined = { ...query };
-    if (json.vertical && ALL_VERTICALS.includes(json.vertical)) refined.vertical = json.vertical;
-    if (json.entity) refined.entityName = String(json.entity).slice(0, 160);
-    if (json.city && !query.location.city) refined.location = { ...query.location, city: String(json.city) };
-    if (json.pincode && /^\d{6}$/.test(String(json.pincode))) refined.location = { ...query.location, pincode: String(json.pincode) };
-    if (json.dates?.depart && /^\d{4}-\d{2}-\d{2}$/.test(json.dates.depart)) refined.travelDates = { ...query.travelDates, depart: json.dates.depart };
-    if (json.attributes && typeof json.attributes === "object") {
-      refined.configuration = { ...query.configuration || {} };
-      for (const [k, v] of Object.entries(json.attributes)) {
-        if (typeof v === "string" && !/price|stock|availab/i.test(k)) refined.configuration[k.toLowerCase()] = v.slice(0, 60);
-      }
-    }
-    return refined;
-  } catch {
-    return query;
-  }
-}
-
 // server/search/searchOrchestrator.ts
+init_queryUnderstanding();
 init_registry();
 
 // server/sources/orchestrator.ts
@@ -30034,9 +37503,9 @@ var HttpAcquisitionAdapter = class {
         })
       );
       return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems, httpStatus: 200, latencyMs: res.latencyMs, fetchedAt };
-    } catch (e) {
-      const fc = e instanceof AcquisitionError ? e.failureClass : "UNKNOWN";
-      return failedResult(source, fc, String(e.message || e), 0, e?.httpStatus);
+    } catch (e2) {
+      const fc = e2 instanceof AcquisitionError ? e2.failureClass : "UNKNOWN";
+      return failedResult(source, fc, String(e2.message || e2), 0, e2?.httpStatus);
     }
   }
   async healthCheck(source) {
@@ -30136,9 +37605,9 @@ var StructuredDataAdapter = class {
         return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems, httpStatus: 200, latencyMs: res.latencyMs, fetchedAt };
       }
       return failedResult(source, "SCHEMA_DRIFT", `No validator for schema '${source.config.schema}'`, res.latencyMs, 200);
-    } catch (e) {
-      const fc = e instanceof AcquisitionError ? e.failureClass : e.message?.includes("JSON") ? "MALFORMED_RESPONSE" : "UNKNOWN";
-      return failedResult(source, fc, String(e.message || e).slice(0, 200), 0);
+    } catch (e2) {
+      const fc = e2 instanceof AcquisitionError ? e2.failureClass : e2.message?.includes("JSON") ? "MALFORMED_RESPONSE" : "UNKNOWN";
+      return failedResult(source, fc, String(e2.message || e2).slice(0, 200), 0);
     }
   }
   async healthCheck(source) {
@@ -30147,8 +37616,8 @@ var StructuredDataAdapter = class {
     try {
       const r = await httpAcquire(url, { sourceId: source.id, retries: 0, timeoutMs: 5e3 });
       return { healthy: r.ok, latencyMs: r.latencyMs };
-    } catch (e) {
-      return { healthy: false, failureClass: e.failureClass || "UNKNOWN", latencyMs: 0 };
+    } catch (e2) {
+      return { healthy: false, failureClass: e2.failureClass || "UNKNOWN", latencyMs: 0 };
     }
   }
   getFreshness(source) {
@@ -30238,9 +37707,9 @@ var AffiliateFeedAdapter = class {
         })
       );
       return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems, httpStatus: 200, latencyMs: res.latencyMs, fetchedAt };
-    } catch (e) {
-      const fc = e instanceof AcquisitionError ? e.failureClass : "UNKNOWN";
-      return failedResult(source, fc, String(e.message || e).slice(0, 200), 0);
+    } catch (e2) {
+      const fc = e2 instanceof AcquisitionError ? e2.failureClass : "UNKNOWN";
+      return failedResult(source, fc, String(e2.message || e2).slice(0, 200), 0);
     }
   }
   async healthCheck(source) {
@@ -30249,8 +37718,8 @@ var AffiliateFeedAdapter = class {
     try {
       const r = await httpAcquire(feedUrl, { sourceId: source.id, headers: { Authorization: `Bearer ${source.config.apiKey}` }, retries: 0, timeoutMs: 5e3 });
       return { healthy: r.ok, latencyMs: r.latencyMs };
-    } catch (e) {
-      return { healthy: false, failureClass: e.failureClass || "UNKNOWN", latencyMs: 0 };
+    } catch (e2) {
+      return { healthy: false, failureClass: e2.failureClass || "UNKNOWN", latencyMs: 0 };
     }
   }
   getFreshness(source) {
@@ -30288,9 +37757,9 @@ var PartnerFeedAdapter = class {
         })
       ).filter((r) => r.title);
       return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems, httpStatus: res.status, latencyMs: res.latencyMs, fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    } catch (e) {
-      const fc = e instanceof AcquisitionError ? e.failureClass : "UNKNOWN";
-      return failedResult(source, fc, String(e.message || e).slice(0, 200), 0);
+    } catch (e2) {
+      const fc = e2 instanceof AcquisitionError ? e2.failureClass : "UNKNOWN";
+      return failedResult(source, fc, String(e2.message || e2).slice(0, 200), 0);
     }
   }
   async healthCheck(source) {
@@ -30298,8 +37767,8 @@ var PartnerFeedAdapter = class {
     try {
       const r = await httpAcquire(String(source.config.feedUrl), { sourceId: source.id, retries: 0, timeoutMs: 5e3 });
       return { healthy: r.ok, latencyMs: r.latencyMs };
-    } catch (e) {
-      return { healthy: false, failureClass: e.failureClass || "UNKNOWN", latencyMs: 0 };
+    } catch (e2) {
+      return { healthy: false, failureClass: e2.failureClass || "UNKNOWN", latencyMs: 0 };
     }
   }
   getFreshness(source) {
@@ -30343,9 +37812,9 @@ var OfficialAPIAdapter = class {
         })
       ).filter((r) => r.title);
       return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems, httpStatus: res.status, latencyMs: res.latencyMs, fetchedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    } catch (e) {
-      const fc = e instanceof AcquisitionError ? e.failureClass : "UNKNOWN";
-      return failedResult(source, fc, String(e.message || e).slice(0, 200), 0);
+    } catch (e2) {
+      const fc = e2 instanceof AcquisitionError ? e2.failureClass : "UNKNOWN";
+      return failedResult(source, fc, String(e2.message || e2).slice(0, 200), 0);
     }
   }
   async healthCheck(source) {
@@ -30353,8 +37822,8 @@ var OfficialAPIAdapter = class {
     try {
       const r = await httpAcquire(String(source.config.endpoint), { sourceId: source.id, retries: 0, timeoutMs: 5e3 });
       return { healthy: r.ok, latencyMs: r.latencyMs };
-    } catch (e) {
-      return { healthy: false, failureClass: e.failureClass || "UNKNOWN", latencyMs: 0 };
+    } catch (e2) {
+      return { healthy: false, failureClass: e2.failureClass || "UNKNOWN", latencyMs: 0 };
     }
   }
   getFreshness(source) {
@@ -30406,9 +37875,9 @@ var SearchProviderAdapter = class {
       );
       log.debug("SearchProvider", `SearchApi returned ${rawItems.length} candidates`);
       return { success: true, sourceId: source.id, sourceMethod: source.method, rawItems, httpStatus: 200, latencyMs: res.latencyMs, fetchedAt };
-    } catch (e) {
-      const fc = e instanceof AcquisitionError ? e.failureClass : "UNKNOWN";
-      return failedResult(source, fc, String(e.message || e).slice(0, 200), 0);
+    } catch (e2) {
+      const fc = e2 instanceof AcquisitionError ? e2.failureClass : "UNKNOWN";
+      return failedResult(source, fc, String(e2.message || e2).slice(0, 200), 0);
     }
   }
   async healthCheck(source) {
@@ -30416,8 +37885,8 @@ var SearchProviderAdapter = class {
     try {
       const r = await httpAcquire("https://www.searchapi.io/api/v1/account", { sourceId: source.id, headers: { Authorization: `Bearer ${source.config.apiKey}` }, retries: 0, timeoutMs: 5e3 });
       return { healthy: r.ok, latencyMs: r.latencyMs };
-    } catch (e) {
-      return { healthy: false, failureClass: e.failureClass || "UNKNOWN", latencyMs: 0 };
+    } catch (e2) {
+      return { healthy: false, failureClass: e2.failureClass || "UNKNOWN", latencyMs: 0 };
     }
   }
   getFreshness(source) {
@@ -30523,8 +37992,8 @@ var BrowserRenderAdapter = class {
         latencyMs: Date.now() - started,
         fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-    } catch (e) {
-      const msg = String(e?.message || e).slice(0, 160);
+    } catch (e2) {
+      const msg = String(e2?.message || e2).slice(0, 160);
       const klass = /Timeout|timed out/i.test(msg) ? "TIMEOUT" : /net::|ERR_/.test(msg) ? "CONNECTION_FAILURE" : "PARSER_FAILURE";
       return failedResult(source, klass, `Browser render failed: ${msg}`, Date.now() - started);
     } finally {
@@ -30590,8 +38059,8 @@ function getAdapter(source) {
   return ADAPTERS[source.method];
 }
 function pickSlowRetries(failed, sources2, opts) {
-  const now = opts.now ?? Date.now();
-  const remaining = opts.deadlineAt ? opts.deadlineAt - now : Infinity;
+  const now2 = opts.now ?? Date.now();
+  const remaining = opts.deadlineAt ? opts.deadlineAt - now2 : Infinity;
   if (Number.isFinite(remaining) && remaining <= (opts.reserveMs ?? 3e3) + 2e3) return [];
   const perRetryMs = Math.min(opts.perRetryMs ?? 7e3, Number.isFinite(remaining) ? remaining - (opts.reserveMs ?? 3e3) : opts.perRetryMs ?? 7e3);
   if (perRetryMs < 2500) return [];
@@ -30608,9 +38077,53 @@ function pickSlowRetries(failed, sources2, opts) {
   }
   return out;
 }
+var lateArrivals = /* @__PURE__ */ new Map();
+var LATE_TTL_MS = 10 * 6e4;
+var LATE_MAX_SEARCHES = 200;
+function lateKeyOf(query) {
+  const loc = query.location || {};
+  return [
+    String(query.vertical || ""),
+    String(query.rawQuery || "").trim().toLowerCase(),
+    String(loc.city || "").trim().toLowerCase(),
+    String(loc.pincode || ""),
+    String(query.travelDates?.depart || ""),
+    String(query.travelDates?.return || "")
+  ].join("|");
+}
+function parkLateResult(key, result) {
+  const now2 = Date.now();
+  const cur = lateArrivals.get(key);
+  const results2 = (cur && now2 - cur.at < LATE_TTL_MS ? cur.results : []).filter((r) => r.sourceId !== result.sourceId);
+  results2.push(result);
+  if (lateArrivals.size > LATE_MAX_SEARCHES) lateArrivals.clear();
+  lateArrivals.set(key, { at: now2, results: results2 });
+}
+function takeLateResults(key) {
+  const hit = lateArrivals.get(key);
+  if (!hit) return [];
+  if (Date.now() - hit.at >= LATE_TTL_MS) {
+    lateArrivals.delete(key);
+    return [];
+  }
+  return hit.results;
+}
+function mergeSourceResult(outcome, result) {
+  const at = outcome.results.findIndex((x) => x.sourceId === result.sourceId);
+  if (at >= 0) outcome.results[at] = result;
+  else outcome.results.push(result);
+  if (!outcome.succeeded.includes(result.sourceId)) outcome.succeeded.push(result.sourceId);
+}
 async function acquireParallel(query, opts = {}) {
   const sources2 = selectSources(query).slice(0, opts.maxSources ?? 6);
   const outcome = { results: [], attempted: sources2.map((s) => s.id), succeeded: [], failed: [] };
+  const searchKey = lateKeyOf(query);
+  const selected = new Set(sources2.map((x) => x.id));
+  for (const parked of takeLateResults(searchKey)) {
+    if (!selected.has(parked.sourceId)) continue;
+    outcome.results.push(parked);
+    outcome.succeeded.push(parked.sourceId);
+  }
   if (sources2.length === 0) {
     log.info("Orchestrator", "No eligible enabled sources \u2014 returning honest unavailable state");
     return outcome;
@@ -30646,16 +38159,16 @@ async function acquireParallel(query, opts = {}) {
               browserResult.failureClass || "EMPTY_RESPONSE",
               browserResult.error || "Browser fallback found no usable data"
             );
-          } catch (e) {
-            recordFailure(browserSource.id, "UNKNOWN", String(e).slice(0, 120));
+          } catch (e2) {
+            recordFailure(browserSource.id, "UNKNOWN", String(e2).slice(0, 120));
           }
         }
       }
       recordFailure(source.id, failureClass, result.error || "No items");
       return { kind: "fail", sourceId: source.id, failureClass, error: result.error || "No items" };
-    } catch (e) {
-      recordFailure(source.id, "UNKNOWN", String(e).slice(0, 150));
-      return { kind: "fail", sourceId: source.id, failureClass: "UNKNOWN", error: String(e?.message || e).slice(0, 200) };
+    } catch (e2) {
+      recordFailure(source.id, "UNKNOWN", String(e2).slice(0, 150));
+      return { kind: "fail", sourceId: source.id, failureClass: "UNKNOWN", error: String(e2?.message || e2).slice(0, 200) };
     }
   };
   const runWithDeadline = async (source) => {
@@ -30670,7 +38183,12 @@ async function acquireParallel(query, opts = {}) {
       timer = setTimeout(() => resolve({ kind: "fail", sourceId: source.id, failureClass: "DEADLINE_CUT", error: `Cut at total deadline (+${Math.round(remaining / 1e3)}s budget)` }), remaining);
     });
     try {
-      return await Promise.race([runSource(source), watchdog]);
+      const task = runSource(source);
+      void task.then((r) => {
+        if (r.kind === "ok") parkLateResult(searchKey, r.result);
+      }).catch(() => {
+      });
+      return await Promise.race([task, watchdog]);
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -30678,8 +38196,7 @@ async function acquireParallel(query, opts = {}) {
   const settled = await Promise.allSettled(sources2.map(
     (source) => runWithDeadline(source).then((r) => {
       if (r.kind === "ok") {
-        outcome.results.push(r.result);
-        outcome.succeeded.push(r.result.sourceId);
+        mergeSourceResult(outcome, r.result);
       } else {
         outcome.failed.push({ sourceId: r.sourceId, failureClass: r.failureClass, error: r.error });
       }
@@ -30693,18 +38210,19 @@ async function acquireParallel(query, opts = {}) {
     })
   ));
   void settled;
-  const retries = pickSlowRetries(
+  const retryBudget = opts.deadlineAt ? opts.deadlineAt - Date.now() : Infinity;
+  const retries = retryBudget > 600 ? pickSlowRetries(
     outcome.failed.map((f) => ({ sourceId: f.sourceId, failureClass: String(f.failureClass) })),
     sources2.map((x) => ({ id: x.id })),
-    { deadlineAt: opts.deadlineAt, maxSources: 6, perRetryMs: 7e3 }
-  );
+    { deadlineAt: opts.deadlineAt, maxSources: 6, perRetryMs: Math.min(7e3, Math.max(600, retryBudget)) }
+  ) : [];
   if (retries.length) {
     const byId = new Map(sources2.map((x) => [x.id, x]));
     await Promise.allSettled(retries.map(async ({ sourceId, budgetMs }) => {
       const original = byId.get(sourceId);
       if (!original) return;
       const short = { ...original, timeoutMs: Math.min(budgetMs, original.timeoutMs ?? budgetMs) };
-      const r = await runSource(short).catch((e) => ({ kind: "fail", sourceId, failureClass: "UNKNOWN", error: String(e?.message || e).slice(0, 120) }));
+      const r = await runSource(short).catch((e2) => ({ kind: "fail", sourceId, failureClass: "UNKNOWN", error: String(e2?.message || e2).slice(0, 120) }));
       if (r.kind === "ok") {
         outcome.results.push(r.result);
         outcome.succeeded.push(r.result.sourceId);
@@ -30726,10 +38244,10 @@ async function acquireParallel(query, opts = {}) {
 init_db();
 var clean3 = (v) => String(v ?? "").trim().toLowerCase();
 function routeKeyOf(parts) {
-  const q3 = clean3(parts.query).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const q5 = clean3(parts.query).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   const origin = clean3(parts.origin);
   const destination = clean3(parts.destination);
-  const corridor = origin && destination ? `${origin}>${destination}` : q3;
+  const corridor = origin && destination ? `${origin}>${destination}` : q5;
   return [corridor, clean3(parts.city), clean3(parts.pincode)].filter(Boolean).join("|").slice(0, 240) || "global";
 }
 function dateKeyOf(depart, ret) {
@@ -30762,7 +38280,9 @@ async function ensureSellerMemorySchema() {
       fetched_at DATETIME NOT NULL,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_seller_memory (vertical, route_key, date_key, seller),
-      KEY idx_seller_memory_route (vertical, route_key)
+      KEY idx_seller_memory_route (vertical, route_key),
+      -- retention filters on fetched_at (see database/migrations/030_seller_memory.sql)
+      KEY idx_seller_memory_fetched (fetched_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
   schemaReady2 = true;
@@ -30825,14 +38345,14 @@ async function loadSellerMemory(key, staleAfterMs) {
     return [];
   }
 }
-function mergeSellerMemory(liveOffers, snaps, now = Date.now()) {
+function mergeSellerMemory(liveOffers, snaps, now2 = Date.now()) {
   const offers = [...liveOffers || []];
   const liveSellers = new Set(offers.map(sellerKeyOf).filter(Boolean));
   const restored = [];
   for (const snap of snaps || []) {
     if (!snap?.seller || !Array.isArray(snap.rows) || !snap.rows.length) continue;
     if (liveSellers.has(snap.seller)) continue;
-    const age = snap.fetchedAt ? Math.max(0, now - new Date(snap.fetchedAt).getTime()) : null;
+    const age = snap.fetchedAt ? Math.max(0, now2 - new Date(snap.fetchedAt).getTime()) : null;
     for (const row of snap.rows) {
       const copy = { ...row };
       copy.attributes = { ...row?.attributes || {}, seller_memory: "1" };
@@ -30846,191 +38366,11 @@ function mergeSellerMemory(liveOffers, snaps, now = Date.now()) {
   return { offers, restored };
 }
 
-// server/pipeline/normalization.ts
-var NOISE_RE = /\s*\((?:pack of \d+|set of \d+|1 each)\)\s*$/i;
-function normalizeTitle(raw) {
-  return raw.replace(/\s+/g, " ").replace(NOISE_RE, "").trim().slice(0, 400);
-}
-function normalizeIdentifier(type, value) {
-  const v = value.trim();
-  if (/^(gtin|ean|upc|mpn)$/i.test(type)) return v.replace(/\D/g, "");
-  return v.toLowerCase();
-}
-function normalizeAttributes(attrs) {
-  const out = {};
-  for (const [k, v] of Object.entries(attrs || {})) {
-    const key = k.trim().toLowerCase().replace(/\s+/g, "_");
-    if (key && v !== void 0 && v !== null && String(v).trim() !== "") out[key] = String(v).trim();
-  }
-  if (!out["image_url"]) {
-    for (const k of ["image", "imageurl", "image_src", "img", "img_url", "thumbnail", "thumb", "poster", "poster_url", "photo", "picture"]) {
-      let u = out[k];
-      if (!u) continue;
-      if (u.startsWith("//")) u = "https:" + u;
-      u = u.replace(/^http:\/\//i, "https://");
-      if (/^https:\/\//i.test(u)) {
-        out["image_url"] = u;
-        break;
-      }
-    }
-  }
-  if (out["image_urls"]) {
-    const list = out["image_urls"].split("|").map((u) => u.trim().replace(/^\/\//, "https://").replace(/^http:\/\//i, "https://")).filter((u) => /^https:\/\//i.test(u));
-    const uniq = [...new Set(list)].slice(0, 8);
-    if (uniq.length) out["image_urls"] = uniq.join("|");
-    else delete out["image_urls"];
-  }
-  return out;
-}
-function normalizeCurrency(cur) {
-  const c = (cur || "INR").trim().toUpperCase();
-  if (["INR", "\u20B9", "RS", "RUPEE", "RUPEES"].includes(c)) return "INR";
-  return c;
-}
-function normalizeOffer(raw, source, vertical) {
-  const attributes = normalizeAttributes(raw.attributes);
-  const identifiers = {};
-  for (const [k, v] of Object.entries(raw.identifiers || {})) {
-    if (v) identifiers[k] = normalizeIdentifier(k, v);
-  }
-  const title = normalizeTitle(raw.title);
-  return {
-    id: `off_${source.id}_${hashOf(title, raw.seller || "", String(raw.price ?? ""))}`,
-    canonicalEntityId: null,
-    canonicalVariantId: null,
-    vertical,
-    title,
-    brand: raw.brand?.trim(),
-    model: raw.model?.trim(),
-    identifiers,
-    attributes,
-    vendor: (raw.seller || source.name).trim(),
-    seller: (raw.seller || source.name).trim(),
-    sellerUrl: raw.sellerUrl || raw.evidence?.sourceUrl,
-    location: raw.location,
-    travel: raw.travel,
-    prices: {
-      listPrice: raw.listPrice,
-      currency: normalizeCurrency(raw.currency),
-      fees: {
-        basePrice: raw.price,
-        ...raw.fees || {}
-      }
-    },
-    availability: raw.availability || "unknown",
-    matchState: "NOT_MATCHED",
-    freshnessStatus: "UNVERIFIED",
-    validationStatus: "PARTIAL",
-    confidence: 0,
-    provenance: {
-      sourceId: source.id,
-      sourceMethod: source.method,
-      adapterVersion: source.adapterVersion,
-      parserVersion: source.parserVersion,
-      sourceUrl: raw.evidence?.sourceUrl,
-      sourceReference: raw.evidence?.sourceReference,
-      fetchedAt: raw.fetchedAt
-    },
-    expiresAt: raw.expiresAt
-  };
-}
-function hashOf(...parts) {
-  const s = parts.join("|").toLowerCase();
-  let h = 0;
-  for (let i = 0; i < s.length; i++) {
-    h = h * 31 + s.charCodeAt(i) | 0;
-  }
-  return Math.abs(h).toString(36).slice(0, 12);
-}
-function offerDedupKey(o) {
-  const identity = o.identifiers.gtin || o.identifiers.ean || o.identifiers.upc || o.identifiers.sku || `${o.brand || ""}:${o.title}`.toLowerCase();
-  if (["hotels", "flights", "bus", "cab", "movies"].includes(String(o.vertical))) {
-    const svc = String(o.attributes?.["flight_number"] ?? o.attributes?.["flight number"] ?? o.attributes?.["departure"] ?? o.attributes?.["departure_time"] ?? o.attributes?.["departure time"] ?? "");
-    const price2 = String(o.prices?.effectivePrice ?? "");
-    return `${o.vertical}|${identity}|${o.seller.toLowerCase()}|${o.travel?.date || ""}|${o.travel?.route || ""}|${svc}|${o.vertical === "hotels" ? "" : price2}`;
-  }
-  const stableAttrs = o.attributes && Object.keys(o.attributes).length ? JSON.stringify(Object.fromEntries(Object.entries(o.attributes).filter(([k]) => k !== "data_note"))) : "";
-  const pin = ["loans", "insurance", "creditcards", "banking"].includes(String(o.vertical)) ? "" : o.location?.pincode || "";
-  return `${identity}|${o.seller.toLowerCase()}|${pin}|${stableAttrs}`;
-}
-function dedupeOffers(offers) {
-  const seen = /* @__PURE__ */ new Map();
-  for (const o of offers) {
-    const key = offerDedupKey(o);
-    const existing = seen.get(key);
-    if (!existing) {
-      seen.set(key, o);
-      continue;
-    }
-    if (new Date(o.provenance.fetchedAt) > new Date(existing.provenance.fetchedAt)) seen.set(key, o);
-  }
-  return [...seen.values()];
-}
-
-// server/pipeline/pricing.ts
-function computeMandatoryTotal(fees) {
-  const base = fees.basePrice;
-  if (base === void 0 || base === null || !Number.isFinite(base)) return void 0;
-  const sum = base + (fees.tax || 0) + (fees.deliveryFee || 0) + (fees.platformFee || 0) + (fees.serviceFee || 0) + (fees.otherMandatoryFee || 0);
-  return round2(sum);
-}
-function computeEffectivePrice(fees, currency, verified = {}) {
-  const warnings = [];
-  const mandatoryTotal = computeMandatoryTotal(fees);
-  const couponDiscount = verified.coupon && fees.couponDiscount && fees.couponDiscount > 0 ? fees.couponDiscount : 0;
-  const bankDiscount = verified.bank && fees.bankDiscount && fees.bankDiscount > 0 ? fees.bankDiscount : 0;
-  const vendorCashback = verified.cashback && fees.vendorCashback && fees.vendorCashback > 0 ? fees.vendorCashback : 0;
-  const giftCardSaving = verified.giftCard && fees.giftCardSaving && fees.giftCardSaving > 0 ? fees.giftCardSaving : 0;
-  if (fees.couponDiscount && !verified.coupon) warnings.push("Coupon discount present but unverified \u2014 not applied");
-  if (fees.bankDiscount && !verified.bank) warnings.push("Bank discount present but unverified \u2014 not applied");
-  if (fees.vendorCashback && !verified.cashback) warnings.push("Vendor cashback unverified \u2014 not applied");
-  const totalVerifiedSavings = round2(couponDiscount + bankDiscount + vendorCashback + giftCardSaving);
-  const effectivePrice = mandatoryTotal === void 0 ? void 0 : round2(Math.max(0, mandatoryTotal - totalVerifiedSavings));
-  if (effectivePrice !== void 0 && mandatoryTotal !== void 0 && effectivePrice > mandatoryTotal) {
-    warnings.push("Savings exceed mandatory total \u2014 capped at mandatory total");
-  }
-  return {
-    currency,
-    listPrice: fees.listPrice,
-    mandatoryTotal,
-    savingsBreakdown: { couponDiscount, bankDiscount, vendorCashback, giftCardSaving, totalVerifiedSavings },
-    effectivePrice,
-    finalPayablePrice: effectivePrice,
-    // payable at checkout (vendor cashback arrives later, not deducted at pay time — but we surface it transparently above)
-    verifiedSavings: totalVerifiedSavings > 0 && effectivePrice !== void 0 && mandatoryTotal !== void 0 ? round2(mandatoryTotal - effectivePrice) : 0,
-    warnings
-  };
-}
-function round2(n) {
-  return Math.round(n * 100) / 100;
-}
-var KNOWN_CURRENCIES = /* @__PURE__ */ new Set([
-  "INR",
-  "USD",
-  "EUR",
-  "GBP",
-  "AED",
-  "SGD",
-  "AUD",
-  "CAD",
-  "JPY",
-  "CNY",
-  "CHF",
-  "THB",
-  "MYR",
-  "LKR",
-  "NPR",
-  "BHD",
-  "KWD",
-  "SAR",
-  "QAR",
-  "OMR"
-]);
-function isSupportedCurrency(cur) {
-  return KNOWN_CURRENCIES.has(cur.toUpperCase());
-}
+// server/search/searchOrchestrator.ts
+init_normalization();
 
 // server/pipeline/validation.ts
+init_pricing();
 var VERTICAL_RULES = {
   ecommerce: [
     { name: "price", present: (o) => o.prices.mandatoryTotal !== void 0 },
@@ -31176,55 +38516,27 @@ function validateOffer(offer, query) {
   return { status, checks, confidence, unverified };
 }
 
-// server/pipeline/freshness.ts
-var import_crypto21 = require("crypto");
-function computeFreshness(offer, clock2, policy, isLiveAcquisition, validated) {
-  const now = Date.now();
-  const fetched = new Date(clock2.fetchedAt).getTime();
-  const sourceUpdated = clock2.sourceUpdatedAt ? new Date(clock2.sourceUpdatedAt).getTime() : null;
-  if (clock2.expiresAt && new Date(clock2.expiresAt).getTime() < now) return "EXPIRED";
-  if (sourceUpdated && sourceUpdated > fetched) return "UNVERIFIED";
-  if (validated && isLiveAcquisition && (now - fetched) / 1e3 <= policy.liveVerifiedTtlSec) return "LIVE_VERIFIED";
-  if ((now - fetched) / 1e3 <= policy.freshTtlSec) return validated ? "FRESH" : "UNVERIFIED";
-  if ((now - fetched) / 1e3 <= policy.maxStaleSec) return validated ? "AGING" : "STALE";
-  return validated ? "STALE" : "EXPIRED";
-}
-function isServable(status) {
-  return !["EXPIRED", "SOURCE_UNAVAILABLE", "INVALID", "UNKNOWN"].includes(status);
-}
-function isComparable(status) {
-  return ["LIVE_VERIFIED", "FRESH", "CACHED_VERIFIED"].includes(status);
-}
-function buildEvidence(offer, raw) {
-  return {
-    offerId: offer.id,
-    sourceId: offer.provenance.sourceId,
-    sourceMethod: offer.provenance.sourceMethod,
-    sourceUrl: raw.evidence?.sourceUrl || offer.sellerUrl,
-    sourceReference: raw.evidence?.sourceReference,
-    fetchedAt: raw.fetchedAt,
-    extractedFields: raw.evidence?.extractedFields || [],
-    evidenceHash: raw.evidence?.rawFingerprint || (0, import_crypto21.createHash)("sha256").update(raw.title).digest("hex")
-  };
-}
+// server/search/searchOrchestrator.ts
+init_pricing();
+init_freshness();
 
 // server/pipeline/lenderLogo.ts
-var import_node_fs5 = __toESM(require("node:fs"), 1);
-var import_node_path5 = __toESM(require("node:path"), 1);
+var import_node_fs7 = __toESM(require("node:fs"), 1);
+var import_node_path7 = __toESM(require("node:path"), 1);
 var UA4 = "Try1Second/1.0 (contact: standardpetro.in@gmail.com)";
-var CACHE_FILE = import_node_path5.default.join(process.cwd(), "data", "lender-logos-v2.json");
-var MISS_TTL_MS = 7 * 864e5;
+var CACHE_FILE = import_node_path7.default.join(process.cwd(), "data", "lender-logos-v2.json");
+var MISS_TTL_MS3 = 7 * 864e5;
 var FETCH_TIMEOUT_MS = 4e3;
-var cache5 = null;
-var inflight2 = /* @__PURE__ */ new Map();
+var cache7 = null;
+var inflight3 = /* @__PURE__ */ new Map();
 function load7() {
-  if (cache5) return cache5;
+  if (cache7) return cache7;
   try {
-    cache5 = JSON.parse(import_node_fs5.default.readFileSync(CACHE_FILE, "utf8"));
+    cache7 = JSON.parse(import_node_fs7.default.readFileSync(CACHE_FILE, "utf8"));
   } catch {
-    cache5 = {};
+    cache7 = {};
   }
-  return cache5;
+  return cache7;
 }
 var saveTimer2 = null;
 function persist2() {
@@ -31232,8 +38544,8 @@ function persist2() {
   saveTimer2 = setTimeout(() => {
     saveTimer2 = null;
     try {
-      import_node_fs5.default.mkdirSync(import_node_path5.default.dirname(CACHE_FILE), { recursive: true });
-      import_node_fs5.default.writeFileSync(CACHE_FILE, JSON.stringify(cache5 || {}));
+      import_node_fs7.default.mkdirSync(import_node_path7.default.dirname(CACHE_FILE), { recursive: true });
+      import_node_fs7.default.writeFileSync(CACHE_FILE, JSON.stringify(cache7 || {}));
     } catch {
     }
   }, 1500);
@@ -31344,9 +38656,9 @@ async function lookup(nameRaw) {
   const s = await getJson(`https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&limit=5&search=${encodeURIComponent(name)}`);
   const ids = (s?.search || []).map((x) => x.id).filter(Boolean);
   if (!ids.length) return null;
-  const e = await getJson(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims|descriptions&ids=${ids.join("|")}`);
+  const e2 = await getJson(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims|descriptions&ids=${ids.join("|")}`);
   for (const id of ids) {
-    const ent = e?.entities?.[id];
+    const ent = e2?.entities?.[id];
     const desc = String(ent?.descriptions?.en?.value || "").toLowerCase();
     if (desc && !/(bank|insur|financ|lender|nbfc|credit|loan|capital|assurance|fintech|company|corporation|holding)/.test(desc)) continue;
     const file = ent?.claims?.P154?.[0]?.mainsnak?.datavalue?.value;
@@ -31360,15 +38672,15 @@ function resolveLenderLogo(rawName) {
   const key = name.toLowerCase();
   const c = load7();
   const hit = c[key];
-  if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS)) return Promise.resolve(hit.url);
-  const running = inflight2.get(key);
+  if (hit && (hit.url || Date.now() - hit.at < MISS_TTL_MS3)) return Promise.resolve(hit.url);
+  const running = inflight3.get(key);
   if (running) return running;
   const p = lookup(name).catch(() => null).then((url) => {
     c[key] = { url, at: Date.now() };
     persist2();
     return url;
-  }).finally(() => inflight2.delete(key));
-  inflight2.set(key, p);
+  }).finally(() => inflight3.delete(key));
+  inflight3.set(key, p);
   return p;
 }
 
@@ -31527,7 +38839,7 @@ var LENDER_DOMAIN = [
 ];
 var LENDER_VERTICALS = /* @__PURE__ */ new Set(["loans", "insurance", "banking", "account"]);
 var DATA_HOST = /(^|\.)(githubusercontent|github|wikidata|wikipedia|openstreetmap|project-osrm|osrm)\./i;
-function hostOf2(u) {
+function hostOf5(u) {
   try {
     return u ? new URL(u).hostname.replace(/^www\./, "") : void 0;
   } catch {
@@ -31556,7 +38868,7 @@ function brandImageFor(o) {
   if (hd) return hd;
   let dom = BRAND_DOMAIN.find(([re]) => re.test(label))?.[1];
   if (!dom) {
-    const h = hostOf2(o.sellerUrl);
+    const h = hostOf5(o.sellerUrl);
     if (h && !DATA_HOST.test(h)) dom = h;
   }
   return dom ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(dom)}&sz=128` : void 0;
@@ -31706,7 +39018,7 @@ init_curlCffiFetch();
 var BREAKER_MS = 10 * 6e4;
 var breakerUntil = 0;
 var ensured2 = false;
-async function ensureTable() {
+async function ensureTable3() {
   if (ensured2) return;
   await getStore().execute(`CREATE TABLE IF NOT EXISTS product_images (
     img_key VARCHAR(160) PRIMARY KEY,
@@ -31718,7 +39030,7 @@ async function ensureTable() {
 }
 var STOP_RE = /logo|icon|store_|building|office|career|jobs?|realestate|furniture|coupon|banner|app-?store|flickr.*people|facebook/i;
 var GOOD_PATH_RE = /menu|pizza|product|food|dish|media|photo|uploads?\b|zmtcdn|swiggy|dominos/i;
-function slug2(s) {
+function slug3(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 150);
 }
 function parseBingItems(html) {
@@ -31761,13 +39073,13 @@ async function verifyImage(url) {
 async function lookupProductImage(seller, dish) {
   if (Date.now() < breakerUntil) return null;
   const brand = seller.toLowerCase().includes("domino") ? "domino's" : String(seller || "").trim();
-  const q3 = encodeURIComponent(`${brand} ${dish} menu`.replace(/\s+/g, " ").trim());
+  const q5 = encodeURIComponent(`${brand} ${dish} menu`.replace(/\s+/g, " ").trim());
   let html = "";
   try {
-    const r = await cffiFetch(`https://www.bing.com/images/async?q=${q3}&first=0&count=25&mmasync=1`, { impersonate: "chrome", timeoutMs: 1e4 });
+    const r = await cffiFetch(`https://www.bing.com/images/async?q=${q5}&first=0&count=25&mmasync=1`, { impersonate: "chrome", timeoutMs: 1e4 });
     if (r.status !== 200) throw new Error(`bing HTTP ${r.status}`);
     html = String(r.body || "");
-  } catch (e) {
+  } catch (e2) {
     breakerUntil = Date.now() + BREAKER_MS;
     return null;
   }
@@ -31776,8 +39088,8 @@ async function lookupProductImage(seller, dish) {
     breakerUntil = Date.now() + BREAKER_MS;
     return null;
   }
-  const brandTok = slug2(brand).split("-")[0] || "pizza";
-  const tokens2 = Array.from(/* @__PURE__ */ new Set([brandTok, ...slug2(dish).split("-").filter((t) => t.length > 2 && !["pizza", "the", "and"].includes(t))]));
+  const brandTok = slug3(brand).split("-")[0] || "pizza";
+  const tokens2 = Array.from(/* @__PURE__ */ new Set([brandTok, ...slug3(dish).split("-").filter((t) => t.length > 2 && !["pizza", "the", "and"].includes(t))]));
   const ranked = items.map((it) => ({ it, sc: scoreItem(it, tokens2, brandTok) })).filter((x) => x.sc > 2).sort((a, b) => b.sc - a.sc).slice(0, 3);
   for (const cand of ranked) {
     if (await verifyImage(cand.it.murl)) return String(cand.it.murl);
@@ -31785,13 +39097,13 @@ async function lookupProductImage(seller, dish) {
   return null;
 }
 async function cachedImage(key) {
-  await ensureTable();
+  await ensureTable3();
   const rows = await getStore().query("SELECT url FROM product_images WHERE img_key = ?", [key]);
   const row = rows?.[0] || rows?.rows?.[0];
   return row?.url ? String(row.url) : null;
 }
 async function rememberImage(key, url) {
-  await ensureTable();
+  await ensureTable3();
   await getStore().execute("INSERT IGNORE INTO product_images (img_key, url, source) VALUES (?, ?, ?)", [key, url, "bing-images"]);
 }
 async function withProductImages(offers, budget = 5) {
@@ -31805,7 +39117,7 @@ async function withProductImages(offers, budget = 5) {
     const dish = String(a.dish || o.title || "").replace(/\s*\([^)]*\)\s*/g, " ").trim();
     if (!dish) continue;
     const seller = String(o.seller || a.restaurant || "");
-    const key = slug2(`${seller}|${dish}`).slice(0, 160);
+    const key = slug3(`${seller}|${dish}`).slice(0, 160);
     tasks.push((async () => {
       try {
         let url = await cachedImage(key);
@@ -31831,242 +39143,9 @@ async function withProductImages(offers, budget = 5) {
 
 // server/pipeline/entityMatching.ts
 init_db();
-
-// server/catalogue/prune.ts
-init_db();
+init_prune();
 init_logger();
-
-// server/common/resourceGuard.ts
-var import_node_fs6 = __toESM(require("node:fs"), 1);
-var import_node_os2 = __toESM(require("node:os"), 1);
-var import_node_path6 = __toESM(require("node:path"), 1);
-var import_node_v8 = __toESM(require("node:v8"), 1);
-init_settings();
-init_logger();
-var CPU_HIGH = 70;
-var CPU_CRITICAL = 88;
-var LOAD_HIGH = 1.5;
-var LOAD_CRITICAL = 3;
-var HEAP_HIGH = 0.85;
-var cpuPct = 0;
-var pressure = "ok";
-var lastCpu = process.cpuUsage();
-var lastCpuAt = Date.now();
-var lastReason = "not sampled yet";
-var envOff = () => {
-  const v = String(process.env.T1S_BACKGROUND || process.env.T1S_QUIET || "").trim().toLowerCase();
-  return v === "off" || v === "0" || v === "false" || v === "1" || v === "on";
-};
-var heapPct = () => {
-  const m = process.memoryUsage();
-  const limit = import_node_v8.default.getHeapStatistics?.().heap_size_limit || 0;
-  return limit > 0 ? m.heapUsed / limit : 0;
-};
-function sample() {
-  const now = Date.now();
-  const usage = process.cpuUsage(lastCpu);
-  const elapsedMs = Math.max(1, now - lastCpuAt);
-  const instant = (usage.user + usage.system) / 1e3 / elapsedMs * 100;
-  cpuPct = cpuPct === 0 ? instant : cpuPct * 0.6 + instant * 0.4;
-  lastCpu = process.cpuUsage();
-  lastCpuAt = now;
-  const cores = Math.max(1, import_node_os2.default.cpus().length);
-  const loadPerCore = import_node_os2.default.loadavg()[0] / cores;
-  const heap = heapPct();
-  if (cpuPct >= CPU_CRITICAL || loadPerCore >= LOAD_CRITICAL || heap >= HEAP_HIGH) {
-    pressure = "critical";
-    lastReason = `cpu ${cpuPct.toFixed(0)}% load/core ${loadPerCore.toFixed(2)} heap ${(heap * 100).toFixed(0)}%`;
-  } else if (cpuPct >= CPU_HIGH || loadPerCore >= LOAD_HIGH) {
-    pressure = "high";
-    lastReason = `cpu ${cpuPct.toFixed(0)}% load/core ${loadPerCore.toFixed(2)} heap ${(heap * 100).toFixed(0)}%`;
-  } else {
-    pressure = "ok";
-    lastReason = `cpu ${cpuPct.toFixed(0)}% load/core ${loadPerCore.toFixed(2)} heap ${(heap * 100).toFixed(0)}%`;
-  }
-}
-var resourceSnapshot = () => {
-  if (lastReason === "not sampled yet") {
-    try {
-      sample();
-    } catch {
-    }
-  }
-  return {
-    cpuPct: Math.round(cpuPct),
-    loadPerCore: Math.round(import_node_os2.default.loadavg()[0] / Math.max(1, import_node_os2.default.cpus().length) * 100) / 100,
-    heapPct: Math.round(heapPct() * 100),
-    rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
-    pressure,
-    backgroundAllowed: backgroundAllowed(),
-    reason: lastReason
-  };
-};
-function backgroundAllowed() {
-  if (envOff()) return false;
-  if (quietBoot()) return false;
-  if (deleteHoldActive()) return false;
-  return pressure !== "critical";
-}
-var BOOT_FILE = () => import_node_path6.default.join(dataDir, "boots.json");
-var STORM_WINDOW_MS = 30 * 6e4;
-var QUIET_HOLD_MS = 30 * 6e4;
-function readBoots() {
-  try {
-    const raw = JSON.parse(import_node_fs6.default.readFileSync(BOOT_FILE(), "utf8"));
-    return { boots: Array.isArray(raw?.boots) ? raw.boots.filter((n) => Number.isFinite(n)) : [], quietUntil: Number(raw?.quietUntil) || void 0 };
-  } catch {
-    return { boots: [] };
-  }
-}
-function quietBoot(now = Date.now()) {
-  const logged = readBoots();
-  return Boolean(logged.quietUntil && now < logged.quietUntil);
-}
-var HOLD_FILE = () => import_node_path6.default.join(dataDir, "background-hold.json");
-function deleteHoldActive(now = Date.now()) {
-  try {
-    const raw = JSON.parse(import_node_fs6.default.readFileSync(HOLD_FILE(), "utf8"));
-    return Number(raw?.until) > now;
-  } catch {
-    return false;
-  }
-}
-
-// server/catalogue/prune.ts
-var BATCH = 2e3;
-var MAX_BATCHES = 500;
-var DAY = 864e5;
-var RETENTION = {
-  offersDays: 1,
-  // catalogue rows older than this can never be served
-  evidenceDays: 1,
-  // mirrors offers
-  priceHistoryDays: 1,
-  // historical snapshots; 1 day is ample for trend display
-  sourceHealthDays: 2,
-  // health probes fire constantly, tiny rows but millions of them
-  searchesDays: 8,
-  // warm seeds read a 7-day window
-  affiliateSeenDays: 7,
-  // affiliate offer not seen by any sync in 7d is dead
-  autoDealsSeenDays: 7,
-  // auto deals churn every sync; curated deals are kept forever
-  acceptanceDays: 7,
-  // source acceptance test rows
-  aiOutputsDays: 7,
-  // generated text outputs
-  auditDays: 30,
-  // admin audit trail
-  orphanEntityDays: 15
-  // canonical entities with no live offer and no recent use
-};
-async function batchedDelete(sql, params) {
-  const store2 = getStore();
-  let total = 0;
-  for (let i = 0; i < MAX_BATCHES; i++) {
-    const res = await store2.execute(`${sql} LIMIT ${BATCH}`, params);
-    const n = res.affectedRows || 0;
-    total += n;
-    if (n < BATCH) break;
-    await new Promise((r) => setTimeout(r, 40));
-  }
-  return total;
-}
-var daysAgo = (d, scale = 1) => new Date(Date.now() - d * DAY * Math.max(scale, 0.25));
-async function pruneCatalogue(scale = 1) {
-  const store2 = getStore();
-  if (store2.kind !== "mysql") return 0;
-  let removed = 0;
-  const steps = [
-    ["offers", "DELETE FROM offers WHERE fetched_at < ?", [daysAgo(RETENTION.offersDays, scale)]],
-    ["source_evidence", "DELETE FROM source_evidence WHERE fetched_at < ?", [daysAgo(RETENTION.evidenceDays, scale)]],
-    ["price_history", "DELETE FROM price_history WHERE captured_at < ?", [daysAgo(RETENTION.priceHistoryDays, scale)]],
-    // 21 Oct prod log: column is captured_at, not created_at
-    // source_health: REMOVED 21 Oct — it is a bounded one-row-per-source state table
-    // (PK source_id, updated_at ON UPDATE), not an append log. The old
-    // created_at prune failed every pass ("Unknown column") and would have
-    // deleted live circuit-breaker state had the column existed.
-    // searches: emergency scale must NEVER cut below the 7-day warm window
-    ["searches", "DELETE FROM searches WHERE created_at < ?", [daysAgo(Math.max(RETENTION.searchesDays * scale, 8))]],
-    ["affiliate_offers", "DELETE FROM affiliate_offers WHERE last_seen_at < ?", [daysAgo(RETENTION.affiliateSeenDays, scale)]],
-    ["deals (auto)", "DELETE FROM deals WHERE source = ? AND last_seen_at < ?", ["auto", daysAgo(RETENTION.autoDealsSeenDays, scale)]],
-    ["source_acceptance_tests", "DELETE FROM source_acceptance_tests WHERE tested_at < ?", [daysAgo(RETENTION.acceptanceDays, scale)]],
-    ["ai_outputs", "DELETE FROM ai_outputs WHERE created_at < ?", [daysAgo(RETENTION.aiOutputsDays, scale)]],
-    ["audit_logs", "DELETE FROM audit_logs WHERE created_at < ?", [daysAgo(RETENTION.auditDays, scale)]],
-    ["sessions", "DELETE FROM sessions WHERE expires_at < ?", [/* @__PURE__ */ new Date()]],
-    ["otp_codes", "DELETE FROM otp_codes WHERE expires_at < ?", [/* @__PURE__ */ new Date()]],
-    [
-      "canonical_entities",
-      `DELETE ce FROM canonical_entities ce
-        LEFT JOIN offers o ON o.canonical_entity_id = ce.id
-        WHERE o.id IS NULL AND ce.created_at < ?`,
-      [daysAgo(RETENTION.orphanEntityDays, scale)]
-    ]
-  ];
-  for (const [name, sql, params] of steps) {
-    try {
-      const n = await batchedDelete(sql, params);
-      removed += n;
-      if (n > 0) log.info("Prune", `Deleted ${n} stale rows from ${name}`);
-    } catch (e) {
-      log.warn("Prune", `${name} prune skipped`, { error: String(e?.message || e).slice(0, 140) });
-    }
-  }
-  if (removed > 0) log.info("Prune", `Catalogue pruned: ${removed} dead rows removed`);
-  return removed;
-}
-var COMPACTABLE = ["offers", "source_evidence", "price_history", "source_health", "affiliate_offers", "deals"];
-async function databaseSizeMb() {
-  const store2 = getStore();
-  if (store2.kind !== "mysql") return 0;
-  try {
-    const rows = await store2.query(
-      `SELECT COALESCE(SUM(data_length + index_length) / 1048576, 0) AS mb
-         FROM information_schema.tables WHERE table_schema = DATABASE()`
-    );
-    const first = Array.isArray(rows) ? rows[0] : rows?.[0];
-    return Number(first?.mb ?? 0);
-  } catch {
-    return 0;
-  }
-}
-var lastEmergencyShrinkAt = 0;
-var emergencyShrinkRunning = false;
-function notifyWriteDenied(err) {
-  if (!/command denied|read.only/i.test(err)) return;
-  const now = Date.now();
-  if (emergencyShrinkRunning || now - lastEmergencyShrinkAt < 10 * 6e4) return;
-  lastEmergencyShrinkAt = now;
-  emergencyShrinkRunning = true;
-  log.error(
-    "Prune",
-    "Hostinger DB size cap engaged: INSERT/UPDATE denied (read-only). Auto-shrink started \u2014 writes resume automatically once the host re-checks size. Optional accelerant: OPTIMIZE TABLE on offers/source_evidence/price_history in phpMyAdmin."
-  );
-  void (async () => {
-    const store2 = getStore();
-    try {
-      if (store2.kind === "mysql") {
-        await pruneCatalogue(0.5);
-        for (const table of COMPACTABLE) {
-          try {
-            await store2.query(`OPTIMIZE TABLE \`${table}\``);
-            log.info("Prune", `Emergency compaction done: ${table}`);
-          } catch {
-          }
-        }
-      }
-      const sizeMb = await databaseSizeMb();
-      log.info("Prune", `Emergency shrink pass complete (DB now ${sizeMb.toFixed(0)} MB)`);
-    } catch {
-    } finally {
-      emergencyShrinkRunning = false;
-    }
-  })();
-}
-
-// server/pipeline/entityMatching.ts
-init_logger();
-function matchScore(offer, entity) {
+function matchScore2(offer, entity) {
   let score = 0;
   const reasons = [];
   const offerIds = Object.values(offer.identifiers || {});
@@ -32100,16 +39179,50 @@ function tokenOverlap(a, b) {
   const inter = [...ta].filter((t) => tb.has(t)).length;
   return ta.size === 0 ? 0 : inter / ta.size;
 }
+var ENTITY_CACHE_MS = Number(process.env.T1S_ENTITY_CACHE_MS || 10 * 6e4);
+var ENTITY_CACHE_MAX = 40;
+var entityCache = /* @__PURE__ */ new Map();
+async function loadEntityRows(store2, vertical) {
+  const hit = entityCache.get(vertical);
+  if (hit && Date.now() - hit.at < ENTITY_CACHE_MS) return hit.rows;
+  const rows = await store2.query(
+    "SELECT id, name, brand FROM canonical_entities WHERE vertical = ? ORDER BY id DESC LIMIT 500",
+    [vertical]
+  );
+  entityCache.set(vertical, { at: Date.now(), rows });
+  if (entityCache.size > ENTITY_CACHE_MAX) {
+    const oldest = entityCache.keys().next().value;
+    if (oldest !== void 0) entityCache.delete(oldest);
+  }
+  return rows;
+}
+async function withQueueRetry(fn, attempts = 3) {
+  let last;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await fn();
+    } catch (e2) {
+      last = e2;
+      const msg = String(e2?.message || e2);
+      if (!/Queue limit reached|ER_CON_COUNT_ERROR|Too many connections|ECONNRESET|ETIMEDOUT|PROTOCOL_CONNECTION_LOST/i.test(msg)) throw e2;
+      await new Promise((r) => setTimeout(r, 40 * (i + 1) + Math.floor(Math.random() * 40)));
+    }
+  }
+  throw last;
+}
+var lastStoreWarnAt = 0;
+function warnStoreOnce(err) {
+  if (Date.now() - lastStoreWarnAt < 6e4) return;
+  lastStoreWarnAt = Date.now();
+  log.warn("Matching", "Entity resolution store failure", { error: err.slice(0, 120) });
+}
 async function resolveCanonicalEntity(offer) {
   const store2 = getStore();
   try {
-    const rows = await store2.query(
-      "SELECT id, name, brand FROM canonical_entities WHERE vertical = ? ORDER BY id DESC LIMIT 500",
-      [offer.vertical]
-    );
+    const rows = await withQueueRetry(() => loadEntityRows(store2, offer.vertical));
     let best = null;
     for (const row of rows) {
-      const score = matchScore(offer, { name: row.name, brand: row.brand });
+      const score = matchScore2(offer, { name: row.name, brand: row.brand });
       if (score >= 0.6 && (!best || score > best.score)) best = { id: Number(row.id), score };
     }
     if (best && best.score >= 0.6) {
@@ -32120,24 +39233,30 @@ async function resolveCanonicalEntity(offer) {
         matchEvidence: `deterministic score ${best.score.toFixed(2)}`
       };
     }
-    const res = await store2.execute(
+    const res = await withQueueRetry(() => store2.execute(
       "INSERT INTO canonical_entities (vertical, name, brand) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)",
       [offer.vertical, offer.title.slice(0, 500), offer.brand || null]
-    );
+    ));
+    const cached = entityCache.get(offer.vertical);
+    if (cached && res?.insertId) {
+      cached.rows.unshift({ id: Number(res.insertId), name: offer.title.slice(0, 500), brand: offer.brand || null });
+      if (cached.rows.length > 500) cached.rows.length = 500;
+    }
     return {
       canonicalEntityId: res.insertId,
       canonicalVariantId: null,
       matchState: "MATCHED",
       matchEvidence: "new canonical entity created from first observed offer"
     };
-  } catch (e) {
-    notifyWriteDenied(String(e));
-    log.warn("Matching", "Entity resolution store failure", { error: String(e).slice(0, 120) });
+  } catch (e2) {
+    notifyWriteDenied(String(e2));
+    warnStoreOnce(String(e2));
     return { canonicalEntityId: null, canonicalVariantId: null, matchState: "REVIEW_REQUIRED", matchEvidence: "store unavailable" };
   }
 }
 
 // server/pipeline/ranking.ts
+init_freshness();
 var FRESHNESS_WEIGHT = {
   LIVE_VERIFIED: 1,
   FRESH: 0.85,
@@ -32221,7 +39340,7 @@ function rankOffers(offers, opts = {}) {
 }
 
 // server/search/queryRelevance.ts
-var STOP2 = /* @__PURE__ */ new Set([
+var STOP3 = /* @__PURE__ */ new Set([
   "the",
   "and",
   "for",
@@ -32262,23 +39381,23 @@ var CANON = {
   tabs: "tablet",
   ipad: "tablet"
 };
-function tokens(text) {
+function tokens(text2) {
   const out = /* @__PURE__ */ new Set();
-  for (const raw of String(text || "").toLowerCase().split(/[^a-z0-9]+/)) {
-    if (!raw || raw.length < 2 || STOP2.has(raw)) continue;
+  for (const raw of String(text2 || "").toLowerCase().split(/[^a-z0-9]+/)) {
+    if (!raw || raw.length < 2 || STOP3.has(raw)) continue;
     let t = raw.replace(/(ies)$/, "y").replace(/(es|s)$/, "");
     if (!t) t = raw;
     out.add(CANON[raw] ?? CANON[t] ?? t);
   }
   return out;
 }
-function queryTokens(q3) {
+function queryTokens(q5) {
   const parts = [];
-  const raw = q3?.rawQuery || q3?.raw || q3?.query || "";
-  const entity = q3?.entityName ? String(q3.entityName) : "";
+  const raw = q5?.rawQuery || q5?.raw || q5?.query || "";
+  const entity = q5?.entityName ? String(q5.entityName) : "";
   if (raw) parts.push(String(raw));
   if (entity) parts.push(entity);
-  const t = q3?.terms;
+  const t = q5?.terms;
   if (Array.isArray(t)) parts.push(t.join(" "));
   if (!parts.join("")) return /* @__PURE__ */ new Set();
   return tokens(parts.join(" "));
@@ -32288,25 +39407,50 @@ function rowTokens(offer) {
   const parts = [offer.title || "", offer.brand || "", attrs["brand"] || "", attrs["category"] || "", attrs["product_type"] || ""];
   return tokens(parts.join(" "));
 }
-var ACCESSORY_RE = /\b(stand|holder|case|cover|sleeve|skin|strap|band|tempered|protector|mount|armband|charger|charging|adapter|cable|pouch|sticker|guard|bag|backpack|dock|keyboard)\b/;
+var ACCESSORY_RE = /\b(stand|holder|case|cover|sleeve|skin|strap|band|tempered|protector|mount|armband|charger|charging|adapter|cable|pouch|sticker|guard|bag|backpack|dock|keyboard|carton|tray|dispenser|rack|organizer|organiser|storage)\b/;
 var SUPPLEMENT_RE = /\b(multivitamin|supplement|capsule|effervescent|ashwagandha|probiotic|ayurvedic|vitamin|collagen|creatine|omega|glucosamine|melatonin|arnica|homeopath|magnesium|glutathione|biotin|calcium|whey|protein)/;
 var CHARGING_CASE_RE = /\bcharging case\b/;
+var PACKAGED_GOOD_RE = /\b\d+(?:\.\d+)?\s?(?:ml|l|ltr|litre|liter|g|gm|gms|kg|kgs)\b/;
+var PACKAGING_WORD_RE = /\b(pouch|packet|sachet|pack|bag|bottle|jar|tin|can)\b/g;
 function isAccessoryOfQuery(title, rawQuery) {
-  let t = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  let t = String(title || "").replace(/\([^)]*\)/g, " ").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
   if (!t.trim()) return false;
   t = t.replace(CHARGING_CASE_RE, " ");
-  const q3 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
-  return ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q3) || SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q3);
+  if (PACKAGED_GOOD_RE.test(t)) t = t.replace(PACKAGING_WORD_RE, " ");
+  const q5 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  return ACCESSORY_RE.test(t) && !ACCESSORY_RE.test(q5) || SUPPLEMENT_RE.test(t) && !SUPPLEMENT_RE.test(q5);
+}
+var PERSONAL_CARE_TYPE_RE = /\b(shampoo|hair cleanser|cleanser|conditioner|face ?wash|body ?wash|shower gel|lotion|moisturi[sz]er|serum|sunscreen|sunblock|soap|perfume|deodorant|roll on|toothpaste|toothbrush|mouthwash|lip balm|lipstick|kajal|eyeliner|foundation|nail polish|nail paint|detergent|dish ?wash|floor cleaner|toilet cleaner|hand ?wash|saniti[sz]er|shaving|razor|talc|diaper|sanitary pad)\b/;
+var GROCERY_STAPLE_RE = /\b(milk|doodh|atta|maida|sooji|besan|rice|chawal|dal|daal|pulse|oil|ghee|butter|paneer|curd|dahi|yogurt|sugar|salt|masala|tea|chai|coffee|bread|egg|eggs|noodles|pasta|biscuit|cookie|chips|juice|honey|oats|corn ?flakes|rajma|chana|water|sauce|ketchup|jam|cheese|cream|sweets|namkeen|spice|flour)\b/;
+function isOffCategoryForStaple(title, rawQuery) {
+  const t = String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const q5 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  if (!t.trim() || !q5.trim()) return false;
+  if (PERSONAL_CARE_TYPE_RE.test(q5)) return false;
+  if (!GROCERY_STAPLE_RE.test(q5)) return false;
+  return PERSONAL_CARE_TYPE_RE.test(t);
+}
+var PRODUCE_RE = /\b(onion|onions|pyaz|pyaaz|kanda|potato|potatoes|aloo|tomato|tomatoes|tamatar|garlic|lehsun|ginger|adrak|chilli|chilli|mirchi|capsicum|shimla\s*mirch|cucumber|kheera|cabbage|patta\s*gobhi|carrot|gajar|cauliflower|gobhi|brinjal|baingan|okra|bhindi|spinach|palak|coriander|dhaniya|mint|pudina|beans|peas|matar|lemon|nimbu|apple|seban|banana|kela|mango|aam|orange|santra|grapes|angoor|papaya|watermelon|tarbooj|pomegranate|anar|guava|amrud|pineapple|ananas|coconut|nariyal)\b/;
+var PROCESSED_FORM_RE = /\b(chips?|wafers?|namkeen|bhujia|sev|kurkure|noodles?|maggi|pasta|sauce|ketchup|powder|masala|soup|pickle|achar|papad|biscuits?|cookies?|snacks?|instant|ready\s*to\s*eat|seasoning|dip|paste|puree|juice|squash|flavou?r(ed|ing)?|granules?|cubes?|crushed|dried|dehydrated|no\s*onion|no\s*garlic|biryani|pulao|paratha|samosa|kabab|tikka|pizza|burger)\b/;
+function isFlavouredFormOfProduce(title, rawQuery) {
+  const t = String(title || "").replace(/\([^)]*\)/g, " ").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const q5 = String(rawQuery || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  if (!t.trim() || !q5.trim()) return false;
+  if (PROCESSED_FORM_RE.test(q5)) return false;
+  if (!PRODUCE_RE.test(q5)) return false;
+  const qTokens = q5.split(/\s+/).filter((w) => w.length > 1);
+  if (qTokens.length > 2) return false;
+  return PROCESSED_FORM_RE.test(t);
 }
 function passesQueryRelevance(offer, parsed) {
-  const q3 = parsed;
-  const qt = queryTokens(q3);
+  const q5 = parsed;
+  const qt = queryTokens(q5);
   if (qt.size === 0) return true;
   const rt = rowTokens(offer);
   let hits = 0;
   for (const tok of qt) if (rt.has(tok)) hits++;
   if (!(qt.size <= 1 ? hits >= 1 : hits / qt.size >= 0.6)) return false;
-  const rawQuery = String(q3?.rawQuery || q3?.raw || q3?.query || "");
+  const rawQuery = String(q5?.rawQuery || q5?.raw || q5?.query || "");
   return !isAccessoryOfQuery(String(offer.title || ""), rawQuery);
 }
 
@@ -32663,7 +39807,7 @@ function stripCompatibility(title) {
   });
   return kept.length ? kept.join(" | ") : String(title || "");
 }
-var STOP3 = /* @__PURE__ */ new Set(["the", "and", "with", "for", "new", "latest", "combo", "pack", "of", "in", "by", "free", "a", "an", "online", "buy", "best", "price"]);
+var STOP4 = /* @__PURE__ */ new Set(["the", "and", "with", "for", "new", "latest", "combo", "pack", "of", "in", "by", "free", "a", "an", "online", "buy", "best", "price"]);
 var COLORS = /* @__PURE__ */ new Set(["black", "white", "blue", "red", "green", "silver", "gold", "grey", "gray", "pink", "purple", "titanium", "natural", "midnight", "starlight", "yellow", "orange", "teal", "ultramarine", "lavender"]);
 var BRAND_JOINS = [
   [/\bi\s*phone\b/gi, "iphone"],
@@ -32700,7 +39844,7 @@ function isAccessory(title) {
   return true;
 }
 function identityTokens(title) {
-  return Array.from(new Set(words(title).filter((w) => !STOP3.has(w) && !COLORS.has(w) && w.length > 1)));
+  return Array.from(new Set(words(title).filter((w) => !STOP4.has(w) && !COLORS.has(w) && w.length > 1)));
 }
 function sharesIdentity(queryTitle, candidateTitle) {
   if (isAccessory(accessoryScope(candidateTitle)) && !isAccessory(queryTitle)) return false;
@@ -32738,15 +39882,28 @@ function dropImplausiblePrices(rows) {
 }
 
 // server/search/productMatchGate.ts
-function numericTokens(text) {
-  return String(text || "").toLowerCase().match(/\d+/g) || [];
+function productQueryText(rawQuery) {
+  const parts = String(rawQuery || "").split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean);
+  return parts.length > 1 ? parts[0] : String(rawQuery || "").trim();
+}
+var ATTRIBUTE_NUMBER = /\b\d+(?:\.\d+)?\s*(?:days?|months?|years?|yrs?|hours?|hrs?|mins?|minutes?|weeks?|warranty)\b/gi;
+function numericTokens(text2) {
+  return String(text2 || "").replace(ATTRIBUTE_NUMBER, " ").toLowerCase().match(/\d+/g) || [];
+}
+function coversQuery(title, product) {
+  const norm5 = (x) => " " + String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() + " ";
+  const words2 = norm5(product).trim().split(/\s+/).filter((w) => w.length >= 3 || /\d/.test(w));
+  if (!words2.length) return false;
+  const t = norm5(title);
+  return words2.every((w) => t.includes(` ${w} `) || t.includes(`${w} `) || t.includes(` ${w}`));
 }
 function containsNumber(title, token) {
   return new RegExp(`(^|[^0-9])${token}([^0-9]|$)`).test(String(title || "").toLowerCase());
 }
-function gateFeedProductRows(rows, rawQuery, priceOf2) {
+function gateFeedProductRows(rows, rawQuery, priceOf2, opts = {}) {
   const query = String(rawQuery || "").trim();
-  if (!rows.length || query.length < 2) return { kept: rows, dropped: [] };
+  const product = productQueryText(query);
+  if (!rows.length || product.length < 2) return { kept: rows, dropped: [] };
   const dropped = [];
   const afterAccessory = [];
   for (const row of rows) {
@@ -32755,19 +39912,28 @@ function gateFeedProductRows(rows, rawQuery, priceOf2) {
       afterAccessory.push(row);
       continue;
     }
-    if (isAccessoryOfQuery(title, query)) {
+    if (isAccessoryOfQuery(title, product)) {
       dropped.push({ row, reason: "accessory" });
+      continue;
+    }
+    if (isOffCategoryForStaple(title, product)) {
+      dropped.push({ row, reason: "offcategory" });
+      continue;
+    }
+    if (isFlavouredFormOfProduce(title, product)) {
+      dropped.push({ row, reason: "flavourform" });
       continue;
     }
     afterAccessory.push(row);
   }
-  const wanted = numericTokens(query);
+  const wanted = opts.enforceNumbers === false ? [] : numericTokens(product);
   let afterModel = afterAccessory;
   if (wanted.length) {
     afterModel = [];
     for (const row of afterAccessory) {
       const title = String(row.title || "");
-      if (!title || sharesIdentity(query, title) && wanted.every((n) => containsNumber(title, n))) {
+      const same = !title || coversQuery(title, product) || sharesIdentity(product, title);
+      if (same && (!title || wanted.every((n) => containsNumber(title, n)))) {
         afterModel.push(row);
       } else {
         dropped.push({ row, reason: "model" });
@@ -32904,14 +40070,7 @@ init_flights();
 init_health();
 init_yatraFlights();
 init_akasaFlights();
-
-// server/workers/parsers/agodaFlights.ts
-init_contract();
-function agodaFlightsSrpUrl(fromCode, toCode, dateIso) {
-  return `https://www.agoda.com/flights/search?origin=${fromCode}&destination=${toCode}&departDate=${dateIso}&adults=1&cabinType=Economy`;
-}
-
-// server/search/sellerPresence.ts
+init_agodaFlights();
 init_etraveliFlights();
 
 // server/workers/parsers/bookingFlights.ts
@@ -32926,15 +40085,18 @@ var PRESENCE_SHOW_ON_EMPTY_IDS = /* @__PURE__ */ new Set(
 );
 function etraveliResultsUrl(brand, rt, dIso) {
   const m = [/^\d{4}-(\d{2})-(\d{2})$/.exec(dIso || "")];
-  const MONTHS2 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  const MONTHS3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const day = m[0] ? m[0][2] : "28";
-  const mon = m[0] ? MONTHS2[parseInt(m[0][1], 10) - 1] || "OCT" : "OCT";
+  const mon = m[0] ? MONTHS3[parseInt(m[0][1], 10) - 1] || "OCT" : "OCT";
   return `https://${brand.host}/air/${rt.fromCode}${rt.toCode}${day}${mon}/1/-/-/c:Y`;
 }
 var PRESENCE_SELLERS = [
   {
     seller: "Yatra",
     sourceId: "w_flights_yatra",
+    // OWNER 8 Dec: 'goibibo, makemytrip, sb kaha gaya wo compulsory hai' - Yatra's own source is gated, so this
+    // card is the only way Yatra stays visible. It is a labelled 'check on Yatra' row, never a priced flight.
+    always: true,
     srp: (rt, dIso) => yatraSrpUrl3(rt.fromCode, rt.toCode, dIso),
     note: "Yatra's live fare feed is not reachable from our servers right now; this opens Yatra's own results for the route with the date prefilled."
   },
@@ -33004,7 +40166,7 @@ var PRESENCE_SELLERS = [
   }
 ];
 function presenceOffer(seller, sourceId, srp, note, from, to, dIso) {
-  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const now2 = (/* @__PURE__ */ new Date()).toISOString();
   return {
     id: `presence_${sourceId}_${from}_${to}_${dIso}`.toLowerCase().replace(/\s+/g, "-"),
     canonicalEntityId: null,
@@ -33036,8 +40198,8 @@ function presenceOffer(seller, sourceId, srp, note, from, to, dIso) {
       parserVersion: "seller-presence/1.0",
       sourceUrl: srp,
       sourceReference: "Seller presence row (route-prefilled seller search page; no fare claimed)",
-      fetchedAt: now,
-      validatedAt: now
+      fetchedAt: now2,
+      validatedAt: now2
     }
   };
 }
@@ -33073,15 +40235,17 @@ async function buildFlightSellerPresence(parsed, combined, succeededSourceIds) {
     return dep.length > 0 && arr.length > 0;
   }).length;
   const presenceAllowed = timedPricedRows < 3;
+  const presenceEnabled = process.env.T1S_PRESENCE_CARDS === "1";
   const out = [];
   const succeeded = new Set((succeededSourceIds || []).map((x) => String(x)));
   for (const cfg of PRESENCE_SELLERS) {
-    if (!presenceAllowed) break;
+    if (!presenceEnabled && !cfg.always) continue;
+    if (!presenceAllowed && !cfg.always) break;
     if (presentSellers.has(cfg.seller.toLowerCase())) continue;
     if (carrierPresent(cfg.seller)) continue;
-    if (succeeded.has(cfg.sourceId)) continue;
+    if (!cfg.always && succeeded.has(cfg.sourceId)) continue;
     const h = getHealth(cfg.sourceId);
-    if (h.lastFailureClass === "EMPTY_RESPONSE" && !cfg.showOnEmpty) continue;
+    if (!cfg.always && h.lastFailureClass === "EMPTY_RESPONSE" && !cfg.showOnEmpty) continue;
     out.push(presenceOffer(cfg.seller, cfg.sourceId, cfg.srp(rt, dIso), cfg.note, rt0.from, rt0.to, dIso));
   }
   return out;
@@ -33233,8 +40397,8 @@ function filterByNamedProviders(offers, entityName) {
   const requiredProviders = PROVIDER_QUERY_PATTERNS.filter(([qRe]) => qRe.test(String(entityName))).map(([, oRe]) => oRe);
   if (requiredProviders.length === 0) return offers;
   return offers.filter((o) => {
-    const text = `${o.title} ${o.vendor || ""}`.toLowerCase();
-    return requiredProviders.some((re) => re.test(text));
+    const text2 = `${o.title} ${o.vendor || ""}`.toLowerCase();
+    return requiredProviders.some((re) => re.test(text2));
   });
 }
 function filterByQueryEntity(offers, query) {
@@ -33248,8 +40412,8 @@ function filterByQueryEntity(offers, query) {
   }
   return offers.filter((o) => {
     const attrText = CATEGORICAL_ATTR_KEYS.map((k) => String(o.attributes?.[k] ?? "")).join(" ");
-    const text = `${o.title} ${o.vendor || ""} ${attrText}`.toLowerCase();
-    const hits = tokens2.filter((t) => text.includes(t)).length;
+    const text2 = `${o.title} ${o.vendor || ""} ${attrText}`.toLowerCase();
+    const hits = tokens2.filter((t) => text2.includes(t)).length;
     return hits >= Math.ceil(tokens2.length / 2);
   });
 }
@@ -33282,8 +40446,8 @@ function parseRouteQuery(raw) {
   if (!from.city || !to.city) return null;
   return { from, to };
 }
-function placeHit(text, side) {
-  const s = (text || "").toLowerCase();
+function placeHit(text2, side) {
+  const s = (text2 || "").toLowerCase();
   const alias = Object.entries(PLACE_ALIASES).filter(([, v]) => v === side.city).map(([k]) => k);
   return !!(side.code && new RegExp(`\\b${side.code}\\b`, "i").test(s) || side.city && (s.includes(side.city) || alias.some((a) => s.includes(a))));
 }
@@ -33307,9 +40471,9 @@ function routeFilter(offers, query) {
 }
 function destinationFilter(offers, query) {
   const head2 = String(query.rawQuery || "").split(",")[0];
-  const q3 = normPlace2(head2);
+  const q5 = normPlace2(head2);
   const city = (query.location?.city || "").toLowerCase();
-  const target = q3.city || city;
+  const target = q5.city || city;
   if (!target) return offers;
   const names = /* @__PURE__ */ new Set([target]);
   for (const [k, v] of Object.entries(PLACE_ALIASES)) {
@@ -33493,156 +40657,17 @@ function getVerticalEngine(vertical) {
   return ENGINES[vertical] ?? new UnknownVerticalEngine(String(vertical));
 }
 
-// server/catalogue/catalogueService.ts
-init_db();
-init_logger();
-async function persistOffer(offer, raw, source) {
-  const store2 = getStore();
-  try {
-    const res = await store2.execute(
-      `INSERT INTO offers (
-         canonical_entity_id, vertical, title, brand, identifiers, attributes, vendor, seller, seller_url,
-         location_pincode, location_city, list_price, mandatory_total, effective_price, verified_savings,
-         currency, fees, availability, match_state, freshness_status, validation_status, confidence,
-         source_id, source_method, source_url, fetched_at, validated_at, expires_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        offer.canonicalEntityId,
-        offer.vertical,
-        offer.title,
-        offer.brand,
-        JSON.stringify(offer.identifiers),
-        JSON.stringify(offer.attributes),
-        offer.vendor,
-        offer.seller,
-        offer.sellerUrl,
-        offer.location?.pincode || null,
-        offer.location?.city || null,
-        offer.prices.listPrice ?? null,
-        offer.prices.mandatoryTotal ?? null,
-        offer.prices.effectivePrice ?? null,
-        offer.prices.verifiedSavings ?? 0,
-        offer.prices.currency,
-        JSON.stringify(offer.prices.fees),
-        offer.availability,
-        offer.matchState,
-        offer.freshnessStatus,
-        offer.validationStatus,
-        offer.confidence,
-        source.id,
-        source.method,
-        offer.provenance.sourceUrl || raw.evidence?.sourceUrl || null,
-        offer.provenance.fetchedAt,
-        offer.provenance.validatedAt || null,
-        offer.expiresAt || null
-      ]
-    );
-    const evidence = buildEvidence(offer, raw);
-    try {
-      await store2.execute(
-        `INSERT INTO source_evidence (offer_id, source_id, source_method, source_url, source_reference, fetched_at, extracted_fields, evidence_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          res.insertId || 0,
-          evidence.sourceId,
-          evidence.sourceMethod,
-          evidence.sourceUrl || null,
-          evidence.sourceReference || null,
-          evidence.fetchedAt,
-          JSON.stringify(evidence.extractedFields),
-          evidence.evidenceHash
-        ]
-      );
-    } catch {
-    }
-    return res.insertId || 0;
-  } catch (e) {
-    notifyWriteDenied(String(e));
-    log.warn("Catalogue", "Offer persist failed", { error: String(e).slice(0, 150) });
-    return 0;
-  }
-}
-async function recordPriceSnapshot(offer, rowId) {
-  const store2 = getStore();
-  try {
-    await store2.execute(
-      `INSERT INTO price_history (offer_id, canonical_entity_id, mandatory_total, effective_price, currency, source_id, freshness_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        rowId || 0,
-        offer.canonicalEntityId,
-        offer.prices.mandatoryTotal ?? null,
-        offer.prices.effectivePrice ?? null,
-        offer.prices.currency,
-        offer.provenance.sourceId,
-        offer.freshnessStatus
-      ]
-    );
-  } catch {
-  }
-}
-async function findCatalogueOffers(vertical, opts = {}) {
-  const store2 = getStore();
-  try {
-    const params = [vertical];
-    let where = "vertical = ? AND validation_status != ?";
-    params.push("INVALID");
-    if (opts.pincode) {
-      where += " AND (location_pincode = ? OR location_pincode IS NULL)";
-      params.push(opts.pincode);
-    } else if (opts.city) {
-      where += " AND (location_city = ? OR location_city IS NULL)";
-      params.push(opts.city);
-    }
-    const terms = (opts.queryTerms || []).map((t) => String(t || "").trim().toLowerCase()).filter((t) => t.length >= 3).slice(0, 3);
-    for (const t of terms) {
-      where += " AND title LIKE ?";
-      params.push(`%${t}%`);
-    }
-    params.push(opts.limit ?? 50);
-    return await store2.query(
-      `SELECT id, vertical, title, vendor, seller, location_pincode, location_city, mandatory_total, effective_price,
-              currency, availability, freshness_status, validation_status, confidence, fetched_at, source_id, canonical_entity_id,
-              seller_url, brand, attributes
-       FROM offers WHERE ${where} ORDER BY fetched_at DESC LIMIT ?`,
-      params
-    );
-  } catch (e) {
-    log.debug("Catalogue", "Lookup failed (store unavailable)", { error: String(e).slice(0, 100) });
-    return [];
-  }
-}
-var PURGE_BAD_HOTEL_ART_SQL = `DELETE FROM offers WHERE vertical = 'hotels' AND (
-     JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.image_url')) LIKE '%s2/favicons%'
-     OR JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.image_url')) LIKE '%brand-logos%'
-   )`;
-async function purgePhotolessHotelOffers() {
-  const store2 = getStore();
-  try {
-    await store2.execute(PURGE_BAD_HOTEL_ART_SQL);
-  } catch (e) {
-    log.debug("Catalogue", "Hotel art hygiene skipped", { error: String(e).slice(0, 100) });
-  }
-}
-async function purgeStaleBankingOffers() {
-  const store2 = getStore();
-  try {
-    await store2.execute(
-      `DELETE FROM offers WHERE vertical = 'banking' AND (attributes IS NULL OR attributes NOT LIKE '%"account_type"%')`
-    );
-  } catch (e) {
-    log.debug("Catalogue", "Stale banking purge failed", { error: String(e).slice(0, 100) });
-  }
-}
+// server/search/searchOrchestrator.ts
+init_catalogueService();
 
 // server/common/flightSchedule.ts
 init_db();
 var MAX_ENTRIES = 4e3;
 var persistEnabled = () => process.env.NODE_ENV !== "test" && process.env.T1S_SCHEDULE_DB !== "off";
-var memory = /* @__PURE__ */ new Map();
-var tableReady = false;
+var memory3 = /* @__PURE__ */ new Map();
+var tableReady3 = false;
 var pendingWrites = /* @__PURE__ */ new Set();
-var keyOf = (flightNo2, route) => `${flightNo2}|${route || "*"}`;
+var keyOf2 = (flightNo2, route2) => `${flightNo2}|${route2 || "*"}`;
 function normalizeFlightNo(value) {
   const raw = String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!raw || raw.length < 4 || raw.length > 8) return null;
@@ -33684,8 +40709,8 @@ var DEP_KEYS2 = ["departure_time", "departure time", "departure", "dep_time", "d
 var ARR_KEYS2 = ["arrival_time", "arrival time", "arrival", "arr_time", "arrTime", "sta", "arr", "to_time"];
 var textTimes = (offer) => {
   const texts = [offer?.title, offer?.subtitle, offer?.description, offer?.attributes?.data_note].filter((t) => typeof t === "string" && t.trim() !== "");
-  for (const text of texts) {
-    const m = /(\d{1,2}:\d{2})\s*(?:→|->|–|—|-|to)\s*(\d{1,2}:\d{2})/i.exec(text);
+  for (const text2 of texts) {
+    const m = /(\d{1,2}:\d{2})\s*(?:→|->|–|—|-|to)\s*(\d{1,2}:\d{2})/i.exec(text2);
     if (!m) continue;
     const departure = normalizeClockTime(m[1]);
     const arrival = normalizeClockTime(m[2]);
@@ -33722,18 +40747,18 @@ var flightNoOf = (offer) => {
   return m ? normalizeFlightNo(`${m[1]}${m[2]}`) : null;
 };
 function remember(entry) {
-  const key = keyOf(entry.flightNo, entry.route);
-  const prev = memory.get(key);
+  const key = keyOf2(entry.flightNo, entry.route);
+  const prev = memory3.get(key);
   if (prev && prev.observedAt > entry.observedAt) return;
-  memory.set(key, entry);
-  if (memory.size > MAX_ENTRIES) {
-    const oldest = memory.keys().next().value;
-    if (oldest) memory.delete(oldest);
+  memory3.set(key, entry);
+  if (memory3.size > MAX_ENTRIES) {
+    const oldest = memory3.keys().next().value;
+    if (oldest) memory3.delete(oldest);
   }
   void persist3(entry);
 }
-async function ensureTable2() {
-  if (tableReady) return true;
+async function ensureTable4() {
+  if (tableReady3) return true;
   try {
     await getStore().execute(
       `CREATE TABLE IF NOT EXISTS flight_schedules (
@@ -33748,7 +40773,7 @@ async function ensureTable2() {
          PRIMARY KEY (flight_no, route)
        )`
     );
-    tableReady = true;
+    tableReady3 = true;
     return true;
   } catch {
     return false;
@@ -33756,11 +40781,11 @@ async function ensureTable2() {
 }
 async function persist3(entry) {
   if (!persistEnabled()) return;
-  const key = keyOf(entry.flightNo, entry.route);
+  const key = keyOf2(entry.flightNo, entry.route);
   if (pendingWrites.has(key)) return;
   pendingWrites.add(key);
   try {
-    if (!await ensureTable2()) return;
+    if (!await ensureTable4()) return;
     await getStore().execute(
       `INSERT INTO flight_schedules (flight_no, route, departure, arrival, duration_minutes, stops, airline, observed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -33798,15 +40823,15 @@ function learnFlightSchedules(offers) {
   }
   return learned;
 }
-function lookup2(flightNo2, route) {
-  if (route) {
-    const exact = memory.get(keyOf(flightNo2, route));
+function lookup2(flightNo2, route2) {
+  if (route2) {
+    const exact = memory3.get(keyOf2(flightNo2, route2));
     if (exact) return exact;
   }
-  const global = memory.get(keyOf(flightNo2, null));
+  const global = memory3.get(keyOf2(flightNo2, null));
   if (global) return global;
   let found = null;
-  for (const entry of memory.values()) {
+  for (const entry of memory3.values()) {
     if (entry.flightNo !== flightNo2) continue;
     if (found) return null;
     found = entry;
@@ -33866,6 +40891,7 @@ function hasFlightSchedule(item) {
 }
 
 // server/search/travelDateGate.ts
+init_cityAlias();
 var DATE_ANSWERING_VERTICALS = ["flights", "hotels", "bus"];
 var iso = (y, m, d) => {
   if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return "";
@@ -33888,15 +40914,15 @@ function normalizeTravelDate(raw) {
     if (b > 12 && a <= 12) return iso(Number(m[3]), a, b);
     return iso(Number(m[3]), b, a);
   }
-  const MONTHS2 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const MONTHS3 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   m = /^(\d{1,2})\s*[- ]?\s*([a-zA-Z]{3,})\.?\s*[- ,]*\s*(\d{4})$/.exec(head2);
   if (m) {
-    const mi = MONTHS2.indexOf(m[2].slice(0, 3).toLowerCase());
+    const mi = MONTHS3.indexOf(m[2].slice(0, 3).toLowerCase());
     if (mi >= 0) return iso(Number(m[3]), mi + 1, Number(m[1]));
   }
   m = /^([a-zA-Z]{3,})\.?\s*(\d{1,2}),?\s*(\d{4})$/.exec(head2);
   if (m) {
-    const mi = MONTHS2.indexOf(m[1].slice(0, 3).toLowerCase());
+    const mi = MONTHS3.indexOf(m[1].slice(0, 3).toLowerCase());
     if (mi >= 0) return iso(Number(m[3]), mi + 1, Number(m[2]));
   }
   return "";
@@ -34002,18 +41028,83 @@ function enforceRequestedTravelDate(offers, vertical, requested, opts = {}) {
   if (presenceKept) droppedOn["undated_as_presence"] = presenceKept;
   return { kept, dropped: offers.length - kept.length, droppedOn };
 }
+var CITY_ALIAS_GROUPS = [
+  ["bengaluru", "bangalore"],
+  ["gurugram", "gurgaon"],
+  ["mumbai", "bombay"],
+  ["kolkata", "calcutta"],
+  ["chennai", "madras"],
+  ["delhi", "new delhi"],
+  ["mysuru", "mysore"],
+  ["puducherry", "pondicherry"],
+  ["prayagraj", "allahabad"],
+  ["kochi", "cochin"],
+  ["thiruvananthapuram", "trivandrum"],
+  ["mangaluru", "mangalore"],
+  ["visakhapatnam", "vizag"],
+  ["varanasi", "banaras"],
+  ["ahmedabad", "amdavad"]
+];
+function movieCityNamed(o) {
+  const bag = { ...o?.attributes || {}, ...o?.specs || {} };
+  const direct = [
+    bag["city"],
+    bag["location city"],
+    o?.city,
+    o?.location?.city
+  ].map((v) => String(v ?? "").trim()).filter(Boolean)[0];
+  if (direct) return direct.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const urls = [bag["booking url"], bag["booking_url"], bag["movie page url"], bag["movie_page_url"], o?.sellerUrl, o?.seller_url].map((v) => String(v ?? "")).filter((u) => /^https?:\/\//.test(u));
+  for (const u of urls) {
+    const bms = u.match(/\/movies\/[A-Z]{2,5}\/([a-z0-9-]+)\/(?:buytickets|movie)/i) || u.match(/\/movies\/([a-z][a-z-]{2,})\/[a-z0-9-]+\/ET\d+/i);
+    if (bms) return bms[1].replace(/-/g, " ").trim();
+    try {
+      const path13 = new URL(u).pathname.replace(/[-/]+/g, " ");
+      const hit = knownCityInText(path13);
+      if (hit) return hit.toLowerCase();
+    } catch {
+    }
+  }
+  return "";
+}
 function enforceRequestedCity(offers, vertical, city) {
   const want = String(city || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  if (String(vertical) !== "hotels" || !want) return { kept: offers, dropped: 0, droppedCities: {} };
+  const v = String(vertical);
+  if (!want || v !== "hotels" && v !== "movies" && v !== "movie") return { kept: offers, dropped: 0, droppedCities: {} };
+  if (v === "movies" || v === "movie") {
+    const aliases2 = /* @__PURE__ */ new Set([want]);
+    for (const g of CITY_ALIAS_GROUPS) if (g.some((x) => want === x || want.startsWith(x + " "))) g.forEach((x) => aliases2.add(x));
+    const firstToken2 = want.split(" ")[0];
+    const kept2 = [];
+    const droppedCities2 = {};
+    for (const o of offers) {
+      const named = movieCityNamed(o);
+      const hit = !named || [...aliases2].some((n) => named.includes(n)) || firstToken2.length > 3 && named.includes(firstToken2);
+      if (!hit) {
+        droppedCities2[named] = (droppedCities2[named] || 0) + 1;
+        continue;
+      }
+      kept2.push(o);
+    }
+    return { kept: kept2, dropped: (offers || []).length - kept2.length, droppedCities: droppedCities2 };
+  }
+  const aliases = /* @__PURE__ */ new Set([want]);
+  for (const g of CITY_ALIAS_GROUPS) if (g.some((x) => want === x || want.startsWith(x + " "))) g.forEach((x) => aliases.add(x));
   const kept = [];
   const droppedCities = {};
   const firstToken = want.split(" ")[0];
   for (const o of offers) {
     const src2 = o;
-    const named = String(
-      src2?.attributes?.city ?? src2?.travel?.city ?? src2?.city ?? src2?.attributes?.destination ?? ""
-    ).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    if (named && !named.includes(want) && !(firstToken.length > 3 && named.includes(firstToken))) {
+    const named = [
+      src2?.attributes?.city,
+      src2?.attributes?.destination,
+      src2?.travel?.city,
+      src2?.city,
+      src2?.location?.city,
+      src2?.location?.address
+    ].map((v2) => String(v2 ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()).filter(Boolean).join(" ");
+    const hit = [...aliases].some((n) => named.includes(n)) || firstToken.length > 3 && named.includes(firstToken);
+    if (named && !hit) {
       droppedCities[named] = (droppedCities[named] || 0) + 1;
       continue;
     }
@@ -34021,7 +41112,7 @@ function enforceRequestedCity(offers, vertical, city) {
   }
   return { kept, dropped: offers.length - kept.length, droppedCities };
 }
-var NO_PRICE_VERTICALS = ["loans", "insurance", "creditcards", "account", "banking"];
+var NO_PRICE_VERTICALS = ["loans", "insurance", "creditcards", "account", "banking", "coupons"];
 function priceOfRow(o) {
   const p = o?.prices || {};
   const n = (v) => {
@@ -34030,10 +41121,26 @@ function priceOfRow(o) {
   };
   return n(p.effectivePrice) || n(p.mandatoryTotal) || n(p.listPrice) || n(o?.primaryPrice) || n(o?.primary_price) || n(o?.effectivePrice) || n(o?.effective_price) || n(o?.mandatoryTotal) || n(o?.mandatory_total) || n(o?.listPrice) || n(o?.list_price) || n(o?.price) || 0;
 }
+var MOVIE_VERTICALS = ["movies", "movie"];
+function movieRowHasContent(o) {
+  const bag = { ...o?.attributes || {}, ...o?.specs || {} };
+  const get = (k) => String(bag[k] ?? bag[k.replace(/_/g, " ")] ?? bag[k.replace(/ /g, "_")] ?? "");
+  const shows = get("showtimes");
+  const theatres = get("theatres");
+  const booking = get("booking url") || get("booking_url") || String(o?.sellerUrl || o?.seller_url || "");
+  return shows.length > 2 || theatres.length > 1 || /^(https?:\/\/|\/api\/out)/.test(booking);
+}
 function dropUnpricedRows(offers, vertical) {
   if (NO_PRICE_VERTICALS.includes(String(vertical))) return { kept: offers, dropped: 0 };
-  const kept = (offers || []).filter((o) => priceOfRow(o) > 0);
-  return { kept, dropped: (offers || []).length - kept.length };
+  const all = offers || [];
+  if (MOVIE_VERTICALS.includes(String(vertical))) {
+    const keep = all.filter((o) => priceOfRow(o) > 0 || movieRowHasContent(o));
+    if (!keep.length) return { kept: all, dropped: 0 };
+    return { kept: keep, dropped: all.length - keep.length };
+  }
+  const isPresence = (o) => String(o?.attributes?.seller_presence || "") === "true" || String(o?.id || "").startsWith("presence_");
+  const kept = all.filter((o) => priceOfRow(o) > 0 || isPresence(o));
+  return { kept, dropped: all.length - kept.length };
 }
 
 // server/search/flightTimeBackfill.ts
@@ -34046,24 +41153,33 @@ var HARVEST_TIMEOUT_MS = 12e3;
 var HARVEST_KEY_LIMIT = 2;
 var harvestCache = /* @__PURE__ */ new Map();
 var harvestInflight = /* @__PURE__ */ new Map();
-var slug3 = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "_");
-function routeTokensOf(route) {
-  const raw = String(route ?? "").trim();
+var slug4 = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "_");
+function routeTokensOf(route2) {
+  const raw = String(route2 ?? "").trim();
   if (!raw) return null;
   const parts = raw.split(/\s*(?:→|->|—|–|\bto\b)\s*/i).map((p) => p.trim()).filter(Boolean);
   if (parts.length === 2 && parts[0] && parts[1]) {
-    return { from: slug3(parts[0]), to: slug3(parts[1]) };
+    return { from: slug4(parts[0]), to: slug4(parts[1]) };
   }
   const codes = raw.match(/\b[A-Z]{3}\b/g);
   if (codes && codes.length >= 2) return { from: codes[0].toLowerCase(), to: codes[1].toLowerCase() };
   return null;
 }
-var isPresenceRow = (offer) => String(offer?.id || "").startsWith("presence_") || String(offer?.attributes?.price_basis || "") === "live_fares_unavailable";
+var isRouteLevelPriced = (offer) => {
+  const attrs = offer?.attributes || {};
+  const flightNumber = String(attrs.flight_number ?? attrs["flight number"] ?? "").trim();
+  if (flightNumber) return false;
+  const p = Number(
+    offer?.prices?.effectivePrice ?? offer?.prices?.fees?.basePrice ?? offer?.price ?? 0
+  );
+  return Number.isFinite(p) && p > 0;
+};
+var isPresenceRow = (offer) => String(offer?.id || "").startsWith("presence_") || String(offer?.attributes?.price_basis || "") === "live_fares_unavailable" || String(offer?.attributes?.seller_presence || "") === "true";
 function routeDateOf(offer) {
-  const route = offer?.attributes?.route || offer?.travel?.route || "";
+  const route2 = offer?.attributes?.route || offer?.travel?.route || "";
   const date = String(offer?.travel?.date || offer?.attributes?.travel_date || "").trim();
-  if (!route || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-  return { route: String(route), date };
+  if (!route2 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return { route: String(route2), date };
 }
 async function harvestRoute(from, to, date) {
   const url = `https://www.ixigo.com/search/flight/${from}/${to}/${date}/1/0`;
@@ -34184,11 +41300,32 @@ function hideFlightRowsWithoutTimes(offers) {
       kept.push(offer);
       continue;
     }
+    if (isRouteLevelPriced(offer)) {
+      kept.push(offer);
+      continue;
+    }
     dropped.push({
       title: String(offer?.title || "").slice(0, 80),
       seller: String(offer?.seller || offer?.vendor || "").slice(0, 40),
       reason: "no_time"
     });
+  }
+  const hasRealFlight = kept.some((o) => String(o?.vertical) === "flights" && !isPresenceRow(o) && hasFlightSchedule(o));
+  if (hasRealFlight) {
+    const filtered = [];
+    for (const offer of kept) {
+      const routeLevel = String(offer?.vertical) === "flights" && !isPresenceRow(offer) && !hasFlightSchedule(offer) && isRouteLevelPriced(offer);
+      if (routeLevel) {
+        dropped.push({
+          title: String(offer?.title || "").slice(0, 80),
+          seller: String(offer?.seller || offer?.vendor || "").slice(0, 40),
+          reason: "route_level"
+        });
+        continue;
+      }
+      filtered.push(offer);
+    }
+    return { kept: filtered, dropped };
   }
   return { kept, dropped };
 }
@@ -34322,6 +41459,7 @@ var forgetPending = (key) => {
 };
 
 // server/search/searchOrchestrator.ts
+init_verticalExclusions();
 function parseCatalogueAttributes(raw) {
   if (!raw) return {};
   if (typeof raw === "string") {
@@ -34405,6 +41543,36 @@ function thinResultTtl(response, ttlSec, staleSec) {
 }
 var inflightPipelines = /* @__PURE__ */ new Map();
 var pipelineByQuestion = /* @__PURE__ */ new Map();
+var FLOOR_PER_SELLER = Number(process.env.T1S_FLOOR_PER_SELLER) || 60;
+var FLOOR_MAX_ROWS = Number(process.env.T1S_FLOOR_MAX_ROWS) || 480;
+function diversifyFloorBySeller(rows, perSeller = 60, maxRows = 480) {
+  if (rows.length <= perSeller) return rows;
+  const buckets2 = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const key = String(r?.seller || r?.vendor || r?.source_id || "unknown").toLowerCase().trim();
+    const list = buckets2.get(key);
+    if (list) list.push(r);
+    else buckets2.set(key, [r]);
+  }
+  if (buckets2.size <= 1) return rows.slice(0, maxRows);
+  const out = [];
+  const keys = [...buckets2.keys()];
+  let added = true;
+  while (added && out.length < maxRows) {
+    added = false;
+    for (const k of keys) {
+      const list = buckets2.get(k);
+      const taken = Math.min(perSeller, list.length);
+      void taken;
+      if (list.length) {
+        out.push(list.shift());
+        added = true;
+        if (out.length >= maxRows) break;
+      }
+    }
+  }
+  return out;
+}
 function questionKeyOf(input) {
   return [
     String(input.vertical || ""),
@@ -34418,7 +41586,7 @@ function questionKeyOf(input) {
 var inflightPartials = /* @__PURE__ */ new Map();
 async function progressiveCatalogueResponse(vertical, inputQuery, offers, start, pending) {
   const anyOffers = offers;
-  if (String(vertical) === "flights" && process.env.T1S_PRESENCE_CARDS === "1") {
+  if (String(vertical) === "flights") {
     const presence = await buildFlightSellerPresence(inputQuery, anyOffers);
     if (presence.length) anyOffers.push(...withBrandImages(presence));
   }
@@ -34493,8 +41661,8 @@ async function stillAcquiringResponse(parsed, start) {
 }
 var RELEVANCE_GATED_CATALOGUE = /* @__PURE__ */ new Set(["ecommerce", "grocery", "food", "movies", "movie"]);
 function routeFloorMatches(rawQuery, offer) {
-  const q3 = String(rawQuery || "").toLowerCase();
-  const sides = q3.split(/\s+to\s+/);
+  const q5 = String(rawQuery || "").toLowerCase();
+  const sides = q5.split(/\s+to\s+/);
   if (sides.length < 2) return true;
   const parens = /\([^)]*\)/g;
   const tokens2 = (side) => side.replace(parens, " ").replace(/[^a-z\s]/g, " ").split(/\s+/).filter((t) => t.length >= 3 && !["the", "and"].includes(t));
@@ -34517,18 +41685,18 @@ function routeFloorMatches(rawQuery, offer) {
   if (!declared) return false;
   return matches(declared);
 }
-function declaredRouteSides(text) {
+function declaredRouteSides(text2) {
   const re = /(?:\u2192|->|\s+to\s+)/gi;
   const seps = [];
   let m;
-  while ((m = re.exec(text)) !== null) {
+  while ((m = re.exec(text2)) !== null) {
     seps.push({ idx: m.index, len: m[0].length });
     if (seps.length > 8) break;
   }
   if (seps.length === 0) return null;
   const first = seps[0];
   const last = seps[seps.length - 1];
-  return { originSide: text.slice(0, first.idx), destSide: text.slice(last.idx + last.len) };
+  return { originSide: text2.slice(0, first.idx), destSide: text2.slice(last.idx + last.len) };
 }
 var MAJOR_CITIES2 = [
   "goa",
@@ -34615,9 +41783,9 @@ var MAJOR_CITIES2 = [
   "vapi",
   "siliguri"
 ];
-function namesOtherCity(text, city) {
+function namesOtherCity(text2, city) {
   if (!city) return false;
-  const hay = String(text || "").toLowerCase();
+  const hay = String(text2 || "").toLowerCase();
   const want = String(city || "").toLowerCase().trim();
   if (!hay || !want) return false;
   if (hay.includes(want)) return false;
@@ -34627,20 +41795,21 @@ function floorWindows(vertical) {
   const travelish = vertical === "flights" || vertical === "hotels" || vertical === "bus" || vertical === "cab";
   return travelish ? { strict: 3600, fallback: 24 * 3600 } : { strict: 24 * 3600, fallback: 72 * 3600 };
 }
-function filterRowsByAge(rows, maxAgeSec, now = Date.now()) {
-  return rows.filter((r) => (now - new Date(r.fetched_at).getTime()) / 1e3 < maxAgeSec && r.validation_status !== "INVALID");
+function filterRowsByAge(rows, maxAgeSec, now2 = Date.now()) {
+  return rows.filter((r) => (now2 - new Date(r.fetched_at).getTime()) / 1e3 < maxAgeSec && r.validation_status !== "INVALID");
 }
 async function freshCatalogueOffers(vertical, input, parsed, maxAgeSec = 3600, fallbackMaxAgeSec) {
   const STOPWORDS2 = /* @__PURE__ */ new Set(["to", "from", "in", "at", "for", "the", "and", "near", "me", "on", "of", "a", "an", "best", "cheap", "cheapest", "price", "under", "hotels", "hotel", "bus", "buses", "flights", "movies", "tickets"]);
   const queryTerms = String(parsed.rawQuery || input.query || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !STOPWORDS2.has(w));
-  let rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: input.city, limit: 40, queryTerms });
-  if (!rows.length) rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: input.city, limit: 40 });
-  const now = Date.now();
+  let rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800, queryTerms });
+  if (!rows.length) rows = await findCatalogueOffers(vertical, { pincode: input.pincode, city: queryCityOf(input), limit: 800 });
+  rows = diversifyFloorBySeller(rows, FLOOR_PER_SELLER, FLOOR_MAX_ROWS);
+  const now2 = Date.now();
   const cityGate = (r) => !namesOtherCity(`${r.title || ""} ${r.subtitle || ""} ${typeof r.attributes === "string" ? r.attributes : JSON.stringify(r.attributes || {})}`, input.city);
   const cityRows = rows.filter(cityGate);
   const usable = cityRows.length >= 4 ? cityRows : rows;
-  const strict = filterRowsByAge(usable, maxAgeSec, now);
-  const window = strict.length >= 4 || !fallbackMaxAgeSec ? strict : filterRowsByAge(usable, fallbackMaxAgeSec, now);
+  const strict = filterRowsByAge(usable, maxAgeSec, now2);
+  const window = strict.length >= 4 || !fallbackMaxAgeSec ? strict : filterRowsByAge(usable, fallbackMaxAgeSec, now2);
   let offers = window.map((r) => rowToOffer(r, false));
   const browseDept = getEcomDepartment(input.browseDepartmentId);
   if (browseDept) {
@@ -34706,8 +41875,153 @@ function gateEcommerceResponse(input, response, parsedVertical) {
   response.results = collapseSellerVariants(response.results, priceOf2);
   return response;
 }
+var recentEmptyAnswers = /* @__PURE__ */ new Map();
+var REPEAT_COOLDOWN_MS = Math.max(0, Number(process.env.T1S_REPEAT_COOLDOWN_MS ?? 15e3));
+var REPEAT_MAP_LIMIT = 500;
+async function catalogueFloorAnswer(input, startMs = Date.now()) {
+  const vertical = String(input.vertical || "");
+  if (!vertical) return null;
+  let parsed = understandQuery(input.query, {
+    pincode: input.pincode,
+    city: queryCityOf(input),
+    lat: input.lat,
+    lng: input.lng
+  });
+  parsed.vertical = vertical;
+  if (input.from?.trim() && input.to?.trim()) parsed.pudo = { from: input.from.trim().slice(0, 120), to: input.to.trim().slice(0, 120) };
+  if (input.travelDates?.depart) parsed.travelDates = { ...parsed.travelDates, depart: input.travelDates.depart, ...input.travelDates.return ? { return: input.travelDates.return } : {} };
+  if (input.guests) parsed.parties = { ...parsed.parties, guests: input.guests };
+  if (input.locality) parsed.location = { ...parsed.location, locality: input.locality };
+  const w = floorWindows(vertical);
+  const offers = await freshCatalogueOffers(vertical, input, parsed, w.strict, w.fallback).catch(() => []);
+  if (!offers.length) return null;
+  const answer = await progressiveCatalogueResponse(vertical, parsed, offers, startMs, true);
+  return answer;
+}
+function normSeller(v) {
+  return String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function mergeCatalogueRows(results2, extra) {
+  const have = new Set(results2.map((r) => normSeller(r?.provider)));
+  const out = [...results2];
+  let added = 0;
+  for (const row of extra || []) {
+    const key = normSeller(row?.provider);
+    if (!key || have.has(key)) continue;
+    have.add(key);
+    out.push(row);
+    added += 1;
+  }
+  return { rows: out, added };
+}
+async function withCatalogueCoverage(input, answer) {
+  try {
+    if (answer.state?.pendingRefresh === true) return answer;
+    const vertical = String(answer.query?.vertical || input.vertical || "");
+    if (!vertical) return answer;
+    const floor = await catalogueFloorAnswer(input, Date.now()).catch(() => null);
+    const extra = floor?.results || [];
+    if (!extra.length) return answer;
+    const merged = mergeCatalogueRows(answer.results || [], extra);
+    if (!merged.added) return answer;
+    return {
+      ...answer,
+      results: merged.rows,
+      state: { ...answer.state || {}, catalogueCoverage: merged.added }
+    };
+  } catch {
+    return answer;
+  }
+}
+function withDeliveryExits(input, answer) {
+  try {
+    const vertical = String(answer.query?.vertical || input.vertical || "");
+    if (vertical !== "grocery" && vertical !== "food") return answer;
+    if (!input.lat && !input.lng && !input.pincode) return answer;
+    const area = { lat: input.lat, lng: input.lng, pincode: input.pincode };
+    let changed = 0;
+    const results2 = (answer.results || []).map((o) => {
+      const cur = String(o?.sellerUrl || "");
+      if (!/^https?:\/\//i.test(cur)) return o;
+      const next = withDeliveryArea(cur, area);
+      if (next === cur) return o;
+      changed += 1;
+      return { ...o, sellerUrl: next };
+    });
+    if (!changed) return answer;
+    return { ...answer, results: results2, state: { ...answer.state || {}, deliveryAreaRows: changed } };
+  } catch {
+    return answer;
+  }
+}
+function isWeakExit(url) {
+  const v = String(url || "").trim();
+  if (!v) return true;
+  if (/google\.[a-z.]+\/search/i.test(v)) return true;
+  try {
+    const u = new URL(v);
+    const path13 = u.pathname.replace(/\/+$/, "");
+    if (path13 === "") return true;
+    const LANDING = /* @__PURE__ */ new Set(["/flights", "/flights.html", "/flight", "/hotels", "/hotels.html", "/bus", "/bus-tickets", "/buses", "/flights/"]);
+    return LANDING.has(path13.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+function remintWeakExits(input, answer) {
+  try {
+    const vertical = String(answer.query?.vertical || input.vertical || "");
+    const routeText = input.from && input.to ? `${input.from} to ${input.to}` : String(input.query || "");
+    const city = String(input.city || input.location?.city || "");
+    const date = String(input.travelDates?.depart || "");
+    const ret = String(input.travelDates?.return || "");
+    let changed = 0;
+    const results2 = (answer.results || []).map((o) => {
+      const current = String(o?.sellerUrl || o?.seller_url || "");
+      let judge = current;
+      const tok = current.match(/[?&]t=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/)?.[1];
+      if (tok) {
+        try {
+          judge = resolveMaskingPointer(tok)?.destination || current;
+        } catch {
+          judge = current;
+        }
+      }
+      if (!isWeakExit(judge)) return o;
+      const dest = merchantDeepLink(
+        String(o?.seller || o?.vendor || o?.provider || o?.merchant || ""),
+        String(o?.title || input.query || ""),
+        vertical,
+        { city, route: routeText, date, return: ret }
+      );
+      if (!dest) return o;
+      changed += 1;
+      return { ...o, sellerUrl: dest };
+    });
+    if (!changed) return answer;
+    return { ...answer, results: results2, state: { ...answer.state || {}, remintedExits: changed } };
+  } catch {
+    return answer;
+  }
+}
 async function runSearch(input) {
-  return gateEcommerceResponse(input, await runSearchPipeline(input));
+  const repeatKey = REPEAT_COOLDOWN_MS > 0 ? questionKeyOf(input) : "";
+  if (repeatKey) {
+    const hit = recentEmptyAnswers.get(repeatKey);
+    if (hit && Date.now() - hit.at < REPEAT_COOLDOWN_MS) return hit.response;
+  }
+  const response = gateEcommerceResponse(input, await runSearchPipeline(input));
+  const vertical = response.query?.vertical || input.vertical;
+  const results2 = dropExcludedOffers(vertical, response.results || []);
+  const answer = results2.length === (response.results || []).length ? response : { ...response, results: results2 };
+  const covered = await withCatalogueCoverage(input, answer);
+  const withArea = withDeliveryExits(input, covered);
+  const withExits = remintWeakExits(input, withArea);
+  if (repeatKey && withExits.state?.pendingRefresh !== true) {
+    if (recentEmptyAnswers.size > REPEAT_MAP_LIMIT) recentEmptyAnswers.clear();
+    recentEmptyAnswers.set(repeatKey, { at: Date.now(), response: withExits });
+  }
+  return withExits;
 }
 async function runSearchPolled(input, deadlineMs = 15e3) {
   const deadline = Date.now() + deadlineMs;
@@ -34734,7 +42048,7 @@ async function runSearchPipeline(input) {
   const totalStart = Date.now();
   let parsed = understandQuery(input.query, {
     pincode: input.pincode,
-    city: input.city,
+    city: queryCityOf(input),
     lat: input.lat,
     lng: input.lng
   });
@@ -34752,9 +42066,17 @@ async function runSearchPipeline(input) {
   if (browseDept) {
     input = { ...input, query: browseDept.acquisition };
     input.browseDepartmentId = browseDept.id;
-    parsed = understandQuery(input.query, { pincode: input.pincode, city: input.city, lat: input.lat, lng: input.lng });
+    parsed = understandQuery(input.query, { pincode: input.pincode, city: queryCityOf(input), lat: input.lat, lng: input.lng });
     if (input.vertical) parsed.vertical = input.vertical;
     parsed.vertical = vertical;
+  }
+  if (vertical === "hotels" && parsed.location?.city) {
+    const wantCity = String(parsed.location.city).trim();
+    const asked = String(parsed.rawQuery || "");
+    if (wantCity && !asked.toLowerCase().includes(wantCity.toLowerCase())) {
+      parsed = { ...parsed, rawQuery: wantCity, entityName: wantCity };
+      input = { ...input, query: wantCity };
+    }
   }
   const state = {
     servedFrom: "unavailable",
@@ -34782,11 +42104,13 @@ async function runSearchPipeline(input) {
     // rev 6 (3 Nov): cache-key isolation completed - the pickup/drop pair (cab) joins the key
     // alongside origin/destination-in-query + depart + return, and every snapshot minted before
     // that is retired, so no legacy answer can be replayed for an itinerary it never answered.
-    rev: 6,
+    // rev 7 (27 Nov): the hotels destination field overrides a stale seed query; cached answers built
+    // before it still hold the Goa rows for an Indore search.
+    rev: 7,
     vertical,
     q: input.query,
     pin: input.pincode,
-    city: input.city,
+    city: queryCityOf(input),
     dates: parsed.travelDates?.depart,
     ret: parsed.travelDates?.return,
     from: parsed.pudo?.from || "",
@@ -34812,6 +42136,18 @@ async function runSearchPipeline(input) {
     if (cachePriced.dropped) {
       log.info("Search", "cached price-less rows withheld", { vertical: String(vertical), dropped: cachePriced.dropped, kept: cachePriced.kept.length });
       v.results = cachePriced.kept;
+      if (!v.results.length) cacheDel(cacheKey);
+    }
+    const cacheCity = enforceRequestedCity(v.results, String(vertical), queryCityOf(input));
+    if (cacheCity.dropped > 0) {
+      log.info("Search", "movies city gate dropped rows for another city (cache replay)", {
+        vertical: String(vertical),
+        city: queryCityOf(input),
+        dropped: cacheCity.dropped,
+        kept: cacheCity.kept.length,
+        droppedCities: cacheCity.droppedCities
+      });
+      v.results = cacheCity.kept;
       if (!v.results.length) cacheDel(cacheKey);
     }
     if (cacheGate.dropped > 0) {
@@ -35007,37 +42343,169 @@ async function buildLiveCtx(parsedIn, input) {
   const reqDate = String(parsed.travelDates?.depart || "").slice(0, 10);
   const catalogueRows = await findCatalogueOffers(vertical, {
     pincode: input.pincode,
-    city: input.city,
+    city: queryCityOf(input),
     limit: 40,
     date: reqDate || void 0
   });
-  const now = Date.now();
+  const now2 = Date.now();
   const ageOk = catalogueRows.filter((r) => {
-    const ageSec = (now - new Date(r.fetched_at).getTime()) / 1e3;
+    const ageSec = (now2 - new Date(r.fetched_at).getTime()) / 1e3;
     return ageSec < 3600 && r.validation_status !== "INVALID";
   });
-  const dateSensitive = ["flights", "hotels", "bus", "cab"].includes(String(vertical));
+  const dateSensitive = ["flights", "hotels", "bus"].includes(String(vertical));
   const dateOf = (r) => {
     const a = parseCatalogueAttributes(r?.attributes);
     const raw = String(a.travel_date || a.date || a.checkin || a.check_in || "").slice(0, 10);
     return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : "";
   };
-  const eligible = !dateSensitive || !reqDate ? ageOk : ageOk.filter((r) => dateOf(r) === reqDate);
-  const droppedForDate = ageOk.length - eligible.length;
+  const eligible2 = !dateSensitive || !reqDate ? ageOk : ageOk.filter((r) => dateOf(r) === reqDate);
+  const droppedForDate = ageOk.length - eligible2.length;
   if (droppedForDate > 0) {
     log.info("Search", "catalogue rows dropped for a different travel date", {
       vertical,
       reqDate,
       dropped: droppedForDate,
-      kept: eligible.length
+      kept: eligible2.length
     });
   }
-  const catalogueOffers = String(vertical) === "flights" ? enrichFlightSchedules(eligible.map((r) => rowToOffer(r, false))) : eligible.map((r) => rowToOffer(r, false));
+  const catalogueOffers = String(vertical) === "flights" ? enrichFlightSchedules(eligible2.map((r) => rowToOffer(r, false))) : eligible2.map((r) => rowToOffer(r, false));
   const hasEligibleFresh = catalogueOffers.length > 0;
   const enabledSources = selectSources(parsed);
   state.reusedCatalogue = hasEligibleFresh;
-  state.triggeredRefresh = !hasEligibleFresh || eligible.length < 5;
-  return { state, vertical, enabledSources, catalogueOffers, eligibleCount: eligible.length, hasEligibleFresh };
+  state.triggeredRefresh = !hasEligibleFresh || eligible2.length < 5;
+  return { state, vertical, enabledSources, catalogueOffers, eligibleCount: eligible2.length, hasEligibleFresh };
+}
+async function rescueLateSellers(opts) {
+  const { vertical, combined, liveOffers, succeeded, query } = opts;
+  if (String(vertical) !== "flights" || !Array.isArray(combined)) return combined;
+  try {
+    const sellersInAnswer = new Set(
+      combined.map((o) => String(o?.seller || o?.vendor || "").toLowerCase().trim()).filter(Boolean)
+    );
+    const missingSources = (succeeded || []).filter(
+      (id) => !(liveOffers || []).some((o) => String(o?.provenance?.sourceId || "") === id)
+    );
+    if (!missingSources.length && sellersInAnswer.has("aertrip")) return combined;
+    const asked = String(opts.depart || "").slice(0, 10) || String(combined.find((o) => /^\d{4}-\d{2}-\d{2}$/.test(String(o?.travel?.date || "")))?.travel?.date || "").slice(0, 10);
+    const routeTerms = String(query || "").toLowerCase().replace(/\bflights?\b|\bto\b/g, " ").split(/\s+/).filter((t) => t.length >= 3).slice(0, 3);
+    const { findCatalogueOffers: findCatalogueOffers2 } = await Promise.resolve().then(() => (init_catalogueService(), catalogueService_exports));
+    const byTerms = await findCatalogueOffers2("flights", { queryTerms: routeTerms, limit: 120 });
+    const bySource = await findCatalogueOffers2("flights", { limit: 400 });
+    const seenIds = new Set(byTerms.map((r) => String(r.id)));
+    const rows = [...byTerms, ...bySource.filter((r) => !seenIds.has(String(r.id)))];
+    const wanted = new Set(missingSources.length ? missingSources : ["w_flights_aertrip"]);
+    const picked = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      if (!wanted.has(String(row.source_id || ""))) continue;
+      const seller = String(row.seller || row.vendor || "").toLowerCase().trim();
+      if (!seller || sellersInAnswer.has(seller)) continue;
+      const price2 = Number(row.effective_price ?? row.mandatory_total ?? 0);
+      if (!(price2 > 0)) continue;
+      const age = (Date.now() - new Date(row.fetched_at).getTime()) / 1e3;
+      if (!(age < 3 * 3600)) continue;
+      let attrs = {};
+      try {
+        attrs = typeof row.attributes === "string" ? JSON.parse(row.attributes) : row.attributes || {};
+      } catch {
+        attrs = {};
+      }
+      const rowDate = String(attrs.travel_date || attrs["travel date"] || "").slice(0, 10);
+      if (asked && rowDate && rowDate !== asked) continue;
+      const seen = picked.get(seller);
+      if (seen && price2 >= Number(seen.prices.effectivePrice)) continue;
+      picked.set(seller, {
+        id: `cat-${row.id}`,
+        vertical: "flights",
+        title: String(row.title || ""),
+        seller: String(row.seller || row.vendor || ""),
+        vendor: String(row.vendor || row.seller || ""),
+        brand: row.brand || void 0,
+        sellerUrl: row.seller_url || void 0,
+        prices: { currency: row.currency || "INR", effectivePrice: price2, mandatoryTotal: price2, listPrice: price2 },
+        travel: { route: attrs.route || "", date: rowDate || asked },
+        attributes: attrs,
+        availability: row.availability || "unknown",
+        freshnessStatus: row.freshness_status || "FRESH",
+        validationStatus: row.validation_status || "PARTIAL",
+        provenance: { sourceId: row.source_id, fetchedAt: row.fetched_at, sourceUrl: row.seller_url || void 0 },
+        // OWNER 8 Dec ("same date pr same airlines ka price alag bata raha hai makemytrip pr"): this catalogue row was
+        // captured earlier and the card still said "Available now". The card now receives WHEN it was checked, plus the
+        // price basis the source published, so a fare-calendar number is never read as that flight's exact quote.
+        specs: (() => {
+          const out = {};
+          const ms = row.fetched_at ? new Date(String(row.fetched_at)).getTime() : NaN;
+          if (Number.isFinite(ms) && ms > 0) {
+            const mins = Math.max(0, Math.round((Date.now() - ms) / 6e4));
+            out.checked = mins < 60 ? `checked ${mins} min ago` : `checked ${Math.round(mins / 60)}h ago`;
+            out["checked at"] = new Date(ms).toISOString();
+          }
+          const basis = attrs.price_basis || attrs.fare_detail || "";
+          if (basis) out["price basis"] = String(basis);
+          return out;
+        })()
+      });
+    }
+    if (!sellersInAnswer.has("aertrip")) {
+      try {
+        const key = `aertrip|${routeTerms.join("-")}|${asked}`;
+        const memo = globalThis.__t1sAertripMemo ||= /* @__PURE__ */ new Map();
+        let direct = memo.get(key);
+        if (!direct || Date.now() - direct.at > 10 * 6e4) {
+          const { flightsWorker: flightsWorker2 } = await Promise.resolve().then(() => (init_flights(), flights_exports));
+          const { getSource: getSource2 } = await Promise.resolve().then(() => (init_registry(), registry_exports));
+          const { normalizeOffer: normalizeOffer2 } = await Promise.resolve().then(() => (init_normalization(), normalization_exports));
+          const { computeEffectivePrice: computeEffectivePrice2 } = await Promise.resolve().then(() => (init_pricing(), pricing_exports));
+          const task = flightsWorker2.tasks.find((t) => t.sourceId === "w_flights_aertrip");
+          const source = getSource2("w_flights_aertrip");
+          if (task && source) {
+            const raw = await task.run({
+              query: { vertical: "flights", rawQuery: query, travelDates: { depart: asked } },
+              source
+            });
+            const offers = [];
+            for (const item of raw || []) {
+              try {
+                const o = normalizeOffer2(item, source, "flights");
+                const band = computeEffectivePrice2(o.prices?.fees, o.prices?.currency, {});
+                o.prices = { ...o.prices, effectivePrice: band.effectivePrice, mandatoryTotal: band.mandatoryTotal };
+                if (Number(o.prices.effectivePrice) > 0) offers.push(o);
+              } catch {
+              }
+            }
+            direct = { at: Date.now(), rows: offers };
+            memo.set(key, direct);
+            log.info("Search", "Aertrip fetched directly for the answer", { rows: offers.length, date: asked });
+          }
+        }
+        if (direct?.rows?.length) {
+          for (const o of direct.rows) picked.set(String(o.seller || "aertrip").toLowerCase(), o);
+        }
+      } catch (e2) {
+        log.debug("Search", "Aertrip direct fetch skipped", { error: String(e2?.message || e2).slice(0, 120) });
+      }
+    }
+    if (!picked.size) return combined;
+    log.info("Search", "catalogue rescue: restored rows for sellers whose sweep answer arrived late", {
+      vertical,
+      sellers: [...picked.keys()].slice(0, 6),
+      sources: missingSources.slice(0, 6)
+    });
+    return [...combined, ...picked.values()];
+  } catch (e2) {
+    log.debug("Search", "catalogue rescue skipped", { error: String(e2?.message || e2).slice(0, 120) });
+    return combined;
+  }
+}
+function queryCityOf(input) {
+  const explicit = String(input?.city || "").trim();
+  const named = knownCityInText(String(input?.query || ""));
+  if (named) return named;
+  if (explicit) return canonicalCity(explicit) || explicit;
+  const raw = String(input?.query || "");
+  const cleaned = raw.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/\b\d{1,2}[\/.-]\d{1,2}([\/.-]\d{2,4})?\b/g, " ").replace(/\b(hotels?|stays?|rooms?|resorts?|hostels?|villas?|in|near|at|for|book|booking|cheap|best|budget|luxury|tonight|night|nights|today|tomorrow|this|next|weekend|under|price|from|to|compare|search|find|show|get|see|and|with|the)\b/gi, " ").replace(/[^a-zA-Z\s]/g, " ").replace(/\s+/g, " ").trim();
+  const city = cleaned.split(" ").filter((t) => t.length >= 3).slice(0, 3).join(" ").trim();
+  if (city.length >= 3 && city.length <= 40) return city;
+  return void 0;
 }
 async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist4 = true) {
   const { state, vertical, enabledSources, catalogueOffers, hasEligibleFresh } = ctx;
@@ -35047,12 +42515,21 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist4 = 
     state.sourcesSucceeded = outcome.succeeded;
     state.sourcesFailed = outcome.failed.map((f) => ({ sourceId: f.sourceId, failureClass: f.failureClass, error: f.error }));
     liveOffers = await processAdapterResults(outcome.results, parsed, persist4);
+    try {
+      const counts = {};
+      for (const o of liveOffers) {
+        const k = String(o?.provenance?.sourceId || "unknown");
+        counts[k] = (counts[k] || 0) + 1;
+      }
+      state.sourceRowCounts = counts;
+    } catch {
+    }
     recordSourcePrices(String(vertical), String(input.query || ""), liveOffers);
     state.sourcesFailed = enrichFailedWithLastPrice(String(vertical), state.sourcesFailed);
     try {
       const memKey = {
         vertical: String(vertical),
-        routeKey: routeKeyOf({ query: input.query, city: input.city, pincode: input.pincode }),
+        routeKey: routeKeyOf({ query: input.query, city: queryCityOf(input), pincode: input.pincode }),
         dateKey: dateKeyOf(input.travelDates?.depart, input.travelDates?.return)
       };
       if (liveOffers.length) void saveSellerMemory(memKey, liveOffers);
@@ -35095,8 +42572,9 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist4 = 
   }
   if (String(vertical) === "flights") {
     const honestEmpty = (outcome.failed || []).filter((f) => f.failureClass === "EMPTY_RESPONSE").map((f) => f.sourceId).filter((id) => !PRESENCE_SHOW_ON_EMPTY_IDS.has(id));
-    if (process.env.T1S_PRESENCE_CARDS === "1") {
-      combined = [...combined, ...await buildFlightSellerPresence(parsed, combined, [...outcome.succeeded || [], ...honestEmpty])];
+    {
+      const presence = await buildFlightSellerPresence(parsed, combined, [...outcome.succeeded || [], ...honestEmpty]);
+      if (presence.length) combined = [...combined, ...presence];
     }
     combined = await backfillFlightTimes(combined);
     const timed = hideFlightRowsWithoutTimes(combined);
@@ -35105,6 +42583,40 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist4 = 
       combined = timed.kept;
     }
   }
+  try {
+    const sellersInAnswer = new Set(
+      combined.map((o) => String(o?.seller || o?.vendor || "").toLowerCase().trim()).filter(Boolean)
+    );
+    const cheapestBySeller = /* @__PURE__ */ new Map();
+    for (const o of liveOffers) {
+      const seller = String(o?.seller || o?.vendor || "").toLowerCase().trim();
+      if (!seller || sellersInAnswer.has(seller)) continue;
+      const price2 = Number(o?.prices?.effectivePrice ?? o?.prices?.fees?.basePrice ?? 0);
+      if (!(price2 > 0)) continue;
+      const date = String(o?.travel?.date || "").slice(0, 10);
+      const asked = String(parsed.travelDates?.depart || "").slice(0, 10);
+      if (asked && date && date !== asked) continue;
+      const seen = cheapestBySeller.get(seller);
+      const seenPrice = seen ? Number(seen?.prices?.effectivePrice ?? seen?.prices?.fees?.basePrice ?? 0) : Infinity;
+      if (price2 < seenPrice) cheapestBySeller.set(seller, o);
+    }
+    if (cheapestBySeller.size) {
+      for (const o of cheapestBySeller.values()) combined.push(o);
+      log.info("Search", "restored a row for a seller the answer had lost", {
+        vertical: String(vertical),
+        sellers: [...cheapestBySeller.keys()].slice(0, 6)
+      });
+    }
+  } catch {
+  }
+  combined = await rescueLateSellers({
+    vertical: String(vertical),
+    combined,
+    liveOffers,
+    succeeded: state.sourcesSucceeded || [],
+    query: String(input.query || ""),
+    depart: String(parsed.travelDates?.depart || "")
+  });
   if (["loans", "creditcards", "insurance", "account"].includes(String(vertical))) {
     try {
       const { liveManualFinanceOffers: liveManualFinanceOffers2 } = await Promise.resolve().then(() => (init_financeOffers(), financeOffers_exports));
@@ -35147,7 +42659,7 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist4 = 
     const manualAfter = combined.filter((r) => String(r?.id || "").startsWith("manual-")).length;
     log.info("Search", "manual finance rows after vertical engine", { vertical, before: manualBefore, after: manualAfter });
   }
-  if (String(vertical) === "ecommerce" && String(input.query || "").trim().length >= 2) {
+  if ((String(vertical) === "ecommerce" || String(vertical) === "grocery") && String(input.query || "").trim().length >= 2) {
     const priceOfRow2 = (o) => Number(o.prices?.effectivePrice ?? o.prices?.mandatoryTotal ?? o.prices?.listPrice ?? 0) || 0;
     const dept = getEcomDepartment(input.browseDepartmentId);
     if (dept) {
@@ -35161,7 +42673,7 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist4 = 
       });
       combined = collapseSellerVariants(combined, priceOfRow2);
     } else {
-      const gated = gateFeedProductRows(combined, String(input.query), priceOfRow2);
+      const gated = gateFeedProductRows(combined, String(input.query), priceOfRow2, { enforceNumbers: String(vertical) !== "grocery" });
       if (gated.dropped.length) {
         log.info("Search", "Withheld off-product e-commerce rows", {
           query: String(input.query).slice(0, 60),
@@ -35193,6 +42705,27 @@ async function finalizeLive(totalStart, input, parsed, ctx, outcome, persist4 = 
       combined = gated.kept;
     }
   }
+  {
+    const seenOffer = /* @__PURE__ */ new Set();
+    const uniqueRows = combined.filter((o) => {
+      const key = [
+        String(o?.seller || o?.vendor || "").toLowerCase().trim(),
+        String(o?.title || "").toLowerCase().replace(/\s+/g, " ").trim(),
+        String(o?.prices?.effectivePrice ?? o?.prices?.mandatoryTotal ?? o?.prices?.listPrice ?? "")
+      ].join("|");
+      if (seenOffer.has(key)) return false;
+      seenOffer.add(key);
+      return true;
+    });
+    if (uniqueRows.length !== combined.length) {
+      log.info("Search", "merged duplicate cards for the same offer", {
+        vertical,
+        before: combined.length,
+        after: uniqueRows.length
+      });
+      combined = uniqueRows;
+    }
+  }
   combined = await attachAffiliateDeepLinks(combined);
   const branded = withCardArt(stripCardLogoStandIns(stripMerchantLogoFallbacks(withBrandImages(combined))));
   const ranked = rankOffers(await withProductImages(await withMerchantLogos(await withLenderLogos(branded))), { userPincode: input.pincode, userCity: input.city });
@@ -35220,7 +42753,7 @@ async function runLivePipeline(input, parsedIn, hooks) {
   const totalStart = Date.now();
   let parsed = parsedIn ?? understandQuery(input.query, {
     pincode: input.pincode,
-    city: input.city,
+    city: queryCityOf(input),
     lat: input.lat,
     lng: input.lng
   });
@@ -35234,16 +42767,25 @@ async function runLivePipeline(input, parsedIn, hooks) {
   const ctx = await buildLiveCtx(parsed, input);
   let outcome = { results: [], attempted: [], succeeded: [], failed: [] };
   if (ctx.enabledSources.length > 0) {
-    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || 42e3);
+    const fastBudget = Number(process.env.T1S_FAST_SWEEP_MS) || 2e3;
+    const deviceCanServe = (() => {
+      try {
+        return devicePoolHasOptedIn();
+      } catch {
+        return false;
+      }
+    })();
+    const verticalBudget = parsed.vertical === "cab" ? Number(process.env.T1S_CAB_SWEEP_MS) || 5e4 : parsed.vertical === "grocery" ? Number(process.env.T1S_GROCERY_SWEEP_MS) || 3e4 : parsed.vertical === "creditcards" ? Number(process.env.T1S_CREDITCARDS_SWEEP_MS) || 12e3 : parsed.vertical === "ecommerce" ? Number(process.env.T1S_ECOM_SWEEP_MS) || 14e3 : parsed.vertical === "flights" ? Number(process.env.T1S_FLIGHTS_SWEEP_MS) || (deviceCanServe ? 22e3 : 15e3) : parsed.vertical === "hotels" ? Number(process.env.T1S_HOTELS_SWEEP_MS) || (deviceCanServe ? 26e3 : 25e3) : parsed.vertical === "movies" ? Number(process.env.T1S_MOVIES_SWEEP_MS) || 2e4 : fastBudget;
+    const deadlineAt = Date.now() + (Number(process.env.LIVE_SEARCH_BUDGET_MS) || verticalBudget);
     outcome = await acquireParallel(parsed, { maxSources: 40, deadlineAt, onPartial: hooks?.onPartial });
   }
   return finalizeLive(totalStart, input, parsed, ctx, outcome);
 }
-async function processAdapterResults(results, parsed, persist4 = true) {
+async function processAdapterResults(results2, parsed, persist4 = true) {
   const { getSource: getSource2 } = await Promise.resolve().then(() => (init_registry(), registry_exports));
   const out = [];
   let processed = 0;
-  for (const result of results) {
+  for (const result of results2) {
     const source = getSource2(result.sourceId);
     if (!source) continue;
     for (const raw of result.rawItems) {
@@ -35287,8 +42829,8 @@ async function processAdapterResults(results, parsed, persist4 = true) {
           await recordPriceSnapshot(offer, rowId);
         }
         out.push(offer);
-      } catch (e) {
-        log.debug("Search", "Offer processing rejected an item", { error: String(e).slice(0, 120) });
+      } catch (e2) {
+        log.debug("Search", "Offer processing rejected an item", { error: String(e2).slice(0, 120) });
       }
     }
   }
@@ -35318,6 +42860,8 @@ async function recordSearchMetrics(input, parsed, response) {
 
 // server/cron/warm.ts
 init_logger();
+init_catalogueService();
+init_resourceGuard();
 init_settings();
 var SEED_QUERIES = [
   { query: "mobile phone", vertical: "ecommerce", city: "Indore", pincode: "452001" },
@@ -35353,7 +42897,7 @@ var SEED_QUERIES = [
   // tab must open on warm rows like the defaults do - not on a cold, empty page that only
   // fills after the first live scan. Warmed from the department table so the list can
   // never drift from the tabs again.
-  ...departmentSeedQueries().map((q3) => ({ query: q3, vertical: "ecommerce", city: "Indore", pincode: "452001" })),
+  ...departmentSeedQueries().map((q5) => ({ query: q5, vertical: "ecommerce", city: "Indore", pincode: "452001" })),
   // Owner 27 Oct ("result fast aane hi chaiye"): the product page compares retail AND
   // 10-minute grocery, so the everyday grocery basket is warmed too — these are the
   // queries that were landing cold and taking the full deadline.
@@ -35431,10 +42975,10 @@ async function catalogueCities(max = 10) {
 async function hourlyCatalogueSeeds(perCycle = 18) {
   const cities = await catalogueCities();
   const pairs = [];
-  for (const q3 of CATALOGUE_QUERIES) {
+  for (const q5 of CATALOGUE_QUERIES) {
     for (const c of cities) {
-      const query = q3.query.endsWith(" in") || q3.query.endsWith("tickets") ? `${q3.query} ${c.city}`.replace(/\s+/g, " ") : q3.query;
-      pairs.push({ query, vertical: q3.vertical, city: c.city, pincode: c.pincode });
+      const query = q5.query.endsWith(" in") || q5.query.endsWith("tickets") ? `${q5.query} ${c.city}`.replace(/\s+/g, " ") : q5.query;
+      pairs.push({ query, vertical: q5.vertical, city: c.city, pincode: c.pincode });
     }
   }
   if (!pairs.length) return [];
@@ -35551,6 +43095,31 @@ async function releaseWarmLease() {
   } catch {
   }
 }
+async function lastWarmStamp() {
+  try {
+    const store2 = getStore();
+    if (store2.kind !== "mysql") return 0;
+    await store2.execute(
+      "CREATE TABLE IF NOT EXISTS warm_heartbeat (id TINYINT PRIMARY KEY, warmed_at BIGINT NOT NULL)"
+    );
+    const rows = await store2.query("SELECT warmed_at FROM warm_heartbeat WHERE id = 1");
+    const first = Array.isArray(rows) ? rows[0] : rows?.[0];
+    return Number(first?.warmed_at || 0);
+  } catch {
+    return 0;
+  }
+}
+async function markWarmDone() {
+  try {
+    const store2 = getStore();
+    if (store2.kind !== "mysql") return;
+    await store2.execute(
+      "INSERT INTO warm_heartbeat (id, warmed_at) VALUES (1, ?) ON DUPLICATE KEY UPDATE warmed_at = VALUES(warmed_at)",
+      [Date.now()]
+    );
+  } catch {
+  }
+}
 async function mayWarm(tag) {
   if (!backgroundAllowed()) {
     log.info(tag, "Warm pass skipped (resource governor: box under pressure or background disabled)", resourceSnapshot());
@@ -35562,6 +43131,37 @@ async function mayWarm(tag) {
   }
   return true;
 }
+var FLIGHT_WARM_ROUTES = [
+  { from: "Indore", to: "New Delhi", city: "Indore" },
+  { from: "Indore", to: "Mumbai", city: "Indore" },
+  { from: "Indore", to: "Bengaluru", city: "Indore" },
+  { from: "Mumbai", to: "New Delhi", city: "Mumbai" },
+  { from: "Delhi", to: "Mumbai", city: "Delhi" },
+  { from: "Bengaluru", to: "Kochi", city: "Bengaluru" },
+  { from: "Indore", to: "Goa", city: "Indore" },
+  { from: "Mumbai", to: "Goa", city: "Mumbai" }
+];
+var flightDateCursor = 0;
+async function keepWarmFlightDates(perCycle = 3) {
+  if (!await mayWarm("FlightDateWarm")) return;
+  const days = 7;
+  const total = FLIGHT_WARM_ROUTES.length * days;
+  const slice = [];
+  for (let i = 0; i < perCycle; i++) {
+    const idx = (flightDateCursor + i) % total;
+    const route2 = FLIGHT_WARM_ROUTES[idx % FLIGHT_WARM_ROUTES.length];
+    const dayOffset = Math.floor(idx / FLIGHT_WARM_ROUTES.length);
+    const depart = new Date(Date.now() + dayOffset * 864e5).toISOString().slice(0, 10);
+    slice.push({
+      query: `${route2.from} to ${route2.to}`,
+      vertical: "flights",
+      city: route2.city,
+      travelDates: { depart }
+    });
+  }
+  flightDateCursor = (flightDateCursor + perCycle) % total;
+  await warmRows(slice, "FlightDateWarm");
+}
 async function keepWarmDestinations() {
   if (DESTINATION_WARM.length === 0) return;
   if (!await mayWarm("DestWarm")) return;
@@ -35572,29 +43172,57 @@ async function keepWarmDestinations() {
   destWarmCursor = (destWarmCursor + 4) % DESTINATION_WARM.length;
   await warmRows(slice, "DestWarm");
 }
+var warmZeroStreak = /* @__PURE__ */ new Map();
+var WARM_ZERO_SKIP_AT = 2;
 async function warmRows(rows, tag) {
   let ok2 = 0;
+  let skipped = 0;
   for (const r of rows) {
+    const query = String(r.raw_query || r.query || "");
+    const skipKey = `${query}|${String(r.v || r.vertical || "")}|${String(r.city || "")}`;
+    if ((warmZeroStreak.get(skipKey) || 0) >= WARM_ZERO_SKIP_AT) {
+      skipped += 1;
+      continue;
+    }
     try {
       const res = await runSearchPolled({
-        query: String(r.raw_query || r.query || ""),
+        query,
         vertical: r.v || r.vertical ? String(r.v || r.vertical) : void 0,
         pincode: r.pincode ? String(r.pincode) : void 0,
-        city: r.city ? String(r.city) : void 0
-      }, 2e4);
+        city: r.city ? String(r.city) : void 0,
+        // OWNER 8 Dec: a flight warm without a date fills the WRONG bucket - the app asks for a real departure date,
+        // so a dateless warm only ever populated the worker's +7-day default and the app still opened cold.
+        ...r.travelDates && typeof r.travelDates === "object" ? { travelDates: r.travelDates } : {}
+        // OWNER 8 Dec ("take 30 sec ... after 10min ye background mai khud search kr ke rk le jiss se user ko
+        // humesa instant result mile"): the grocery sweep now needs up to 30 s (Zepto's AWS-WAF proof-of-work,
+        // Instamart's campaign layouts), so a 20 s poll cached a HALF set and the shopper's next open saw the
+        // tail missing. The warmer waits past the sweep, so what lands in cache is the complete seller set and
+        // every user search is an instant cache hit.
+      }, Number(process.env.KEEPWARM_POLL_MS) || 35e3);
       ok2 += 1;
+      if (res.results.length === 0) warmZeroStreak.set(skipKey, (warmZeroStreak.get(skipKey) || 0) + 1);
+      else warmZeroStreak.delete(skipKey);
       log.info(tag, "Warmed", { query: r.raw_query || r.query, vertical: r.v || r.vertical, results: res.results.length, servedFrom: res.state.servedFrom });
-    } catch (e) {
-      log.warn(tag, "Warm pass failed (continuing)", { query: r.raw_query || r.query, error: String(e?.message || e).slice(0, 120) });
+    } catch (e2) {
+      log.warn(tag, "Warm pass failed (continuing)", { query: r.raw_query || r.query, error: String(e2?.message || e2).slice(0, 120) });
     }
     await new Promise((r2) => setImmediate(r2));
   }
-  log.info(tag, `Warmer finished: ${ok2}/${rows.length} queries warmed`);
+  await markWarmDone();
+  log.info(tag, `Warmer finished: ${ok2}/${rows.length} queries warmed${skipped ? ` (${skipped} skipped: nothing found twice in a row)` : ""}`);
   await releaseWarmLease();
 }
 async function bootWarm() {
   try {
     if (!await mayWarm("BootWarm")) return;
+    const lastWarm = await lastWarmStamp();
+    const skipMs = Number(process.env.T1S_WARM_SKIP_MS) || 10 * 6e4;
+    if (lastWarm && Date.now() - lastWarm < skipMs) {
+      log.info("Cron", `Boot-warm skipped: catalogue warmed ${Math.round((Date.now() - lastWarm) / 1e3)}s ago (process restarted, cache still valid)`);
+      await purgeStaleBankingOffers();
+      await purgePhotolessHotelOffers();
+      return;
+    }
     await purgeStaleBankingOffers();
     await purgePhotolessHotelOffers();
     const store2 = getStore();
@@ -35617,8 +43245,8 @@ async function bootWarm() {
     SEED_QUERIES.forEach(push);
     log.info("Cron", `Boot-warm starting (${targets.length} queries: all vertical defaults + top searches, background)`);
     void warmRows(targets, "BootWarm");
-  } catch (e) {
-    log.warn("Cron", "Boot-warm skipped", { error: String(e?.message || e).slice(0, 100) });
+  } catch (e2) {
+    log.warn("Cron", "Boot-warm skipped", { error: String(e2?.message || e2).slice(0, 100) });
     await releaseWarmLease();
   }
 }
@@ -35627,8 +43255,8 @@ async function keepWarmDefaults() {
   let catalogue = [];
   try {
     catalogue = await hourlyCatalogueSeeds();
-  } catch (e) {
-    log.warn("Cron", "Hourly catalogue seeds unavailable this cycle", { error: String(e?.message || e).slice(0, 120) });
+  } catch (e2) {
+    log.warn("Cron", "Hourly catalogue seeds unavailable this cycle", { error: String(e2?.message || e2).slice(0, 120) });
   }
   await warmRows([...SEED_QUERIES, ...FINANCE_DAILY_SEEDS, ...catalogue], "KeepWarm");
 }
@@ -35667,15 +43295,15 @@ async function main() {
   log.info("Cron", `Interval mode: warm pass every ${intervalMin} min (no recent queries falls back to seeds)`);
   await warmPass(limit, verticalFilter, forceSeed);
   setInterval(() => {
-    warmPass(limit, verticalFilter, forceSeed).catch((e) => {
-      log.warn("Cron", "Interval warm pass failed (will retry next tick)", { error: String(e?.message || e).slice(0, 150) });
+    warmPass(limit, verticalFilter, forceSeed).catch((e2) => {
+      log.warn("Cron", "Interval warm pass failed (will retry next tick)", { error: String(e2?.message || e2).slice(0, 150) });
     });
   }, intervalMin * 6e4);
 }
 var invokedAsScript = /cron/.test(String(process.argv[1] || ""));
 if (invokedAsScript) {
-  main().catch((e) => {
-    log.error("Cron", "Warmer crashed", { error: String(e) });
+  main().catch((e2) => {
+    log.error("Cron", "Warmer crashed", { error: String(e2) });
     process.exit(1);
   });
 }
@@ -35689,5 +43317,7 @@ if (invokedAsScript) {
   catalogueCities,
   hourlyCatalogueSeeds,
   keepWarmDefaults,
-  keepWarmDestinations
+  keepWarmDestinations,
+  keepWarmFlightDates,
+  markWarmDone
 });
