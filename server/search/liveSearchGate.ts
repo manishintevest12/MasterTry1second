@@ -19,6 +19,7 @@
  * (or null when the search could not run at all), so web and app rendering are untouched.
  */
 
+import { sameCityTrip } from '../workers/verticals/cab';
 import type { SearchInput } from './searchOrchestrator';
 import { runSearch } from './searchOrchestrator';
 import type { SearchResponse } from '../types';
@@ -125,7 +126,7 @@ export interface LiveGateOptions {
  * the search could not run (queue full / abandoned) so the caller can fall back to
  * stored rows exactly as it does today.
  */
-export async function runLiveSearch(input: SearchInput, opts: LiveGateOptions = {}): Promise<SearchResponse | null> {
+async function runLiveSearchInner(input: SearchInput, opts: LiveGateOptions = {}): Promise<SearchResponse | null> {
   const key = liveInputKey(input);
 
   if (!opts.bypassRepeatCache) {
@@ -151,3 +152,32 @@ export async function runLiveSearch(input: SearchInput, opts: LiveGateOptions = 
 }
 
 export const liveGateStats = () => ({ ...governorStats(), repeatCached: repeatCache.size, repeatTtlMs: REPEAT_TTL_MS() });
+
+
+/**
+ * OWNER 12 Dec ("cab ka result buyhatke.com jaisa"). A ride inside ONE city has no outstation tariff, but Bharat
+ * Taxi / Savaari / QuickRide rows are REPLAYED from the catalogue (mined with an intercity route), so they came back
+ * for "Vijay Nagar -> Rajwada" at Rs 1,900-5,240 while Ola/Rapido priced the same 5 km ride at Rs 39-194.
+ *
+ * This is the ONE entry point every live answer passes through (both /search/live and /scrape/live, the press and
+ * every poll), so the rule cannot be missed by whichever endpoint or copy of the cab block runs. Dropping the row is
+ * the honest answer: those partners publish city-to-city one-way tariffs only, so they have no fare for a local ride.
+ */
+export async function runLiveSearch(input: SearchInput, opts: LiveGateOptions = {}): Promise<SearchResponse | null> {
+  const answer = await runLiveSearchInner(input, opts);
+  try {
+    if (!answer || String((input as any).vertical || '') !== 'cab') return answer;
+    const rows = ((answer as any).results || []) as any[];
+    if (!rows.length) return answer;
+    const q = String((input as any).query || '');
+    const legs = q.split(/\s+to\s+/i);
+    const from = String((input as any).from || '').trim() || (legs.length >= 2 ? legs[0] : '');
+    const to = String((input as any).to || '').trim() || (legs.length >= 2 ? legs[1] : '');
+    if (!sameCityTrip(from, to)) return answer;
+    const kept = rows.filter((r: any) => !/bharat\s*taxi|savaari|quickride/i.test(String(r?.seller || r?.vendor || r?.provider || '')));
+    if (kept.length === rows.length) return answer;
+    return { ...(answer as any), results: kept } as SearchResponse;
+  } catch {
+    return answer; // the rule must never break an answer
+  }
+}

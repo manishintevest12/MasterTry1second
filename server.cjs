@@ -47284,7 +47284,7 @@ function repeatCacheLookup(key) {
 function clearRepeatCache() {
   repeatCache.clear();
 }
-async function runLiveSearch(input, opts = {}) {
+async function runLiveSearchInner(input, opts = {}) {
   const key = liveInputKey(input);
   if (!opts.bypassRepeatCache) {
     const hit = repeatCacheLookup(key);
@@ -47306,9 +47306,28 @@ async function runLiveSearch(input, opts = {}) {
   store3(key, outcome.value);
   return outcome.value;
 }
+async function runLiveSearch(input, opts = {}) {
+  const answer = await runLiveSearchInner(input, opts);
+  try {
+    if (!answer || String(input.vertical || "") !== "cab") return answer;
+    const rows = answer.results || [];
+    if (!rows.length) return answer;
+    const q5 = String(input.query || "");
+    const legs2 = q5.split(/\s+to\s+/i);
+    const from = String(input.from || "").trim() || (legs2.length >= 2 ? legs2[0] : "");
+    const to = String(input.to || "").trim() || (legs2.length >= 2 ? legs2[1] : "");
+    if (!sameCityTrip(from, to)) return answer;
+    const kept = rows.filter((r) => !/bharat\s*taxi|savaari|quickride/i.test(String(r?.seller || r?.vendor || r?.provider || "")));
+    if (kept.length === rows.length) return answer;
+    return { ...answer, results: kept };
+  } catch {
+    return answer;
+  }
+}
 var repeatCache, VOLATILE_TTL_MS, REPEAT_TTL_MS, REPEAT_CACHE_MAX, liveGateStats;
 var init_liveSearchGate = __esm({
   "server/search/liveSearchGate.ts"() {
+    init_cab();
     init_searchOrchestrator();
     init_loadGovernor();
     repeatCache = /* @__PURE__ */ new Map();
@@ -65018,6 +65037,20 @@ async function ensureMandatedFlightSellers(rows, input) {
 }
 async function finaliseLiveAnswer(response, vertical, dates2, query) {
   if (!response) return response;
+  if (String(vertical) === "cab" && Array.isArray(response.results)) {
+    try {
+      const legs2 = String(query || "").split(/\s+to\s+/i);
+      if (legs2.length >= 2 && sameCityTrip(legs2[0], legs2[1])) {
+        const before = response.results;
+        const kept = before.filter((r) => !/bharat\s*taxi|savaari|quickride/i.test(String(r?.seller || r?.vendor || r?.provider || "")));
+        if (kept.length !== before.length) {
+          response = { ...response, results: kept };
+          log.info("Search", "dropped outstation-only cab rows on a same-city trip", { dropped: before.length - kept.length, kept: kept.length });
+        }
+      }
+    } catch {
+    }
+  }
   {
     const { proxiedImage: proxiedImage3 } = await Promise.resolve().then(() => (init_imageProxy(), imageProxy_exports));
     const width = vertical === "movies" || vertical === "movie" ? 480 : 520;
