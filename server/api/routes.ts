@@ -2997,10 +2997,15 @@ apiRouter.all(['/scrape/live', '/search/live'], async (req, res) => {
         20_000,
       ));
       // A flights PRESS waits for the finished set (one visible answer); every other caller keeps the fast settle.
-      const settled: any = await Promise.race([
+      const settledRaw: any = await Promise.race([
         pressWantsFinal ? awaitFinalAnswer(input, budget) : awaitSettledAnswer(input, budget),
         new Promise((resolve) => setTimeout(() => resolve(null), budget + 1200)),
       ]).catch(() => null);
+      // OWNER 12 Dec ("hr city, within city pura price"): measured on production, the local-ride drop above made the
+      // answer empty and then THIS adoption put the unfiltered rows straight back (Bharat Taxi's outstation tariff on a
+      // 5 km ride), because `afterRows > beforeRows` compared the raw settled answer against the filtered one. The
+      // settled answer goes through the same drop before it can be adopted.
+      const settled: any = settledRaw ? dropOutstationForLocalRide(settledRaw, input) : null;
       const afterRows = (settled?.results || []).length;
       if (settled && afterRows > beforeRows) {
         response = { ...(settled as any), latencyMs: Date.now() - searchStart };

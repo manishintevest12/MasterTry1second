@@ -127,7 +127,18 @@ async function geocodePudo(name: string, city?: string): Promise<GeoPoint | null
       const biased = await photonGeocode(`${clean}, ${city}`);
       if (biased) return biased;
     }
-    return geocodePlace(clean);
+    const whole = await geocodePlace(clean);
+    if (whole) return whole;
+    // OWNER 12 Dec ("hr city, within city pura price"): a village-edge pickup such as "Nihalpurmundi, Rau Tahsil,
+    // Indore" resolved to nothing, so the local fare worker returned no rows at all and the screen fell back to the
+    // outstation partners. The FIRST segment is the locality people actually name, so it is tried on its own (biased
+    // to the city when we have one) before giving up.
+    const head = clean.split(',')[0].trim();
+    if (head && head.toLowerCase() !== clean.toLowerCase()) {
+      const h = (city ? await photonGeocode(`${head}, ${city}`) : null) || await geocodePlace(head);
+      if (h) return h;
+    }
+    return null;
   })();
   _geocodeInflight.set(key, work);
   try {

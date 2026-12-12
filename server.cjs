@@ -8911,7 +8911,14 @@ async function geocodePudo(name, city) {
       const biased = await photonGeocode(`${clean5}, ${city}`);
       if (biased) return biased;
     }
-    return geocodePlace(clean5);
+    const whole = await geocodePlace(clean5);
+    if (whole) return whole;
+    const head3 = clean5.split(",")[0].trim();
+    if (head3 && head3.toLowerCase() !== clean5.toLowerCase()) {
+      const h = (city ? await photonGeocode(`${head3}, ${city}`) : null) || await geocodePlace(head3);
+      if (h) return h;
+    }
+    return null;
   })();
   _geocodeInflight.set(key, work);
   try {
@@ -67284,10 +67291,11 @@ var init_routes = __esm({
             Number(req.body?.settleMs) || (pressWantsFinal ? 2e4 : firstAnswerBudget(String(input.vertical))),
             2e4
           ));
-          const settled = await Promise.race([
+          const settledRaw = await Promise.race([
             pressWantsFinal ? awaitFinalAnswer(input, budget2) : awaitSettledAnswer(input, budget2),
             new Promise((resolve) => setTimeout(() => resolve(null), budget2 + 1200))
           ]).catch(() => null);
+          const settled = settledRaw ? dropOutstationForLocalRide(settledRaw, input) : null;
           const afterRows = (settled?.results || []).length;
           if (settled && afterRows > beforeRows) {
             response = { ...settled, latencyMs: Date.now() - searchStart };
